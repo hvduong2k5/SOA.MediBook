@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { AdminModule } from './admin/admin.module';
+import { AppointmentsModule } from './appointments/appointments.module';
 import { TraceIdMiddleware } from './common/trace-id.middleware';
 import { CommonModule } from './common/common.module';
 import { ConfigModule } from './config.module';
@@ -8,7 +9,7 @@ import { ReservationsModule } from './reservations/reservations.module';
 import { SlotsModule } from './slots/slots.module';
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, CommonModule, AdminModule, SlotsModule, ReservationsModule],
+  imports: [ConfigModule, DatabaseModule, CommonModule, AdminModule, SlotsModule, ReservationsModule, AppointmentsModule],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

@@ -33,7 +33,9 @@ export interface Claims {
   sub?: string;
   permissions: string[];
   patientId?: string;
+  doctorId?: string;
   branchIds?: string[];
+  roles?: string[];
 }
 
 export function bearer(config: AppConfig, claims: Claims): string {
@@ -92,3 +94,51 @@ export async function slotCounts(db: DatabaseService, slotId: string) {
 }
 
 export const idemKey = (): string => `test-${randomUUID()}`;
+
+/** ISO time `days` days from today (UTC) at 01:00 UTC plus `minutes`. */
+export function daysFromNow(days: number, minutes = 0): string {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + days, 1, minutes)).toISOString();
+}
+
+export interface BookingPolicyFixture {
+  maxAdvanceBookingDays?: number;
+  minAdvanceBookingDays?: number;
+  cancellationWindowMinutes?: number;
+  allowOnlineCancellation?: boolean;
+  allowOnlineReschedule?: boolean;
+}
+
+/** Sets the DEFAULT booking policy (values of seeds/scheduling_seed.sql unless overridden). */
+export async function upsertBookingPolicy(db: DatabaseService, o: BookingPolicyFixture = {}): Promise<void> {
+  await db.query(
+    `INSERT INTO booking_policies (policy_name, policy_type, max_advance_booking_days, max_advance_checkin_days,
+       min_advance_booking_days, cancellation_window_minutes, no_show_threshold_minutes, allow_online_cancellation,
+       allow_online_reschedule, default_slot_duration_minutes, default_slot_capacity)
+     VALUES ('DEFAULT', 'BOOKING', $1, 7, $2, $3, 15, $4, $5, 15, 1)
+     ON CONFLICT (policy_name) DO UPDATE SET max_advance_booking_days = $1, min_advance_booking_days = $2,
+       cancellation_window_minutes = $3, allow_online_cancellation = $4, allow_online_reschedule = $5`,
+    [
+      o.maxAdvanceBookingDays ?? 30,
+      o.minAdvanceBookingDays ?? 0,
+      o.cancellationWindowMinutes ?? 15,
+      o.allowOnlineCancellation ?? true,
+      o.allowOnlineReschedule ?? true,
+    ],
+  );
+}
+
+/** Inserts a booked slot and a CONFIRMED (or given status) appointment on it; returns both ids. */
+export async function insertAppointment(
+  db: DatabaseService,
+  s: Omit<SlotFixture, 'status'> & { patientId: string; appointmentStatus?: string },
+): Promise<{ appointmentId: string; slotId: string }> {
+  const slotId = await insertSlot(db, { ...s, bookedCount: s.appointmentStatus === 'CANCELLED' ? 0 : 1 });
+  const r = await db.query<{ appointment_id: string }>(
+    `INSERT INTO appointments (patient_id, doctor_id, branch_id, slot_id, appointment_code, source, status, scheduled_at)
+     SELECT $1, doctor_id, branch_id, slot_id, 'APT-T-' || nextval('appointment_code_seq'), 'ONLINE', $3, starts_at
+     FROM slots WHERE slot_id = $2 RETURNING appointment_id`,
+    [s.patientId, slotId, s.appointmentStatus ?? 'CONFIRMED'],
+  );
+  return { appointmentId: r.rows[0].appointment_id, slotId };
+}

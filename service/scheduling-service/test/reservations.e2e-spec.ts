@@ -5,7 +5,16 @@
 import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { ReservationExpiryJob } from '../src/reservations/reservation-expiry.job';
-import { bearer, idemKey, insertSlot, slotCounts, startApp, TestContext } from './helpers';
+import {
+  bearer,
+  daysFromNow,
+  idemKey,
+  insertSlot,
+  slotCounts,
+  startApp,
+  TestContext,
+  upsertBookingPolicy,
+} from './helpers';
 
 const RESERVATION_FIELDS = [
   'appointmentId',
@@ -71,15 +80,12 @@ describe('Slot reservations API (#28)', () => {
       permissions: ['appointment.create.on_behalf', 'appointment.read.all', 'appointment.manage'],
     });
 
+  const doctorId = randomUUID();
   let startMinute = 0;
-  /** A fresh future slot in `branchId` (unique start time per call). */
+  /** A fresh slot two days ahead in `branchId` (unique start time per call). */
   const newSlot = (extra: { capacity?: number; status?: 'OPEN' | 'CLOSED' } = {}) => {
     startMinute += 15;
-    return insertSlot(ctx.db, {
-      branchId,
-      startsAt: new Date(Date.parse('2027-06-01T01:00:00Z') + startMinute * 60_000).toISOString(),
-      ...extra,
-    });
+    return insertSlot(ctx.db, { branchId, doctorId, startsAt: daysFromNow(2, startMinute), ...extra });
   };
 
   const hold = (body: object, auth: string, key: string = idemKey()) =>
@@ -94,6 +100,7 @@ describe('Slot reservations API (#28)', () => {
 
   beforeAll(async () => {
     ctx = await startApp();
+    await upsertBookingPolicy(ctx.db);
   });
   afterAll(async () => {
     await ctx.app.close();
@@ -167,6 +174,13 @@ describe('Slot reservations API (#28)', () => {
       await hold({ slotId: randomUUID(), patientId }, patient()).expect(404);
     });
 
+    it('rejects a slot beyond maxAdvanceBookingDays (422)', async () => {
+      const far = await insertSlot(ctx.db, { branchId, startsAt: daysFromNow(31) });
+      const res = await hold({ slotId: far, patientId }, patient()).expect(422);
+      expect(res.body.errors.map((e: { field: string }) => e.field)).toEqual(['slotId']);
+      expect((await slotCounts(ctx.db, far)).reserved_count).toBe(0);
+    });
+
     it('validates the body (422)', async () => {
       const res = await hold({ slotId: 'nope' }, patient()).expect(422);
       expect(res.body.errors.map((e: { field: string }) => e.field).sort()).toEqual(['patientId', 'slotId']);
@@ -184,6 +198,17 @@ describe('Slot reservations API (#28)', () => {
       await http().get(`/api/v1/slot-reservations/${id}`).set('Authorization', receptionist([otherBranchId])).expect(404);
       await http().get(`/api/v1/slot-reservations/${randomUUID()}`).set('Authorization', patient()).expect(404);
       await http().get(`/api/v1/slot-reservations/${id}`).expect(401);
+    });
+
+    it('lets the slot doctor (ASSIGNED) and an admin (GLOBAL) read it', async () => {
+      const slotId = await newSlot();
+      const { body } = await hold({ slotId, patientId }, patient()).expect(201);
+      const url = `/api/v1/slot-reservations/${body.data.reservationId}`;
+      const doctor = (id: string) => bearer(ctx.config, { doctorId: id, permissions: ['appointment.read.assigned'] });
+      await http().get(url).set('Authorization', doctor(doctorId)).expect(200);
+      await http().get(url).set('Authorization', doctor(randomUUID())).expect(404);
+      const admin = bearer(ctx.config, { roles: ['ADMIN'], permissions: ['appointment.read.all'] });
+      await http().get(url).set('Authorization', admin).expect(200);
     });
 
     it('releases a HELD reservation once and is idempotent afterwards', async () => {

@@ -44,6 +44,16 @@ export class WhereBuilder {
     return this;
   }
 
+  /** Adds `(a OR b ...)`; each part's `?` takes its own value. */
+  any(parts: { sql: string; value: unknown }[]): this {
+    const sqls = parts.map((part) => {
+      this.params.push(part.value);
+      return part.sql.replace('?', `$${this.params.length}`);
+    });
+    this.conditions.push(`(${sqls.join(' OR ')})`);
+    return this;
+  }
+
   /** Adds a condition with no parameter. */
   raw(sql: string): this {
     this.conditions.push(sql);

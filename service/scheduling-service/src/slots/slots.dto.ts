@@ -6,7 +6,7 @@ export type SlotStatus = (typeof SLOT_STATUSES)[number];
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
-class PageQuery {
+export class PageQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) page?: number;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) size?: number;
 }

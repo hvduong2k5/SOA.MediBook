@@ -11,6 +11,8 @@ export interface Principal {
   permissions: string[];
   /** SELF scope: the patient linked to this account (claim `patientId`). */
   patientId?: string;
+  /** ASSIGNED scope: the doctor linked to this account (claim `doctorId`). */
+  doctorId?: string;
   /** BRANCH scope: branches granted to this account (claim `branchIds`). */
   branchIds: string[];
 }
@@ -66,6 +68,8 @@ export class JwtAuthGuard implements CanActivate {
       permissions: Array.isArray(payload.permissions) ? payload.permissions.map(String) : [],
       patientId:
         typeof payload.patientId === 'string' && UUID_PATTERN.test(payload.patientId) ? payload.patientId : undefined,
+      doctorId:
+        typeof payload.doctorId === 'string' && UUID_PATTERN.test(payload.doctorId) ? payload.doctorId : undefined,
       branchIds: Array.isArray(payload.branchIds)
         ? payload.branchIds.filter((b): b is string => typeof b === 'string' && UUID_PATTERN.test(b))
         : [],

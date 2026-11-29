@@ -2100,7 +2100,7 @@ paths:
     get:
       operationId: listAppointments
       summary: Liệt kê lịch hẹn
-      description: 'Patient chỉ thấy lịch của mình (SELF); Doctor theo phân công (ASSIGNED); Receptionist/Admin theo phạm vi được cấp. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Patient chỉ thấy lịch của mình (SELF); Doctor theo phân công (ASSIGNED); Receptionist/Admin theo phạm vi được cấp. Phạm vi lấy từ JWT: claim `patientId` (SELF), `doctorId` (ASSIGNED), `branchIds` (BRANCH), role `ADMIN` (GLOBAL); token không có phạm vi nào hoặc lọc `patientId`/`branchId` ngoài phạm vi trả 403. `sort` nhận `scheduledAt,asc` (mặc định) hoặc `scheduledAt,desc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2197,7 +2197,7 @@ paths:
     post:
       operationId: createAppointment
       summary: Đặt lịch khám
-      description: 'Đặt lịch online (Patient, F033) hoặc tại quầy (Receptionist, F034). Tranh chấp slot cuối: một request thắng, request còn lại nhận 409 SLOT_ALREADY_BOOKED. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Đặt lịch online (Patient, F033) hoặc tại quầy (Receptionist, F034). Tranh chấp slot cuối: một request thắng, request còn lại nhận 409 SLOT_ALREADY_BOOKED. `source` suy ra từ người gọi (Patient tự đặt: ONLINE, đặt hộ: RECEPTION); gửi `source` khác trả 422. `reservationId` không thuộc `slotId`/`patientId` trả 422. `note` được lưu vào `reason` của history CREATED. Ngày khám phải nằm trong khoảng đặt trước của BookingPolicy, nếu không trả 422. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2321,7 +2321,7 @@ paths:
     post:
       operationId: rescheduleAppointment
       summary: Đổi lịch khám
-      description: 'Giữ chỗ slot mới và giải phóng slot cũ trong cùng transaction; ghi AppointmentHistory RESCHEDULED. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Giữ chỗ slot mới và giải phóng slot cũ trong cùng transaction; ghi AppointmentHistory RESCHEDULED. Cửa sổ `cancellationWindowMinutes` và cờ `allowOnlineReschedule` chỉ áp cho Patient (SELF); Receptionist/Admin đổi được muộn (xử lý ca bác sĩ bị huỷ). Slot mới phải nằm trong khoảng đặt trước của BookingPolicy. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2391,7 +2391,7 @@ paths:
     post:
       operationId: cancelAppointment
       summary: Huỷ lịch khám
-      description: 'Huỷ ngoài cửa sổ cho phép của BookingPolicy trả 422; trạng thái không cho huỷ trả 409. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Huỷ ngoài cửa sổ cho phép của BookingPolicy trả 422; trạng thái không cho huỷ trả 409. Cửa sổ huỷ và cờ `allowOnlineCancellation` chỉ áp cho Patient (SELF); Receptionist/Admin huỷ được muộn. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2523,7 +2523,7 @@ paths:
     get:
       operationId: listAppointmentHistory
       summary: Lịch sử thay đổi lịch hẹn
-      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: '`sort` nhận `occurredAt,asc` (mặc định) hoặc `occurredAt,desc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
