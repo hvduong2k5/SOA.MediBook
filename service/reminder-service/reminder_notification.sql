@@ -149,6 +149,13 @@ CREATE TABLE processed_events (
 );
 CREATE INDEX ix_processed_events_processed_at ON processed_events (processed_at DESC);
 
+CREATE TABLE reminder_event_aggregate_versions (
+    aggregate_id UUID PRIMARY KEY,
+    event_type VARCHAR(160) NOT NULL,
+    aggregate_version BIGINT NOT NULL CHECK (aggregate_version >= 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE idempotency_records (
     idempotency_record_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     principal_id          UUID NOT NULL,

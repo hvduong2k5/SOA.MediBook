@@ -9,6 +9,7 @@
 - Consume domain events theo contract đã công bố; không sở hữu Appointment, Patient hoặc Medical Record.
 - Phát SSE projection qua `clinic.realtime` theo permission + data scope. Không lưu replay history.
 - Inbox/preferences và admin channel/template APIs được triển khai tại `src/notifications/`; authorization JWT/permission được kiểm tra tại Reminder Service.
+- Domain event consumers và due-reminder worker nằm trong `src/reminder-events/`; broker queue/routing contract lấy từ `api-contract/event-api.yaml` và `event-matrix.md`.
 
 ## Hợp đồng chuẩn
 
@@ -70,6 +71,22 @@ npm run test:integration
 | `REMINDER_DB_HOST/PORT/NAME/USER/PASSWORD` | localhost / 5433 / reminder_notification_db / reminder | Kết nối theo từng trường khi không dùng URL |
 | `REMINDER_DB_SSL` | `false` | Bật TLS ngoài local khi cần |
 | `REMINDER_RABBITMQ_URL` | `amqp://guest:guest@localhost:5673` | Broker local cho Group 3/4 |
+| `REMINDER_RABBITMQ_ENABLED` | `true` | Tắt consumer bằng `false` trong môi trường chỉ cần REST API |
+| `REMINDER_RABBITMQ_PREFETCH` | `1` | Số delivery chưa ACK trên mỗi channel |
+| `REMINDER_WORKER_ENABLED` | `true` | Tắt due-reminder worker bằng `false` |
+| `REMINDER_WORKER_POLL_MS` | `1000` | Chu kỳ claim job đến hạn |
+| `REMINDER_SCHEDULING_API_URL` | — | Base URL service nội bộ; worker gọi `GET /v1/appointments/{appointmentId}` trước khi gửi reminder |
+| `REMINDER_SCHEDULING_API_TOKEN` | — | Bearer token service-to-service; khi API timeout/lỗi dùng appointment snapshot từ event |
+
+## Domain events và reminder worker
+
+- Consumer khai báo durable queues theo đúng routing keys của 16 event trong contract (không bind `provider.doctor.schedule.changed.v1`). Mỗi message được kiểm tra envelope/version và các field cần cho nghiệp vụ trước khi xử lý.
+- `processed_events` và các hiệu ứng cục bộ được commit trong cùng transaction trước ACK. `reminder_event_aggregate_versions` loại event đến muộn theo `aggregateVersion`; duplicate event ID được ACK mà không lặp tác động.
+- Lỗi xử lý được retry tối đa 3 lần với delay 5s, 30s, 5m; sau đó message vào durable queue `.dlq`. Event sai contract vào DLQ ngay. Log chỉ có routing key/ID vận hành, không in body.
+- Appointment tạo/đổi lịch tạo job T-24h/T-2h theo instant ISO-8601 có offset; hủy/expired/reschedule hủy các job đang chờ trong cùng transaction với dedupe. Follow-up dùng `reminderAt`. Job claim dùng `FOR UPDATE SKIP LOCKED` để nhiều worker không gửi trùng.
+- Worker kiểm tra status/time với Scheduling API khi đã cấu hình URL và service token. Nếu API vắng mặt hoặc timeout, dùng snapshot status/time trong event theo fallback của issue #47. Email/SMS không gọi provider; demo chỉ tạo in-app khi channel `IN_APP` đang active và preference không opt-out.
+- Hoàn thiện `components.messages`/`components.schemas` cho hai event Clinical còn thiếu; các schema còn lại dựa trên payload examples đã công bố. Consumer Service/Scheduling Service chưa có service-token contract đã chốt; cấu hình token/endpoint thật khi các service công bố cách xác thực.
+- `queue.ticket.completed.v1` chưa thể gửi riêng cho Receptionist: payload hiện không có `receptionistUserId`/recipient list và chưa có API tra recipient theo branch. Event được dedupe và đánh dấu `IGNORED` thay vì đoán người nhận. Broker integration/retry/reorder tests chưa chạy trong bước này.
 
 ## Việc còn lại
 

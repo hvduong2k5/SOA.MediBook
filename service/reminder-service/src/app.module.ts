@@ -4,12 +4,14 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { reminderEntities } from './database/entities';
 import { typeOrmOptions } from './database/typeorm.options';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ReminderEventsModule } from './reminder-events/reminder-events.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     TypeOrmModule.forRoot({ ...typeOrmOptions, entities: reminderEntities }),
     NotificationsModule,
+    ReminderEventsModule,
   ],
 })
 export class AppModule {}
