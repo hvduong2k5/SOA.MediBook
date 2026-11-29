@@ -11,5 +11,14 @@
   "pagination": {
     "defaultSize": 20,
     "maxSize": 100
+  },
+  "timezone": "Asia/Ho_Chi_Minh",
+  "reservation": {
+    "holdTtlSeconds": 300,
+    "expiryJobIntervalMs": 30000,
+    "expiryBatchSize": 200
+  },
+  "idempotency": {
+    "keyVersion": "v1"
   }
 }

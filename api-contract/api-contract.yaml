@@ -1499,7 +1499,7 @@ paths:
     get:
       operationId: getSlotAvailability
       summary: Tra cứu slot còn trống
-      description: 'Trả slot OPEN còn chỗ, nhóm theo ngày/bác sĩ, để Guest/Patient/Receptionist chọn giờ khám (F032). Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Trả slot OPEN còn chỗ, nhóm theo ngày/bác sĩ, để Guest/Patient/Receptionist chọn giờ khám (F032). `fromDate`/`toDate` là ngày theo múi giờ của phòng khám; phân trang theo nhóm; `sort` nhận `date,asc` (mặc định) hoặc `date,desc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -1582,7 +1582,7 @@ paths:
     get:
       operationId: listSlots
       summary: Liệt kê slot
-      description: 'Danh sách slot đã phát hành, mọi trạng thái. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Danh sách slot đã phát hành, mọi trạng thái. `from`/`to` lọc theo `startsAt`; `sort` nhận `startsAt,asc` (mặc định) hoặc `startsAt,desc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -4463,7 +4463,7 @@ components:
       in: header
       name: Idempotency-Key
       required: true
-      description: Khoá chống request trùng. Phạm vi = principal + operationId + key; cùng key và cùng payload trả lại kết quả cũ, khác payload trả 409 IDEMPOTENCY_KEY_REUSED.
+      description: Khoá chống request trùng. Phạm vi = principal + operationId + key; cùng key và cùng payload trả lại kết quả cũ, khác payload trả 409 IDEMPOTENCY_KEY_REUSED. Thiếu header hoặc độ dài ngoài 8–128 trả 400 IDEMPOTENCY_KEY_REQUIRED.
       schema:
         type: string
         minLength: 8

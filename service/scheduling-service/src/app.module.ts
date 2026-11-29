@@ -1,10 +1,14 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { AdminModule } from './admin/admin.module';
 import { TraceIdMiddleware } from './common/trace-id.middleware';
+import { CommonModule } from './common/common.module';
 import { ConfigModule } from './config.module';
+import { DatabaseModule } from './db/database.module';
+import { ReservationsModule } from './reservations/reservations.module';
+import { SlotsModule } from './slots/slots.module';
 
 @Module({
-  imports: [ConfigModule, AdminModule],
+  imports: [ConfigModule, DatabaseModule, CommonModule, AdminModule, SlotsModule, ReservationsModule],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
