@@ -85,6 +85,8 @@ npm run test:integration
 
 ## Domain events và reminder worker
 
+For fast local integration checks, set `REMINDER_OFFSETS=3s,2s` (largest offset first). Supported units are `s`, `m`, and `h`; the production defaults remain 24 hours and 2 hours. Leave this variable empty outside shortened-time test runs.
+
 - Consumer khai báo durable queues theo đúng routing keys của 16 event trong contract (không bind `provider.doctor.schedule.changed.v1`). Mỗi message được kiểm tra envelope/version và các field cần cho nghiệp vụ trước khi xử lý.
 - `processed_events` và các hiệu ứng cục bộ được commit trong cùng transaction trước ACK. `reminder_event_aggregate_versions` loại event đến muộn theo `aggregateVersion`; duplicate event ID được ACK mà không lặp tác động.
 - Lỗi xử lý được retry tối đa 3 lần với delay 5s, 30s, 5m; sau đó message vào durable queue `.dlq`. Event sai contract vào DLQ ngay. Log chỉ có routing key/ID vận hành, không in body.
