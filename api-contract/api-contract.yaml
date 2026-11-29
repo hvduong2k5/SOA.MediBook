@@ -5477,7 +5477,7 @@ components:
         defaultSlotDurationMinutes:
           type: integer
           minimum: 1
-          description: Thời lượng slot mặc định khi lịch Provider không ghi rõ (ADR 0001).
+          description: Thời lượng slot mặc định khi lịch Provider không ghi rõ (ADR-002).
           example: 15
         defaultSlotCapacity:
           type: integer
