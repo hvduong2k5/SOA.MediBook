@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { createQueryClient } from '@/lib/queryClient';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
-import { tokenStore } from '@/api/tokenStore';
+import { AuthProvider } from '@/features/auth/AuthContext';
 
 interface AppProvidersProps {
   children: ReactNode;
@@ -12,18 +12,11 @@ interface AppProvidersProps {
 export function AppProviders({ children, queryClient }: AppProvidersProps) {
   const [client] = useState(() => queryClient ?? createQueryClient());
 
-  useEffect(() => {
-    return tokenStore.onSessionExpired(() => {
-      client.clear();
-      if (window.location.pathname !== '/login') {
-        window.history.replaceState(null, '', '/login');
-      }
-    });
-  }, [client]);
-
   return (
     <ErrorBoundary>
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      <QueryClientProvider client={client}>
+        <AuthProvider>{children}</AuthProvider>
+      </QueryClientProvider>
     </ErrorBoundary>
   );
 }
