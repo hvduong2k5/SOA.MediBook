@@ -10,6 +10,7 @@ import { validationProblem } from '../common/query';
 import { accessTo, ScopeRule, SCOPES } from '../common/scope';
 import { APP_CONFIG, AppConfig } from '../config';
 import { DatabaseService } from '../db/database.service';
+import { OutboxService } from '../events/outbox.service';
 import { SLOT_COLUMNS, SlotRow } from '../slots/slot.mapper';
 import { RESERVATION_COLUMNS, ReservationRow, toReservation } from './reservation.mapper';
 import { CreateSlotReservationDto } from './reservations.dto';
@@ -30,6 +31,7 @@ export class ReservationsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly idempotency: IdempotencyService,
+    private readonly outbox: OutboxService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -162,6 +164,7 @@ export class ReservationsService {
       note: opts.note ?? null,
       fromReservation: true,
       timezone: this.config.timezone,
+      outbox: this.outbox,
     });
     await client.query(
       `UPDATE reservations SET reservation_status = 'CONVERTED', appointment_id = $2, converted_at = now(),

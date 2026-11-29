@@ -10,7 +10,7 @@ import * as jwt from 'jsonwebtoken';
 import { join } from 'path';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
-import { APP_CONFIG, AppConfig } from '../src/config';
+import { APP_CONFIG, AppConfig, loadConfigOrExit } from '../src/config';
 import { DatabaseService } from '../src/db/database.service';
 
 export interface TestContext {
@@ -19,8 +19,23 @@ export interface TestContext {
   config: AppConfig;
 }
 
-export async function startApp(): Promise<TestContext> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+/**
+ * Boots the app on the real config. The outbox publisher loop and the schedule consumer stay off so tests drive
+ * them explicitly (processBatch, handle, start); `adjust` may change the config further before the app starts.
+ */
+export async function startApp(adjust?: (config: AppConfig) => void): Promise<TestContext> {
+  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    .overrideProvider(APP_CONFIG)
+    .useFactory({
+      factory: () => {
+        const config = loadConfigOrExit();
+        config.events.outbox.enabled = false;
+        config.events.scheduleConsumer.enabled = false;
+        adjust?.(config);
+        return config;
+      },
+    })
+    .compile();
   const app = moduleRef.createNestApplication();
   configureApp(app);
   await app.init();
@@ -175,3 +190,30 @@ export async function upsertQueuePolicy(db: DatabaseService, o: QueuePolicyFixtu
 
 /** ISO time `minutes` from now (negative = in the past). */
 export const minutesFromNow = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
+
+export interface OutboxRow {
+  event_id: string;
+  aggregate_type: string;
+  aggregate_id: string;
+  aggregate_version: string;
+  event_type: string;
+  routing_key: string;
+  payload: { eventId: string; correlationId: string; aggregateVersion: number; data: Record<string, unknown> } & Record<
+    string,
+    unknown
+  >;
+  headers: Record<string, string>;
+  publish_attempts: number;
+  available_at: Date;
+  published_at: Date | null;
+  last_error: string | null;
+}
+
+/** Outbox rows of one aggregate (or of several), oldest version first. */
+export async function outboxFor(db: DatabaseService, ...aggregateIds: string[]): Promise<OutboxRow[]> {
+  const r = await db.query<OutboxRow>(
+    `SELECT * FROM outbox_events WHERE aggregate_id = ANY($1::uuid[]) ORDER BY created_at, aggregate_version`,
+    [aggregateIds],
+  );
+  return r.rows;
+}

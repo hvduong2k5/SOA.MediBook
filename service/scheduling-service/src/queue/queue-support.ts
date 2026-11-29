@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
-import { QueryResult, QueryResultRow } from 'pg';
+import { PoolClient, QueryResult, QueryResultRow } from 'pg';
 import { ProblemException } from '../common/problem-details';
+import { OutboxService, ROUTING } from '../events/outbox.service';
 import { PositionedTicketRow, QUEUE_ORDER, ticketSelect } from './ticket.mapper';
 
 /** DatabaseService or a transaction's PoolClient. */
@@ -230,7 +231,27 @@ export async function doctorRoom(db: Queryable, doctorId: string): Promise<strin
   return r.rows[0]?.room_id ?? null;
 }
 
-/** Doctor BUSY with this ticket; creates the status row on first call. */
+/** Status row after a change, with the state before it (null when the row is new). */
+export interface DoctorStatusChange {
+  doctor_id: string;
+  branch_id: string | null;
+  room_id: string | null;
+  state: string;
+  previous_state: string | null;
+  current_queue_ticket_id: string | null;
+  updated_at: Date;
+}
+
+const STATUS_CHANGE_RETURNING = `RETURNING doctor_id, branch_id, room_id, state, current_queue_ticket_id, updated_at,
+  (SELECT state FROM prev) AS previous_state`;
+
+/** The change, or undefined when the state did not actually change (no event for BUSY → BUSY). */
+function changed(r: QueryResult<DoctorStatusChange>): DoctorStatusChange | undefined {
+  const row = r.rows[0];
+  return row && row.previous_state !== row.state ? row : undefined;
+}
+
+/** Doctor BUSY with this ticket; creates the status row on first call. Callers hold the doctor-queue lock. */
 export async function setDoctorBusy(
   client: Queryable,
   doctorId: string,
@@ -238,24 +259,83 @@ export async function setDoctorBusy(
   roomId: string | null,
   ticketId: string,
   actorUserId: string,
-): Promise<void> {
-  await client.query(
-    `INSERT INTO doctor_operational_status (doctor_id, branch_id, room_id, state, current_queue_ticket_id, updated_by_user_id)
+): Promise<DoctorStatusChange | undefined> {
+  const r = await client.query<DoctorStatusChange>(
+    `WITH prev AS (SELECT state FROM doctor_operational_status WHERE doctor_id = $1)
+     INSERT INTO doctor_operational_status (doctor_id, branch_id, room_id, state, current_queue_ticket_id, updated_by_user_id)
      VALUES ($1, $2, $3, 'BUSY', $4, $5)
      ON CONFLICT (doctor_id) DO UPDATE SET state = 'BUSY', branch_id = EXCLUDED.branch_id,
        room_id = COALESCE(EXCLUDED.room_id, doctor_operational_status.room_id),
        current_queue_ticket_id = EXCLUDED.current_queue_ticket_id, updated_by_user_id = EXCLUDED.updated_by_user_id,
-       updated_at = now()`,
+       updated_at = now()
+     ${STATUS_CHANGE_RETURNING}`,
     [doctorId, branchId, roomId, ticketId, actorUserId],
   );
+  return changed(r);
 }
 
 /** Doctor AVAILABLE again after the active ticket ends. */
-export async function releaseDoctor(client: Queryable, doctorId: string, actorUserId: string): Promise<void> {
-  await client.query(
-    `UPDATE doctor_operational_status SET state = 'AVAILABLE', current_queue_ticket_id = NULL, updated_by_user_id = $2,
+export async function releaseDoctor(
+  client: Queryable,
+  doctorId: string,
+  actorUserId: string,
+): Promise<DoctorStatusChange | undefined> {
+  const r = await client.query<DoctorStatusChange>(
+    `WITH prev AS (SELECT state FROM doctor_operational_status WHERE doctor_id = $1)
+     UPDATE doctor_operational_status SET state = 'AVAILABLE', current_queue_ticket_id = NULL, updated_by_user_id = $2,
        updated_at = now()
-     WHERE doctor_id = $1`,
+     WHERE doctor_id = $1
+     ${STATUS_CHANGE_RETURNING}`,
     [doctorId, actorUserId],
   );
+  return changed(r);
+}
+
+/** DoctorOperationalStatusChanged (the contract example has no data; no free-text note is published). */
+export async function emitDoctorStatus(
+  outbox: OutboxService,
+  client: PoolClient,
+  change: DoctorStatusChange | undefined,
+): Promise<void> {
+  if (!change) return;
+  await outbox.enqueue(client, {
+    aggregateType: 'DOCTOR_OPERATIONAL_STATUS',
+    aggregateId: change.doctor_id,
+    routingKey: ROUTING.doctorStatusChanged,
+    data: {
+      doctorId: change.doctor_id,
+      branchId: change.branch_id,
+      roomId: change.room_id,
+      state: change.state,
+      previousState: change.previous_state,
+      currentQueueTicketId: change.current_queue_ticket_id,
+      changedAt: change.updated_at.toISOString(),
+    },
+  });
+}
+
+/** An event of the queue ticket aggregate. */
+export async function emitTicketEvent(
+  outbox: OutboxService,
+  client: PoolClient,
+  ticketId: string,
+  routingKey: string,
+  data: Record<string, unknown>,
+): Promise<void> {
+  await outbox.enqueue(client, { aggregateType: 'QUEUE_TICKET', aggregateId: ticketId, routingKey, data });
+}
+
+/** AppointmentExpired; `reasonCode` is NO_SHOW or GRACE_PERIOD_EXCEEDED. */
+export async function emitAppointmentExpired(
+  outbox: OutboxService,
+  client: PoolClient,
+  a: { appointment_id: string; patient_id: string; updated_at: Date },
+  reasonCode: 'NO_SHOW' | 'GRACE_PERIOD_EXCEEDED',
+): Promise<void> {
+  await outbox.enqueue(client, {
+    aggregateType: 'APPOINTMENT',
+    aggregateId: a.appointment_id,
+    routingKey: ROUTING.appointmentExpired,
+    data: { appointmentId: a.appointment_id, patientId: a.patient_id, expiredAt: a.updated_at.toISOString(), reasonCode },
+  });
 }

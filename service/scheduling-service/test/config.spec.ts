@@ -9,12 +9,34 @@ const file = {
   timezone: 'Asia/Ho_Chi_Minh',
   reservation: { holdTtlSeconds: 300, expiryJobIntervalMs: 30000, expiryBatchSize: 200 },
   idempotency: { keyVersion: 'v1' },
+  events: {
+    exchange: 'ex.test',
+    producer: 'P',
+    reconnectDelayMs: 100,
+    outbox: {
+      enabled: true,
+      pollIntervalMs: 1000,
+      batchSize: 5,
+      leaseSeconds: 30,
+      backoffSeconds: [5, 30],
+      deadLetterQueue: 'dlq.o',
+    },
+    scheduleConsumer: {
+      enabled: false,
+      queue: 'q.s',
+      retryQueue: 'q.s.retry',
+      deadLetterQueue: 'dlq.s',
+      retryDelaysMs: [100],
+      prefetch: 3,
+    },
+  },
 };
 const key32 = Buffer.alloc(32, 7);
 const secrets = {
   SCHEDULING_DB_URL: 'postgresql://u:p@db.test:5432/x',
   JWT_SIGNING_KEY: 'k',
   IDEMPOTENCY_ENCRYPTION_KEY: key32.toString('base64'),
+  RABBITMQ_URL: 'amqp://u:p@mq.test:5672',
 };
 
 describe('resolveConfig', () => {
@@ -31,6 +53,7 @@ describe('resolveConfig', () => {
         timezone: 'Asia/Ho_Chi_Minh',
         reservation: { holdTtlSeconds: 300, expiryJobIntervalMs: 30000, expiryBatchSize: 200 },
         idempotency: { keyVersion: 'v1', encryptionKey: key32 },
+        events: { ...file.events, rabbitmqUrl: secrets.RABBITMQ_URL },
       },
     });
   });
@@ -75,6 +98,26 @@ describe('resolveConfig', () => {
       'Missing secret "SCHEDULING_DB_URL": add it to .env (see .env.example).',
       'Missing secret "JWT_SIGNING_KEY": add it to .env (see .env.example).',
       'Missing secret "IDEMPOTENCY_ENCRYPTION_KEY": add it to .env (see .env.example).',
+      'Missing secret "RABBITMQ_URL": add it to .env (see .env.example).',
+    ]);
+  });
+
+  it('reads booleans and integer lists, from config.json or comma-separated env', () => {
+    const r = resolveConfig(file, { ...secrets, OUTBOX_ENABLED: 'false', OUTBOX_BACKOFF_SECONDS: '1,2,3' });
+    expect(r.ok && r.config.events.outbox.enabled).toBe(false);
+    expect(r.ok && r.config.events.outbox.backoffSeconds).toEqual([1, 2, 3]);
+    expect(r.ok && r.config.events.scheduleConsumer.retryDelaysMs).toEqual([100]);
+  });
+
+  it('rejects a non-boolean flag and an empty or non-positive list', () => {
+    const r = resolveConfig(
+      { ...file, events: { ...file.events, outbox: { ...file.events.outbox, enabled: 'yes', backoffSeconds: [] } } },
+      { ...secrets, SCHEDULE_CONSUMER_RETRY_DELAYS_MS: '5,0' },
+    );
+    expect(!r.ok && r.problems).toEqual([
+      'Invalid config key "events.outbox.enabled": expected true or false.',
+      'Invalid config key "events.outbox.backoffSeconds": expected a non-empty list of positive integers (JSON array, or comma-separated in the environment).',
+      'Invalid config key "events.scheduleConsumer.retryDelaysMs": expected a non-empty list of positive integers (JSON array, or comma-separated in the environment).',
     ]);
   });
 });

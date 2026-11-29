@@ -203,4 +203,41 @@ BEGIN
 END
 $$;
 
+-- ---------- schedule sync and inbox (#32) ----------
+SELECT pg_temp.expect_sqlstate(
+    'INSERT INTO inbox_messages (event_id, consumer_name, event_type, processing_status)
+     VALUES (gen_random_uuid(), ''c'', ''t'', ''DONE'')', '23514');
+SELECT pg_temp.expect_sqlstate(
+    'INSERT INTO provider_schedules (schedule_id, doctor_id, branch_id, starts_at, ends_at, status, schedule_version, last_event_id)
+     VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), now(), now() - interval ''1 hour'', ''PUBLISHED'', 1, gen_random_uuid())', '23514');
+DO $$
+DECLARE e uuid := gen_random_uuid(); a uuid; s uuid := gen_random_uuid();
+BEGIN
+    INSERT INTO inbox_messages (event_id, consumer_name, event_type) VALUES (e, 'c', 't');
+    BEGIN
+        INSERT INTO inbox_messages (event_id, consumer_name, event_type) VALUES (e, 'c', 't');
+        RAISE EXCEPTION 'duplicate inbox event_id must be rejected';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    ASSERT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'slots' AND column_name = 'provider_schedule_id'),
+        'slots.provider_schedule_id must exist';
+    INSERT INTO slots (branch_id, doctor_id, starts_at, ends_at, booked_count, provider_schedule_id)
+    VALUES (gen_random_uuid(), gen_random_uuid(), now() + interval '9 days', now() + interval '9 days 15 minutes', 1, s);
+    INSERT INTO appointments (patient_id, doctor_id, branch_id, slot_id, appointment_code, source, status, scheduled_at)
+    SELECT gen_random_uuid(), doctor_id, branch_id, slot_id, 'APT-SQL-32', 'ONLINE', 'CONFIRMED', starts_at
+    FROM slots WHERE provider_schedule_id = s RETURNING appointment_id INTO a;
+    BEGIN
+        INSERT INTO schedule_affected_appointments (appointment_id, schedule_id, branch_id, doctor_id, change_type)
+        SELECT appointment_id, s, branch_id, doctor_id, 'CANCELLED' FROM appointments WHERE appointment_id = a;
+        BEGIN
+            INSERT INTO schedule_affected_appointments (appointment_id, schedule_id, branch_id, doctor_id, change_type)
+            SELECT appointment_id, s, branch_id, doctor_id, 'CANCELLED' FROM appointments WHERE appointment_id = a;
+            RAISE EXCEPTION 'an appointment is listed once per schedule';
+        EXCEPTION WHEN unique_violation THEN NULL;
+        END;
+    END;
+    RAISE NOTICE 'ok  inbox dedupe, provider schedule checks, affected appointments unique';
+END
+$$;
+
 \echo 'ALL SCHEDULING DB TESTS PASSED'

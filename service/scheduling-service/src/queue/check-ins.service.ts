@@ -8,9 +8,12 @@ import { validationProblem } from '../common/query';
 import { coversBranch, SCOPES } from '../common/scope';
 import { APP_CONFIG, AppConfig } from '../config';
 import { DatabaseService } from '../db/database.service';
+import { OutboxService, ROUTING } from '../events/outbox.service';
 import { CheckInDto, CreateWalkInDto } from './queue.dto';
 import {
   doctorRoom,
+  emitAppointmentExpired,
+  emitTicketEvent,
   forbidden,
   graceExceeded,
   invalidTransition,
@@ -83,6 +86,7 @@ export class CheckInsService {
   constructor(
     private readonly db: DatabaseService,
     private readonly idempotency: IdempotencyService,
+    private readonly outbox: OutboxService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -180,6 +184,20 @@ export class CheckInsService {
           ],
         );
         const ticket = (await readTicket(client, rules, ticketId))!;
+        const day = await client.query<{ queue_date: string }>(
+          `SELECT to_char(queue_date, 'YYYY-MM-DD') AS queue_date FROM queue_tickets WHERE queue_ticket_id = $1`,
+          [ticketId],
+        );
+        await emitTicketEvent(this.outbox, client, ticketId, ROUTING.walkInRegistered, {
+          queueTicketId: ticketId,
+          patientId: ticket.patient_id,
+          doctorId: ticket.doctor_id,
+          specialtyId: dto.specialtyId ?? null,
+          branchId: ticket.branch_id,
+          ticketNumber: ticket.ticket_code,
+          queueDate: day.rows[0].queue_date,
+          registeredAt: ticket.checked_in_at.toISOString(),
+        });
         return {
           data: toWalkIn(w.rows[0], ticket),
           resourceId: w.rows[0].walk_in_ticket_id,
@@ -237,7 +255,17 @@ export class CheckInsService {
       ticketId,
     ]);
     await writeAppointmentHistory(client, a.appointment_id, 'CHECKED_IN', a.status, a.status, null, principal.userId);
-    return toCheckIn(c.rows[0], (await readTicket(client, rules, ticketId))!);
+    const ticket = (await readTicket(client, rules, ticketId))!;
+    await emitTicketEvent(this.outbox, client, ticketId, ROUTING.patientCheckedIn, {
+      queueTicketId: ticketId,
+      patientId: ticket.patient_id,
+      doctorId: ticket.doctor_id,
+      branchId: ticket.branch_id,
+      checkedInAt: ticket.checked_in_at.toISOString(),
+      source: ticket.source,
+      ticketNumber: ticket.ticket_code,
+    });
+    return toCheckIn(c.rows[0], ticket);
   }
 
   /** Committed on its own: the appointment stays EXPIRED even though the check-in request fails with 422. */
@@ -249,10 +277,13 @@ export class CheckInsService {
       );
       const status = r.rows[0]?.status;
       if (!status || !ACTIVE.includes(status)) return;
-      await client.query(`UPDATE appointments SET status = 'EXPIRED', updated_at = now() WHERE appointment_id = $1`, [
-        appointmentId,
-      ]);
+      const expired = await client.query<{ appointment_id: string; patient_id: string; updated_at: Date }>(
+        `UPDATE appointments SET status = 'EXPIRED', updated_at = now() WHERE appointment_id = $1
+         RETURNING appointment_id, patient_id, updated_at`,
+        [appointmentId],
+      );
       await writeAppointmentHistory(client, appointmentId, 'NO_SHOW', status, 'EXPIRED', null, principal.userId);
+      await emitAppointmentExpired(this.outbox, client, expired.rows[0], 'GRACE_PERIOD_EXCEEDED');
     });
   }
 }

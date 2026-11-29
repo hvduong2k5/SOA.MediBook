@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { ProblemException } from '../common/problem-details';
+import { OutboxService, ROUTING } from '../events/outbox.service';
 import { SlotRow } from '../slots/slot.mapper';
 import { APPOINTMENT_COLUMNS, AppointmentRow } from './appointment.mapper';
 
@@ -12,11 +13,12 @@ export interface BookSlotInput {
   note: string | null;
   fromReservation: boolean; // Seat already counted in reserved_count.
   timezone: string;
+  outbox: OutboxService;
 }
 
 /**
  * The single path that creates an appointment: moves the seat to booked_count, inserts a CONFIRMED
- * appointment (F039 confirm is out of scope) and its CREATED history row.
+ * appointment (F039 confirm is out of scope), its CREATED history row and the AppointmentCreated event.
  */
 export async function bookSlot(client: PoolClient, input: BookSlotInput): Promise<AppointmentRow> {
   const { slot } = input;
@@ -61,6 +63,23 @@ export async function bookSlot(client: PoolClient, input: BookSlotInput): Promis
      VALUES ($1, 'CREATED', NULL, 'CONFIRMED', $2, $3)`,
     [appointment.appointment_id, input.note, input.actorUserId],
   );
+  await input.outbox.enqueue(client, {
+    aggregateType: 'APPOINTMENT',
+    aggregateId: appointment.appointment_id,
+    routingKey: ROUTING.appointmentCreated,
+    data: {
+      appointmentId: appointment.appointment_id,
+      patientId: appointment.patient_id,
+      doctorId: appointment.doctor_id,
+      specialtyId: appointment.specialty_id,
+      branchId: appointment.branch_id,
+      startsAt: slot.starts_at.toISOString(),
+      endsAt: slot.ends_at.toISOString(),
+      timezone: input.timezone,
+      bookingSource: appointment.source,
+      appointmentStatus: appointment.status,
+    },
+  });
   return appointment;
 }
 
