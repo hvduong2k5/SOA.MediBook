@@ -1,7 +1,14 @@
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Button, PageHeader, PatientShell, StaffShell } from '@/components';
+import {
+  Button,
+  PageHeader,
+  PatientShell,
+  RealtimeConnectionBadge,
+  StaffShell,
+} from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole } from '@/features/auth/roles';
+import { useRealtime } from '@/features/realtime/RealtimeContext';
 import './auth/AuthPages.css';
 
 interface RoleLandingPageProps {
@@ -12,6 +19,7 @@ interface RoleLandingPageProps {
 
 export function RoleLandingPage({ title, subtitle, shell }: RoleLandingPageProps) {
   const { user, logout } = useAuth();
+  const { status: realtimeStatus, lastSyncAt } = useRealtime();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -23,10 +31,13 @@ export function RoleLandingPage({ title, subtitle, shell }: RoleLandingPageProps
     navigate('/login', { replace: true });
   };
 
-  const logoutBtn = (
-    <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-      Đăng xuất
-    </Button>
+  const headerActions = (
+    <div className="role-landing-actions">
+      <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
+      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
+        Đăng xuất
+      </Button>
+    </div>
   );
 
   const body = (
@@ -42,14 +53,14 @@ export function RoleLandingPage({ title, subtitle, shell }: RoleLandingPageProps
 
   if (shell === 'patient') {
     return (
-      <PatientShell navItems={navItems} headerRight={logoutBtn}>
+      <PatientShell navItems={navItems} headerRight={headerActions}>
         {body}
       </PatientShell>
     );
   }
 
   return (
-    <StaffShell roleLabel={user.roles.join(', ')} navItems={navItems} topbarRight={logoutBtn}>
+    <StaffShell roleLabel={user.roles.join(', ')} navItems={navItems} topbarRight={headerActions}>
       {body}
     </StaffShell>
   );

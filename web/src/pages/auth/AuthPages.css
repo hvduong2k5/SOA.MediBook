@@ -70,3 +70,9 @@
 .role-landing-card__text {
   margin: 0;
 }
+
+.role-landing-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
