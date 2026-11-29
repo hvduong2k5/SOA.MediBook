@@ -279,13 +279,14 @@ channels:
     x-consumer-services:
       - Reminder & Notification Service
     x-consumer-queues:
+      - q.reminder.appointment-expired
       - q.notification.appointment-expired
     x-delivery-guarantee: at-least-once
     x-idempotency: appointmentId + aggregateVersion.
     subscribe:
       operationId: consumeAppointmentExpired
       summary: Consume scheduling.appointment.expired.v1
-      description: 'Consumer queues: q.notification.appointment-expired. Each subscriber must use an independent durable queue for fan-out delivery.'
+      description: 'Consumer queues: q.reminder.appointment-expired, q.notification.appointment-expired. Each subscriber must use an independent durable queue for fan-out delivery.'
       message:
         $ref: '#/components/messages/AppointmentExpired'
       bindings:
