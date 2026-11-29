@@ -3950,6 +3950,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '429':
@@ -4002,6 +4004,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '429':
@@ -4049,6 +4053,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '429':
@@ -4101,6 +4107,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '429':
@@ -4357,7 +4365,7 @@ paths:
     get:
       operationId: listSchedulingAuditLogs
       summary: Nhật ký điều phối
-      description: '**Deferred (OUT, F111)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'F111 (SHOULD, issue #31). Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. `sort` chỉ nhận `occurredAt,asc` hoặc `occurredAt,desc` (mặc định `occurredAt,desc`); `from` sau `to` trả 422. `detail` chỉ chứa giá trị cấu hình và reason code, không chứa PHI.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -4366,9 +4374,6 @@ paths:
       x-data-scope: GLOBAL
       x-idempotency-required: false
       x-empty-state: 200 data=[], meta.totalElements=0
-      x-deferred: true
-      x-demo-scope: OUT
-      x-demo-feature: F111
       parameters:
         - in: query
           name: actorUserId
@@ -4382,6 +4387,7 @@ paths:
           required: false
           schema:
             type: string
+            maxLength: 80
           description: Lọc theo loại resource
         - in: query
           name: resourceId
@@ -5506,16 +5512,23 @@ components:
           format: uuid
         onTimePriorityScore:
           type: integer
+          minimum: 0
+          maximum: 1000
           example: 300
         latePriorityScore:
           type: integer
+          minimum: 0
+          maximum: 1000
           example: 200
         walkInPriorityScore:
           type: integer
+          minimum: 0
+          maximum: 1000
           example: 100
         gracePeriodMinutes:
           type: integer
           minimum: 0
+          maximum: 60
           description: Đến trễ trong khoảng này được tính là LATE; quá khoảng này appointment chuyển EXPIRED (no-show).
           example: 15
         averageConsultationMinutes:
@@ -5867,6 +5880,9 @@ components:
           minimum: 1
     UpdateQueuePolicyRequest:
       type: object
+      description: >-
+        Phải thỏa onTimePriorityScore > latePriorityScore > walkInPriorityScore; vi phạm trả 422 VALIDATION_ERROR.
+        Policy mới chỉ áp dụng cho check-in sau thời điểm cập nhật; queue ticket và appointment hiện có giữ nguyên.
       required:
         - onTimePriorityScore
         - latePriorityScore
@@ -5876,13 +5892,20 @@ components:
       properties:
         onTimePriorityScore:
           type: integer
+          minimum: 0
+          maximum: 1000
         latePriorityScore:
           type: integer
+          minimum: 0
+          maximum: 1000
         walkInPriorityScore:
           type: integer
+          minimum: 0
+          maximum: 1000
         gracePeriodMinutes:
           type: integer
           minimum: 0
+          maximum: 60
         averageConsultationMinutes:
           type: integer
           minimum: 1
