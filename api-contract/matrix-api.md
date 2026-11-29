@@ -16,6 +16,8 @@
 - `409` dùng cho unique conflict, slot hết chỗ, idempotency conflict hoặc chuyển trạng thái không hợp lệ.
 - Các operation đều có `429` khi vượt rate limit và `500/503` khi lỗi nội bộ/dependency.
 - Với `DELETE`, success là `204 No Content`; không trả body.
+- Với các operation Provider yêu cầu idempotency, `Idempotency-Key` là header bắt buộc. Cùng principal, operation, key và payload trả kết quả ban đầu. Payload khác trả `409 IDEMPOTENCY_KEY_REUSED`.
+- `getProviderAvailability` trả mảng trực tiếp. Khi nguồn lực rỗng, response là `200 []`.
 
 ## 2. Ma trận API
 
@@ -62,71 +64,77 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `DELETE /api/v1/patients/{patientId}/emergency-contacts/{emergencyContactId}`<br>`deleteEmergencyContact` | Consumer Service | ANY: `patient.emergency.manage.self`, `patient.emergency.manage.all` | SELF_OR_ASSIGNED | 204 | 404 patient/contact not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/patients/{patientId}/audit-logs`<br>`listPatientProfileAudit` | Consumer Service | `patient.audit.read` | ASSIGNED_OR_GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/statistics/patients`<br>`getPatientCountStatistics` | Consumer Service | `patient.statistics.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/hospitals`<br>`listHospitals` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/hospitals`<br>`listHospitals` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/hospitals`<br>`createHospital` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/hospitals/{hospitalId}`<br>`getHospital` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/hospitals/{hospitalId}`<br>`updateHospital` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/hospitals/{hospitalId}/status`<br>`changeHospitalStatus` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/branches`<br>`listBranches` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/branches`<br>`listBranches` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/branches`<br>`createBranch` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/branches/{branchId}`<br>`getBranch` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/branches/{branchId}`<br>`updateBranch` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/branches/{branchId}/status`<br>`changeBranchStatus` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/specialties`<br>`listSpecialties` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/specialties`<br>`listSpecialties` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/specialties`<br>`createSpecialty` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/specialties/{specialtyId}`<br>`getSpecialty` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/specialties/{specialtyId}`<br>`updateSpecialty` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/specialties/{specialtyId}/status`<br>`changeSpecialtyStatus` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/rooms`<br>`listRooms` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/rooms`<br>`listRooms` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/rooms`<br>`createRoom` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/rooms/{roomId}`<br>`getRoom` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/rooms/{roomId}`<br>`updateRoom` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/rooms/{roomId}/status`<br>`changeRoomStatus` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/doctors`<br>`listDoctors` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/doctors/me`<br>`getMyDoctorProfile` | Provider / Resource Service | `doctor.profile.read.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v1/provider/doctors/me`<br>`updateMyDoctorProfile` | Provider / Resource Service | `doctor.profile.update.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/doctors`<br>`listDoctors` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/doctors`<br>`createDoctor` | Provider / Resource Service | `doctor.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/doctors/{doctorId}`<br>`getDoctor` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/doctors/{doctorId}`<br>`updateDoctor` | Provider / Resource Service | `doctor.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/doctors/{doctorId}/status`<br>`changeDoctorStatus` | Provider / Resource Service | `doctor.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/doctors/{doctorId}/specialties`<br>`listDoctorSpecialties` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/doctors/me`<br>`getMyDoctorProfile` | Provider / Resource Service | `doctor.profile.read.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v1/provider/doctors/me`<br>`updateMyDoctorProfile` | Provider / Resource Service | `doctor.profile.update.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/doctors/{doctorId}/specialties`<br>`listDoctorSpecialties` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PUT /api/v1/provider/doctors/{doctorId}/specialties`<br>`replaceDoctorSpecialties` | Provider / Resource Service | `doctor.manage` | GLOBAL | 200 | 404 doctor not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/doctor-assignments`<br>`listDoctorAssignments` | Provider / Resource Service | `doctor.read.assigned` | REQUIRED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/doctor-assignments`<br>`listDoctorAssignments` | Provider / Resource Service | `doctor.read.assigned` | REQUIRED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/doctor-assignments`<br>`createDoctorAssignment` | Provider / Resource Service | `doctor.assignment.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/doctor-assignments/{doctorAssignmentId}`<br>`getDoctorAssignment` | Provider / Resource Service | `doctor.read.assigned` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/doctor-assignments/{doctorAssignmentId}`<br>`updateDoctorAssignment` | Provider / Resource Service | `doctor.assignment.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `DELETE /api/v1/provider/doctor-assignments/{doctorAssignmentId}`<br>`deleteDoctorAssignment` | Provider / Resource Service | `doctor.assignment.manage` | REQUIRED | 204 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/medical-services`<br>`listMedicalServices` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/medical-services`<br>`listMedicalServices` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/medical-services`<br>`createMedicalService` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/medical-services/{medicalServiceId}`<br>`getMedicalService` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/medical-services/{medicalServiceId}`<br>`updateMedicalService` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/medical-services/{medicalServiceId}/status`<br>`changeMedicalServiceStatus` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/service-prices`<br>`listServicePrices` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/service-prices`<br>`listServicePrices` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/service-prices`<br>`createServicePrice` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/service-prices/{servicePriceId}`<br>`getServicePrice` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/service-prices/{servicePriceId}`<br>`updateServicePrice` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `DELETE /api/v1/provider/service-prices/{servicePriceId}`<br>`deleteServicePrice` | Provider / Resource Service | `catalog.manage` | REQUIRED | 204 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/work-shifts`<br>`listWorkShifts` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/work-shifts`<br>`listWorkShifts` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/work-shifts`<br>`createWorkShift` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/work-shifts/{workShiftId}`<br>`getWorkShift` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/work-shifts/{workShiftId}`<br>`updateWorkShift` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/work-shifts/{workShiftId}/status`<br>`changeWorkShiftStatus` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/doctor-schedules`<br>`listDoctorSchedules` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/doctors/me`<br>`getMyDoctorProfile` | Provider / Resource Service | `doctor.profile.read.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v1/provider/doctors/me`<br>`updateMyDoctorProfile` | Provider / Resource Service | `doctor.profile.update.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/doctor-schedules`<br>`listDoctorSchedules` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/doctor-schedules`<br>`createDoctorSchedule` | Provider / Resource Service | ANY: `doctor.schedule.manage.self`, `doctor.schedule.manage.all` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/doctor-schedules/{doctorScheduleId}`<br>`getDoctorSchedule` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/doctor-schedules/{doctorScheduleId}`<br>`updateDoctorSchedule` | Provider / Resource Service | ANY: `doctor.schedule.manage.self`, `doctor.schedule.manage.all` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `POST /api/v1/provider/doctor-schedules/{scheduleId}/publish`<br>`publishDoctorSchedule` | Provider / Resource Service | ANY: `doctor.schedule.manage.self`, `doctor.schedule.manage.all` | GLOBAL | 200 | 404 schedule not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `POST /api/v1/provider/doctor-schedules/{scheduleId}/cancel`<br>`cancelDoctorSchedule` | Provider / Resource Service | ANY: `doctor.schedule.manage.self`, `doctor.schedule.manage.all` | GLOBAL | 200 | 404 schedule not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/doctor-leaves`<br>`listDoctorLeaves` | Provider / Resource Service | `doctor.schedule.read` | REQUIRED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `POST /api/v1/provider/doctor-schedules/{scheduleId}/publish`<br>`publishDoctorSchedule` | Provider / Resource Service | ANY: `doctor.schedule.manage.self`, `doctor.schedule.manage.all` | REQUIRED | 200 | 404 schedule not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /api/v1/provider/doctor-schedules/{scheduleId}/cancel`<br>`cancelDoctorSchedule` | Provider / Resource Service | ANY: `doctor.schedule.manage.self`, `doctor.schedule.manage.all` | REQUIRED | 200 | 404 schedule not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/doctor-leaves`<br>`listDoctorLeaves` | Provider / Resource Service | `doctor.schedule.read` | REQUIRED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/doctor-leaves`<br>`createDoctorLeave` | Provider / Resource Service | `doctor.leave.create.self` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/doctor-leaves/{doctorLeaveId}`<br>`getDoctorLeave` | Provider / Resource Service | ANY: `doctor.schedule.read`, `doctor.leave.review` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/doctor-leaves/{doctorLeaveId}`<br>`updateDoctorLeave` | Provider / Resource Service | ANY: `doctor.leave.review`, `doctor.schedule.manage.all` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/doctor-leaves/{leaveId}/decision`<br>`decideDoctorLeave` | Provider / Resource Service | `doctor.leave.review` | GLOBAL | 200 | 404 leave not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/holidays`<br>`listHolidays` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/holidays`<br>`listHolidays` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/holidays`<br>`createHoliday` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/holidays/{holidayId}`<br>`getHoliday` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/holidays/{holidayId}`<br>`updateHoliday` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `DELETE /api/v1/provider/holidays/{holidayId}`<br>`deleteHoliday` | Provider / Resource Service | `catalog.manage` | REQUIRED | 204 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/resources/availability`<br>`getProviderAvailability` | Provider / Resource Service | SERVICE_IDENTITY | SERVICE_IDENTITY | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/audit-logs`<br>`listProviderAuditLogs` | Provider / Resource Service | `provider.audit.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/resources/availability`<br>`getProviderAvailability` | Provider / Resource Service | SERVICE_IDENTITY | SERVICE_IDENTITY | 200 | 200 `[]` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/audit-logs`<br>`listProviderAuditLogs` | Provider / Resource Service | `provider.audit.read` | GLOBAL | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/slots/availability`<br>`getSlotAvailability` | Scheduling & Queue Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/slots`<br>`listSlots` | Scheduling & Queue Service | PUBLIC | PUBLIC | 200 | 200 data.items=[] | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/slots/sync-from-provider-schedule`<br>`syncSlotsFromProviderSchedule` | Scheduling & Queue Service | `slot.manage` | GLOBAL | 202 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |

@@ -1,0 +1,11 @@
+.realtime-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+}
+
+.realtime-badge__sync {
+  font-size: var(--text-xs, 0.75rem);
+  color: var(--color-text-muted, #64748b);
+  font-variant-numeric: tabular-nums;
+}

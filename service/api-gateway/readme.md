@@ -2,7 +2,7 @@
 
 > Trạng thái: 🚧 Khung - chưa triển khai
 > Vai trò: cửa ngõ duy nhất của toàn bộ API MediBook
-> Prefix: `/health`, `/v1/**`
+> Health check: `/health`. Đường dẫn nghiệp vụ theo OpenAPI.
 
 ## 1. Trách nhiệm
 
@@ -29,7 +29,7 @@
 | `/health` | Gateway | Public |
 | `/v1/identity/*` | `identity-service` | Public cho register/login/refresh; còn lại yêu cầu token |
 | `/v1/consumers/*` | `consumer-service` | Yêu cầu token |
-| `/v1/providers/*` | `provider-service` | Public cho đọc danh bạ; ghi yêu cầu token + role |
+| `/api/v1/provider/*` | `provider-service` | Gateway tra `security` theo từng operation. Route `/resources/availability` dùng service JWT trong mạng nội bộ. Provider kiểm tra permission và data scope. |
 | `/v1/availability/*` | `scheduling-service` | Yêu cầu token |
 | `/v1/appointments/*` | `scheduling-service` | Yêu cầu token |
 | `/v1/clinical/*` | `clinical-service` | Yêu cầu token + role phù hợp |
