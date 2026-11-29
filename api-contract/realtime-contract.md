@@ -64,7 +64,7 @@ Native `EventSource` không hỗ trợ tùy ý đặt header `Authorization`. V�
 
 Tên role không đủ để cấp subscription. Phải kiểm tra effective permissions + data scopes. Khi quyền bị thu nhân viên chuyển cơ sở, subscription cũ phải bị thu hồi/re-authorize.
 
-Permission gợi ý để bổ sung vào IAM (nếu chưa có):
+Permission yêu cầu cho stream (phải được cấp tường minh trong IAM):
 
 - `realtime.patient.subscribe` – SELF.
 - `realtime.doctor.subscribe` – ASSIGNED.
@@ -72,6 +72,8 @@ Permission gợi ý để bổ sung vào IAM (nếu chưa có):
 - `realtime.admin.subscribe` – GLOBAL.
 
 Các permission này không thay thế quyền đọc dữ liệu gốc (`queue.read.self`, `queue.read.assigned`, `queue.read.all`, `notification.read.self`, `medical_record.read.self`).
+
+Operation OpenAPI dùng `realtime.*.subscribe` như nhóm quyền; service phải kiểm tra permission cụ thể theo event cùng quyền đọc nguồn (`notification.read.self`, queue read tương ứng hoặc `medical_record.read.self`). Thiếu token trả 401; có token nhưng thiếu permission/scope trả 403; vượt giới hạn connection/rate trả 429 cùng `Retry-After` và `X-RateLimit-*`. Các lỗi này chỉ trả Problem Details trước khi stream bắt đầu; sau khi đã trả 200, lỗi kết nối được xử lý bằng đóng stream và client reconnect theo backoff.
 
 ## 4. Event realtime phía client
 

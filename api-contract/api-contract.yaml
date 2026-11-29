@@ -24,6 +24,479 @@ tags:
   - name: Notifications & reminders
     description: Notifications, delivery channels, scheduled reminders and worker operations.
 paths:
+  /api/v1/notifications:
+    get:
+      operationId: listMyNotifications
+      summary: Lấy notification inbox của người dùng hiện tại
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [notification.read.self]
+      x-data-scope: SELF
+      x-idempotency-required: false
+      x-empty-state: 200 data.items=[]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: page
+          schema: { type: integer, minimum: 0, default: 0 }
+        - in: query
+          name: pageSize
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: unreadOnly
+          schema: { type: boolean, default: false }
+        - in: query
+          name: notificationType
+          schema: { type: string, maxLength: 100 }
+      responses:
+        '200':
+          description: Inbox đã phân trang; danh sách rỗng trả items rỗng.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PagedNotifications' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/notifications/{notificationId}:
+    parameters:
+      - $ref: '#/components/parameters/NotificationId'
+    get:
+      operationId: getMyNotification
+      summary: Lấy notification của người dùng hiện tại
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [notification.read.self]
+      x-data-scope: SELF
+      x-idempotency-required: false
+      x-empty-state: 404 notification not found or not owned by principal
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Notification đã render an toàn, không có PII/PHI.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/notifications/{notificationId}/read:
+    parameters:
+      - $ref: '#/components/parameters/NotificationId'
+    post:
+      operationId: markNotificationRead
+      summary: Đánh dấu notification đã đọc
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [notification.read.self]
+      x-data-scope: SELF
+      x-idempotency-required: false
+      x-empty-state: 404 notification not found or not owned by principal
+      x-idempotent: true
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Đã đọc hoặc trước đó đã đọc; thao tác lặp không đổi kết quả.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/notifications/read-all:
+    post:
+      operationId: markAllNotificationsRead
+      summary: Đánh dấu toàn bộ notification của người dùng hiện tại đã đọc
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [notification.read.self]
+      x-data-scope: SELF
+      x-idempotency-required: false
+      x-idempotent: true
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Trả số notification được chuyển sang đã đọc; hợp lệ khi không có notification cần cập nhật.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarkAllReadEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/notification-preferences/me:
+    get:
+      operationId: getMyNotificationPreferences
+      summary: Lấy tùy chọn notification của người dùng hiện tại
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [notification.preference.manage.self]
+      x-data-scope: SELF
+      x-idempotency-required: false
+      x-empty-state: 200 data.items=[]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Danh sách preference; danh sách rỗng trả items rỗng.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferencesEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    put:
+      operationId: replaceMyNotificationPreferences
+      summary: Thay thế tùy chọn notification của người dùng hiện tại
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [notification.preference.manage.self]
+      x-data-scope: SELF
+      x-idempotency-required: false
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplaceNotificationPreferencesRequest' }
+      responses:
+        '200':
+          description: Preferences sau khi thay thế; opt-out được ghi nhận riêng.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferencesEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/admin/notification-channels:
+    get:
+      operationId: listNotificationChannels
+      summary: Liệt kê notification channels
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [channel.manage]
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 200 data.items=[]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Channels đã phân trang.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PagedNotificationChannels' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    post:
+      operationId: createNotificationChannel
+      summary: Tạo notification channel
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [channel.manage]
+      x-data-scope: REQUIRED
+      x-idempotency-required: true
+      x-empty-state: —
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateNotificationChannelRequest' }
+      responses:
+        '201':
+          description: Channel đã tạo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationChannelEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+      x-idempotency-key-scope: authenticated-principal + operationId + Idempotency-Key
+      x-idempotency-replay: Same key and same request payload returns the original result; same key with different payload returns 409 IDEMPOTENCY_KEY_REUSED.
+  /api/v1/admin/notification-channels/{notificationChannelId}:
+    parameters:
+      - $ref: '#/components/parameters/NotificationChannelId'
+    get:
+      operationId: getNotificationChannel
+      summary: Lấy notification channel
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [channel.manage]
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Channel đã lưu; không trả provider secret.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationChannelEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    patch:
+      operationId: updateNotificationChannel
+      summary: Cập nhật notification channel
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [channel.manage]
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateNotificationChannelRequest' }
+      responses:
+        '200':
+          description: Channel đã cập nhật.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationChannelEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/admin/notification-templates:
+    get:
+      operationId: listNotificationTemplates
+      summary: Liệt kê notification templates
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [template.manage]
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 200 data.items=[]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - in: query
+          name: notificationChannelId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: templateCode
+          schema: { type: string, maxLength: 120 }
+        - in: query
+          name: locale
+          schema: { type: string, maxLength: 12 }
+      responses:
+        '200':
+          description: Templates đã phân trang.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PagedNotificationTemplates' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    post:
+      operationId: createNotificationTemplate
+      summary: Tạo notification template version mới
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [template.manage]
+      x-data-scope: REQUIRED
+      x-idempotency-required: true
+      x-empty-state: —
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateNotificationTemplateRequest' }
+      responses:
+        '201':
+          description: Template version đã tạo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationTemplateEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+      x-idempotency-key-scope: authenticated-principal + operationId + Idempotency-Key
+      x-idempotency-replay: Same key and same request payload returns the original result; same key with different payload returns 409 IDEMPOTENCY_KEY_REUSED.
+  /api/v1/admin/notification-templates/{notificationTemplateId}:
+    parameters:
+      - $ref: '#/components/parameters/NotificationTemplateId'
+    get:
+      operationId: getNotificationTemplate
+      summary: Lấy notification template version
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [template.manage]
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Template version đã lưu.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationTemplateEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+    patch:
+      operationId: updateNotificationTemplate
+      summary: Cập nhật notification template version
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [template.manage]
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateNotificationTemplateRequest' }
+      responses:
+        '200':
+          description: Template version đã cập nhật.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationTemplateEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/realtime/stream:
+    get:
+      operationId: streamRealtimeEvents
+      summary: Mở SSE stream theo principal và data scope
+      description: >-
+        Gọi bằng fetch() + ReadableStream với Bearer token; không truyền token hoặc actor ID trong query.
+        Server chỉ stream event whitelist cho permission và scope của principal. Thành công trả text/event-stream;
+        gửi retry: 5000 và heartbeat comment : ping mỗi 20–30 giây. Sau reconnect client bắt buộc lấy REST snapshot;
+        MVP không hỗ trợ replay Last-Event-ID. Gateway phải tắt response buffering.
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [realtime.*.subscribe]
+      x-sse-source-permissions: [notification.read.self, queue.read.self, queue.read.assigned, queue.read.all, medical_record.read.self]
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-sse-events:
+        - appointment.updated
+        - queue.ticket.updated
+        - queue.ticket.called
+        - queue.board.updated
+        - doctor.status.updated
+        - medical-record.published
+        - notification.created
+      x-sse-envelope-schema:
+        $ref: '#/components/schemas/RealtimeEventEnvelope'
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: Accept
+          required: true
+          schema: { type: string, const: text/event-stream }
+        - in: header
+          name: Cache-Control
+          required: false
+          schema: { type: string, const: no-cache }
+      responses:
+        '200':
+          description: >-
+            SSE stream; event data là JSON envelope {eventId, occurredAt, data}. Server gửi `retry: 5000`
+            và `: ping` heartbeat mỗi 20–30 giây. Không replay event; reconnect cần REST snapshot.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'no-cache, no-transform' }
+            Connection:
+              schema: { type: string, example: keep-alive }
+            X-Accel-Buffering:
+              schema: { type: string, example: 'no' }
+          content:
+            text/event-stream:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/auth/register:
     post:
       operationId: registerPatient
@@ -95,8 +568,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
-      x-idempotency-key-scope: authenticated-principal-or-public-client + operationId + Idempotency-Key
-      x-idempotency-replay: Same key and same request payload returns the original result; same key with different payload returns 409 IDEMPOTENCY_KEY_REUSED.
+
   /api/v1/auth/login:
     post:
       operationId: login
@@ -1495,3 +1967,529 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: UUID dùng để replay an toàn cùng một mutation của principal/operation.
+      schema: { type: string, minLength: 1, maxLength: 128 }
+    Page:
+      in: query
+      name: page
+      required: false
+      schema: { type: integer, minimum: 0, default: 0 }
+    PageSize:
+      in: query
+      name: pageSize
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    NotificationId:
+      in: path
+      name: notificationId
+      required: true
+      schema: { type: string, format: uuid }
+    NotificationChannelId:
+      in: path
+      name: notificationChannelId
+      required: true
+      schema: { type: string, format: uuid }
+    NotificationTemplateId:
+      in: path
+      name: notificationTemplateId
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    BadRequest:
+      description: Cú pháp request, query hoặc path không hợp lệ.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Unauthorized:
+      description: Thiếu, sai, hết hạn hoặc bị thu hồi Bearer token.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Forbidden:
+      description: Đã xác thực nhưng thiếu permission hoặc data scope.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    NotFound:
+      description: Resource không tồn tại hoặc không được phép tiết lộ.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    Conflict:
+      description: Unique conflict hoặc idempotency key được dùng lại với payload khác.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    UnprocessableEntity:
+      description: Request hợp lệ về cú pháp nhưng vi phạm validation hoặc quy tắc nghiệp vụ.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    RateLimited:
+      description: Đã vượt rate limit; thử lại sau thời gian chỉ định.
+      headers:
+        Retry-After:
+          description: Số giây cần chờ trước khi retry.
+          schema: { type: integer, minimum: 1 }
+        X-RateLimit-Limit:
+          description: Hạn mức của cửa sổ hiện tại.
+          schema: { type: integer, minimum: 1 }
+        X-RateLimit-Remaining:
+          description: Số request còn lại trong cửa sổ hiện tại.
+          schema: { type: integer, minimum: 0 }
+        X-RateLimit-Reset:
+          description: Unix timestamp khi cửa sổ hiện tại được reset.
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    InternalError:
+      description: Lỗi nội bộ; không trả stack trace.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    ServiceUnavailable:
+      description: Service hoặc dependency tạm thời không khả dụng.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [type, title, status, code, traceId]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer, minimum: 400, maximum: 599 }
+        detail: { type: string }
+        instance: { type: string, format: uri-reference }
+        code: { type: string }
+        traceId: { type: string }
+    Id:
+      type: string
+      format: uuid
+    DateTime:
+      type: string
+      format: date-time
+    ActionResponse:
+      type: object
+      properties:
+        success: { type: boolean, const: true }
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, minLength: 1, writeOnly: true }
+        newPassword: { type: string, minLength: 12, writeOnly: true }
+      additionalProperties: false
+    CreateRolesRequest:
+      type: object
+      required: [roleName]
+      properties:
+        roleName: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: [string, 'null'] }
+      additionalProperties: false
+    CreateUsersRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 80 }
+        email: { type: [string, 'null'], format: email, maxLength: 255 }
+        phone: { type: [string, 'null'], maxLength: 30 }
+        password: { type: string, minLength: 12, writeOnly: true }
+        roleIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+      additionalProperties: false
+    ErrorProblemDetails:
+      $ref: '#/components/schemas/ErrorEnvelope'
+    ForgotPasswordRequest:
+      type: object
+      properties:
+        email: { type: [string, 'null'], format: email }
+        phone: { type: [string, 'null'] }
+      additionalProperties: false
+    LoginRequest:
+      type: object
+      required: [password]
+      properties:
+        username: { type: [string, 'null'] }
+        email: { type: [string, 'null'], format: email }
+        phone: { type: [string, 'null'] }
+        password: { type: string, minLength: 1, writeOnly: true }
+      anyOf:
+        - required: [username]
+        - required: [email]
+        - required: [phone]
+      additionalProperties: false
+    LogoutRequest:
+      type: object
+      properties:
+        refreshToken: { type: [string, 'null'], writeOnly: true }
+      additionalProperties: false
+    PageRoles:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Roles' } }
+        page: { type: integer, minimum: 0 }
+        pageSize: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+    PageUsers:
+      type: object
+      required: [items, page, pageSize, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Users' } }
+        page: { type: integer, minimum: 0 }
+        pageSize: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+    PatchRolesRequest:
+      type: object
+      minProperties: 1
+      properties:
+        roleName: { type: string, minLength: 1, maxLength: 80 }
+        description: { type: [string, 'null'] }
+      additionalProperties: false
+    PatchUsersRequest:
+      type: object
+      minProperties: 1
+      properties:
+        username: { type: string, minLength: 1, maxLength: 80 }
+        email: { type: [string, 'null'], format: email, maxLength: 255 }
+        phone: { type: [string, 'null'], maxLength: 30 }
+        roleIds:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+      additionalProperties: false
+    RefreshRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken: { type: string, minLength: 1, writeOnly: true }
+      additionalProperties: false
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, minLength: 1, maxLength: 80 }
+        email: { type: [string, 'null'], format: email, maxLength: 255 }
+        phone: { type: [string, 'null'], maxLength: 30 }
+        password: { type: string, minLength: 12, writeOnly: true }
+      anyOf:
+        - required: [email]
+        - required: [phone]
+      additionalProperties: false
+    ResetPasswordRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { type: string, minLength: 1, writeOnly: true }
+        newPassword: { type: string, minLength: 12, writeOnly: true }
+      additionalProperties: false
+    Roles:
+      type: object
+      required: [roleId, roleName, createdAt, updatedAt]
+      properties:
+        roleId: { $ref: '#/components/schemas/Id' }
+        roleName: { type: string }
+        description: { type: [string, 'null'] }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+        updatedAt: { $ref: '#/components/schemas/DateTime' }
+    StatusChangeRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [PENDING, ACTIVE, LOCKED, DISABLED] }
+        reason: { type: [string, 'null'], maxLength: 500 }
+      additionalProperties: false
+    TokenPair:
+      type: object
+      required: [accessToken, refreshToken, tokenType, expiresIn]
+      properties:
+        accessToken: { type: string, writeOnly: true }
+        refreshToken: { type: string, writeOnly: true }
+        tokenType: { type: string, const: Bearer }
+        expiresIn: { type: integer, minimum: 1 }
+    UserSafe:
+      type: object
+      required: [userId, username, status]
+      properties:
+        userId: { $ref: '#/components/schemas/Id' }
+        username: { type: string }
+        email: { type: [string, 'null'], format: email }
+        phone: { type: [string, 'null'] }
+        status: { type: string, enum: [PENDING, ACTIVE, LOCKED, DISABLED] }
+        roles: { type: array, items: { type: string } }
+    Users:
+      allOf:
+        - $ref: '#/components/schemas/UserSafe'
+        - type: object
+          properties:
+            createdAt: { $ref: '#/components/schemas/DateTime' }
+            updatedAt: { $ref: '#/components/schemas/DateTime' }
+    Notification:
+      type: object
+      required: [notificationId, notificationType, title, body, deepLink, createdAt]
+      properties:
+        notificationId: { $ref: '#/components/schemas/Id' }
+        notificationType: { type: string, maxLength: 100 }
+        title: { type: string, maxLength: 255 }
+        body: { type: string }
+        deepLink: { type: [string, 'null'], format: uri-reference }
+        readAt: { oneOf: [{ $ref: '#/components/schemas/DateTime' }, { type: 'null' }] }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+    PagedNotifications:
+      type: object
+      required: [data, requestId]
+      properties:
+        data:
+          type: object
+          required: [items, page, pageSize, total]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Notification' } }
+            page: { type: integer, minimum: 0 }
+            pageSize: { type: integer, minimum: 1 }
+            total: { type: integer, minimum: 0 }
+        requestId: { type: string }
+    NotificationEnvelope:
+      type: object
+      required: [data, requestId]
+      properties:
+        data: { $ref: '#/components/schemas/Notification' }
+        requestId: { type: string }
+    MarkAllReadEnvelope:
+      type: object
+      required: [data, requestId]
+      properties:
+        data:
+          type: object
+          required: [updatedCount]
+          properties:
+            updatedCount: { type: integer, minimum: 0 }
+        requestId: { type: string }
+    NotificationPreference:
+      type: object
+      required: [channelCode, isEnabled, updatedAt]
+      properties:
+        channelCode: { type: string, maxLength: 50 }
+        isEnabled: { type: boolean }
+        updatedAt: { $ref: '#/components/schemas/DateTime' }
+    NotificationPreferencesEnvelope:
+      type: object
+      required: [data, requestId]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/NotificationPreference' } }
+        requestId: { type: string }
+    ReplaceNotificationPreferencesRequest:
+      type: object
+      required: [preferences]
+      properties:
+        preferences:
+          type: array
+          items:
+            type: object
+            required: [channelCode, isEnabled]
+            properties:
+              channelCode: { type: string, minLength: 1, maxLength: 50 }
+              isEnabled: { type: boolean }
+            additionalProperties: false
+      additionalProperties: false
+    NotificationChannel:
+      type: object
+      required: [notificationChannelId, channelCode, displayName, isActive, configuration, secretConfigured, createdAt, updatedAt]
+      properties:
+        notificationChannelId: { $ref: '#/components/schemas/Id' }
+        channelCode: { type: string, maxLength: 50 }
+        displayName: { type: string, maxLength: 100 }
+        providerName: { type: [string, 'null'], maxLength: 100 }
+        isActive: { type: boolean }
+        configuration: { type: object, additionalProperties: true }
+        secretConfigured: { type: boolean, description: True when a secret reference exists; the reference and secret value are never returned. }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+        updatedAt: { $ref: '#/components/schemas/DateTime' }
+    CreateNotificationChannelRequest:
+      type: object
+      required: [channelCode, displayName]
+      properties:
+        channelCode: { type: string, pattern: '^[A-Z][A-Z0-9_]{1,49}$' }
+        displayName: { type: string, minLength: 1, maxLength: 100 }
+        providerName: { type: [string, 'null'], maxLength: 100 }
+        isActive: { type: boolean, default: false }
+        configuration: { type: object, additionalProperties: true }
+        secretReference: { type: [string, 'null'], maxLength: 255, description: 'Opaque secret-manager reference; never a secret value.' }
+      additionalProperties: false
+    UpdateNotificationChannelRequest:
+      type: object
+      minProperties: 1
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 100 }
+        providerName: { type: [string, 'null'], maxLength: 100 }
+        isActive: { type: boolean }
+        configuration: { type: object, additionalProperties: true }
+        secretReference: { type: [string, 'null'], maxLength: 255 }
+      additionalProperties: false
+    PagedNotificationChannels:
+      type: object
+      required: [data, requestId]
+      properties:
+        data:
+          type: object
+          required: [items, page, pageSize, total]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/NotificationChannel' } }
+            page: { type: integer, minimum: 0 }
+            pageSize: { type: integer, minimum: 1 }
+            total: { type: integer, minimum: 0 }
+        requestId: { type: string }
+    NotificationChannelEnvelope:
+      type: object
+      required: [data, requestId]
+      properties:
+        data: { $ref: '#/components/schemas/NotificationChannel' }
+        requestId: { type: string }
+    NotificationTemplate:
+      type: object
+      required: [notificationTemplateId, notificationChannelId, templateCode, locale, version, bodyTemplate, isActive, createdAt, updatedAt]
+      properties:
+        notificationTemplateId: { $ref: '#/components/schemas/Id' }
+        notificationChannelId: { $ref: '#/components/schemas/Id' }
+        templateCode: { type: string, maxLength: 120 }
+        locale: { type: string, maxLength: 12 }
+        version: { type: integer, minimum: 1 }
+        subjectTemplate: { type: [string, 'null'] }
+        bodyTemplate: { type: string }
+        isActive: { type: boolean }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+        updatedAt: { $ref: '#/components/schemas/DateTime' }
+    CreateNotificationTemplateRequest:
+      type: object
+      required: [notificationChannelId, templateCode, locale, subjectTemplate, bodyTemplate]
+      properties:
+        notificationChannelId: { $ref: '#/components/schemas/Id' }
+        templateCode: { type: string, minLength: 1, maxLength: 120 }
+        locale: { type: string, minLength: 2, maxLength: 12 }
+        subjectTemplate: { type: [string, 'null'] }
+        bodyTemplate: { type: string, minLength: 1 }
+      additionalProperties: false
+    UpdateNotificationTemplateRequest:
+      type: object
+      minProperties: 1
+      description: Existing version content remains immutable; create a new version to publish changed content.
+      properties:
+        isActive: { type: boolean }
+      additionalProperties: false
+    PagedNotificationTemplates:
+      type: object
+      required: [data, requestId]
+      properties:
+        data:
+          type: object
+          required: [items, page, pageSize, total]
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/NotificationTemplate' } }
+            page: { type: integer, minimum: 0 }
+            pageSize: { type: integer, minimum: 1 }
+            total: { type: integer, minimum: 0 }
+        requestId: { type: string }
+    NotificationTemplateEnvelope:
+      type: object
+      required: [data, requestId]
+      properties:
+        data: { $ref: '#/components/schemas/NotificationTemplate' }
+        requestId: { type: string }
+    RealtimeEventEnvelope:
+      type: object
+      required: [eventId, occurredAt, data]
+      properties:
+        eventId: { $ref: '#/components/schemas/Id' }
+        occurredAt: { $ref: '#/components/schemas/DateTime' }
+        data:
+          anyOf:
+            - { $ref: '#/components/schemas/AppointmentUpdatedPayload' }
+            - { $ref: '#/components/schemas/QueueTicketUpdatedPayload' }
+            - { $ref: '#/components/schemas/QueueTicketCalledPayload' }
+            - { $ref: '#/components/schemas/QueueBoardUpdatedPayload' }
+            - { $ref: '#/components/schemas/DoctorStatusUpdatedPayload' }
+            - { $ref: '#/components/schemas/MedicalRecordPublishedPayload' }
+            - { $ref: '#/components/schemas/NotificationCreatedPayload' }
+    AppointmentUpdatedPayload:
+      type: object
+      required: [appointmentId, status, startsAt]
+      properties:
+        appointmentId: { $ref: '#/components/schemas/Id' }
+        status: { type: string }
+        startsAt: { $ref: '#/components/schemas/DateTime' }
+        doctorId: { $ref: '#/components/schemas/Id' }
+        roomId: { $ref: '#/components/schemas/Id' }
+      additionalProperties: false
+    QueueTicketUpdatedPayload:
+      type: object
+      required: [queueTicketId, status]
+      properties:
+        queueTicketId: { $ref: '#/components/schemas/Id' }
+        status: { type: string }
+        ticketNumber: { type: string }
+        position: { type: [integer, 'null'], minimum: 1 }
+        estimatedWaitMinutes: { type: [integer, 'null'], minimum: 0 }
+      additionalProperties: false
+    QueueTicketCalledPayload:
+      type: object
+      required: [queueTicketId, status, calledAt]
+      properties:
+        queueTicketId: { $ref: '#/components/schemas/Id' }
+        ticketNumber: { type: string }
+        status: { type: string, const: CALLED }
+        doctorId: { $ref: '#/components/schemas/Id' }
+        roomId: { $ref: '#/components/schemas/Id' }
+        calledAt: { $ref: '#/components/schemas/DateTime' }
+      additionalProperties: false
+    QueueBoardUpdatedPayload:
+      type: object
+      required: [queueTicketId, status]
+      properties:
+        queueTicketId: { $ref: '#/components/schemas/Id' }
+        ticketNumber: { type: string }
+        status: { type: string }
+        doctorId: { $ref: '#/components/schemas/Id' }
+        roomId: { $ref: '#/components/schemas/Id' }
+        updatedAt: { $ref: '#/components/schemas/DateTime' }
+      additionalProperties: false
+    DoctorStatusUpdatedPayload:
+      type: object
+      required: [doctorId, branchId, status]
+      properties:
+        doctorId: { $ref: '#/components/schemas/Id' }
+        branchId: { $ref: '#/components/schemas/Id' }
+        status: { type: string, enum: [AVAILABLE, BUSY, ON_BREAK, OFFLINE] }
+      additionalProperties: false
+    MedicalRecordPublishedPayload:
+      type: object
+      required: [encounterId, patientId, publishedAt, recordVersion]
+      properties:
+        encounterId: { $ref: '#/components/schemas/Id' }
+        patientId: { $ref: '#/components/schemas/Id' }
+        publishedAt: { $ref: '#/components/schemas/DateTime' }
+        recordVersion: { type: integer, minimum: 1 }
+      additionalProperties: false
+    NotificationCreatedPayload:
+      type: object
+      required: [notificationId, notificationType, title, createdAt]
+      properties:
+        notificationId: { $ref: '#/components/schemas/Id' }
+        notificationType: { type: string }
+        title: { type: string, maxLength: 255 }
+        deepLink: { type: [string, 'null'], format: uri-reference }
+        createdAt: { $ref: '#/components/schemas/DateTime' }
+      additionalProperties: false

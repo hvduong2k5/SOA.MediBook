@@ -46,7 +46,7 @@ Các database độc lập về quyền sở hữu. UUID như patient_id, doctor
 | Provider / Resource Service     | provider_db              | provider_resource.sql     | 16 bảng / 161 cột | Quản lý bệnh viện, cơ sở, chuyên khoa, phòng, bác sĩ, phân công, dịch vụ, giá, ca, lịch làm việc, nghỉ phép và ngày nghỉ.                     |
 | Scheduling & Queue Service      | scheduling_queue_db      | scheduling_queue.sql      | 15 bảng / 170 cột | Sở hữu slot đã phát hành, reservation, appointment, check-in, queue ticket, phân công lượt, lịch sử và trạng thái vận hành hàng đợi.          |
 | Clinical Service                | clinical_db              | clinical.sql              | 17 bảng / 164 cột | Sở hữu medical encounter, ghi chú, triệu chứng, findings, diagnosis, xét nghiệm, kết quả, prescription, follow-up, version và clinical audit. |
-| Reminder & Notification Service | reminder_notification_db | reminder_notification.sql | 10 bảng / 97 cột  | Quản lý cấu hình kênh/mẫu/thông báo, preferences, delivery logs, reminder jobs/attempts và processed events.                                  |
+| Reminder & Notification Service | reminder_notification_db | reminder_notification.sql | 11 bảng | Quản lý channels/templates, inbox/preferences/opt-outs, delivery logs, reminder jobs, dedupe, idempotency và audit. |
 
 # 2. Quy tắc quan hệ và đồng bộ liên service
 
@@ -526,21 +526,22 @@ Ràng buộc / quan hệ nội bộ:
 | Database       | reminder_notification_db                                                                                                  |
 | SQL file       | reminder_notification.sql                                                                                                 |
 | Phạm vi sở hữu | Quản lý cấu hình kênh/mẫu/thông báo, preferences, delivery logs, reminder jobs/attempts và processed events.          |
-| Số bảng / cột  | 10 / 97                                                                                                                   |
+| Số bảng / cột  | 11 bảng (xem SQL baseline để biết đầy đủ cột)                                                                              |
 
 ### Danh sách bảng
 
-| **#** | **Bảng**                     | **Mục đích**                                                                               |
-|-------|----------------------------|--------------------------------------------------------------------------------------------|
-| 1     | channels                   | Cấu hình kênh gửi (email, SMS, push)                                                      |
-| 2     | notification_templates     | Mẫu nội dung thông báo theo kênh + ngôn ngữ + phiên bản                                    |
-| 3     | delivery_attempts          | Lần gửi và kết quả                                                                          |
-| 4     | processed_events           | Deduplication events (cho reminder-service, đã có table trong bootstrap schema)               |
-| 5     | notification_preferences   | Cấu hìnhPreference nhận thông báo của người dùng                                              |
-| 6     | notifications              | Lịch nhắc và lịch sử gửi                                                                     |
-| 7     | notification_logs          | Lịch gửi chi tiết (success/failed/dead-letter)                                                |
-| 8     | opt_outs                   | Người dùng từ chối kênh                                                                     |
-| 9     | idempotency_records        | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
-| 10    | outbox_events              | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
+| # | Bảng | Mục đích |
+|---:|---|---|
+| 1 | `notification_channels` | Cấu hình kênh, trạng thái bật/tắt và secret reference. |
+| 2 | `notification_templates` | Nội dung theo kênh/ngôn ngữ/phiên bản; unique theo channel + code + locale + version. |
+| 3 | `notification_preferences` | Tùy chọn kênh của người dùng. |
+| 4 | `opt_outs` | Từ chối nhận theo kênh; unique theo user + channel. |
+| 5 | `notifications` | Inbox, trạng thái đọc và nguồn event; có unique event-recipient-type và index inbox. |
+| 6 | `notification_delivery_logs` | Kết quả từng lần gửi theo notification + channel + attempt. |
+| 7 | `reminder_jobs` | Công việc nhắc bền vững, idempotency, trạng thái và lịch retry. |
+| 8 | `reminder_attempts` | Lịch sử lần chạy reminder. |
+| 9 | `processed_events` | Inbox dedupe theo `(consumer_name, event_id)`. |
+| 10 | `idempotency_records` | Kết quả mutation theo principal + operation + key, TTL 48 giờ. |
+| 11 | `notification_audit_logs` | Audit thao tác người dùng và worker. |
 
-(Để tiết kiệm diện tích, phần mô tả chi tiết từng bảng tại file SQL bootstrap có thể xem trực tiếp)
+`service/reminder-service/reminder_notification.sql` là nguồn SQL baseline, chạy bởi TypeORM migration đầu tiên. Mọi thay đổi schema tiếp theo phải có migration mới. `outbox_events` chưa được tạo vì service trong phạm vi hiện tại không publish domain event.
