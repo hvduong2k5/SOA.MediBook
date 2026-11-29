@@ -3,6 +3,8 @@
 -- Owns hospital catalogue, doctors, rooms, service catalogue and provider working schedules.
 -- Appointment capacity and reservations belong to Scheduling & Queue Service.
 
+BEGIN;
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
@@ -132,8 +134,9 @@ CREATE TABLE service_prices (
     effective_from    DATE NOT NULL,
     effective_to      DATE,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ck_service_price_dates CHECK (effective_to IS NULL OR effective_to >= effective_from);
-CREATE UNIQUE (medical_service_id, effective_from);
+    CONSTRAINT ck_service_price_dates CHECK (effective_to IS NULL OR effective_to >= effective_from),
+    UNIQUE (medical_service_id, effective_from)
+);
 CREATE INDEX ix_service_prices_active ON service_prices (medical_service_id, effective_from DESC);
 
 CREATE TABLE work_shifts (
@@ -145,7 +148,7 @@ CREATE TABLE work_shifts (
     ends_at_time    TIME NOT NULL,
     status          record_status NOT NULL DEFAULT 'ACTIVE',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ck_shift_times CHECK (ends_at_time > starts_at_time);
+    CONSTRAINT ck_shift_times CHECK (ends_at_time > starts_at_time),
     UNIQUE (branch_id, shift_code)
 );
 
@@ -163,7 +166,7 @@ CREATE TABLE doctor_schedules (
     created_by_user_id UUID, -- External IAM identifier.
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ck_doctor_schedule_times CHECK (ends_at > starts_at);
+    CONSTRAINT ck_doctor_schedule_times CHECK (ends_at > starts_at)
 );
 -- Prevent overlapping published schedules for the same doctor.
 ALTER TABLE doctor_schedules
@@ -186,7 +189,8 @@ CREATE TABLE doctor_leaves (
     reviewed_by_user_id  UUID, -- External IAM identifier.
     reviewed_at       TIMESTAMPTZ,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT ck_doctor_leave_times CHECK (ends_at > starts_at);
+    CONSTRAINT ck_doctor_leave_times CHECK (ends_at > starts_at)
+);
 CREATE INDEX ix_doctor_leaves_doctor_time ON doctor_leaves (doctor_id, starts_at, ends_at);
 
 CREATE TABLE holidays (
@@ -243,3 +247,5 @@ CREATE INDEX IF NOT EXISTS ix_outbox_ready
     WHERE published_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_outbox_aggregate_version
     ON outbox_events (aggregate_type, aggregate_id, aggregate_version);
+
+COMMIT;

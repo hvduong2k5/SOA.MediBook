@@ -1,0 +1,727 @@
+import assert from "node:assert/strict";
+import { before, after, test } from "node:test";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { generateKeyPair, exportJWK, SignJWT } from "jose";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import addFormats from "ajv-formats";
+import "reflect-metadata";
+
+const url = process.env.PROVIDER_TEST_DB_URL;
+if (!url)
+  throw new Error(
+    "Set PROVIDER_TEST_DB_URL to a PostgreSQL administrator URL. Tests create and drop their own database.",
+  );
+const database = "provider_test_" + randomUUID().replaceAll("-", "");
+const adminPool = new Pool({ connectionString: url });
+let pool,
+  app,
+  iam,
+  origin,
+  privateKey,
+  contract,
+  ops,
+  adminToken,
+  selfToken,
+  serviceToken;
+const userId = randomUUID();
+const ids = {};
+const successful = new Set();
+let identityMode = "active";
+let identityRequests = 0;
+const validators = new Map();
+const ajv = new Ajv2020({ strict: false });
+addFormats(ajv);
+
+async function token(grants, sub = userId, tokenUse = "access", options = {}) {
+  return new SignJWT({ tokenUse, grants })
+    .setProtectedHeader({ alg: "RS256", kid: "provider-test" })
+    .setSubject(sub)
+    .setIssuer("https://identity.medibook.local")
+    .setAudience(tokenUse === "access" ? "medibook-api" : "provider-service")
+    .setIssuedAt()
+    .setJti(randomUUID())
+    .setExpirationTime(options.exp ?? "10m")
+    .sign(privateKey);
+}
+
+async function call(name, body, options = {}) {
+  const op = ops.find((op) => op.operationId === name);
+  assert.ok(op, name);
+  let path = op.path;
+  for (const [key, value] of Object.entries(options.params ?? {}))
+    path = path.replace("{" + key + "}", value);
+  assert.ok(!path.includes("{"), path);
+  const headers = {
+    "X-Correlation-Id": "integration-" + name,
+    ...options.headers,
+  };
+  const credential = options.token === undefined ? adminToken : options.token;
+  if (credential) headers.Authorization = "Bearer " + credential;
+  if (op["x-idempotency-required"]) headers["Idempotency-Key"] ??= randomUUID();
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const response = await fetch(origin + path + (options.query ?? ""), {
+    method: op.method.toUpperCase(),
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const result = response.status === 204 ? undefined : await response.json();
+  const expected =
+    options.status ??
+    Number(Object.keys(op.responses).find((status) => status.startsWith("2")));
+  assert.equal(response.status, expected, name + " " + JSON.stringify(result));
+  assert.ok(response.headers.get("X-Correlation-Id"));
+  if (response.ok) {
+    successful.add(name);
+    const schema =
+      op.responses[String(expected)].content?.["application/json"]?.schema;
+    if (schema) {
+      let validate = validators.get(name);
+      if (!validate) {
+        validate = ajv.compile(
+          JSON.parse(
+            JSON.stringify(schema).replaceAll(
+              "#/components/",
+              "provider#/components/",
+            ),
+          ),
+        );
+        validators.set(name, validate);
+      }
+      assert.ok(validate(result), name + " " + JSON.stringify(validate.errors));
+    }
+  } else {
+    assert.equal(typeof result.error.code, "string");
+    assert.equal(typeof result.error.requestId, "string");
+  }
+  return result;
+}
+
+before(async () => {
+  await adminPool.query("CREATE DATABASE " + database);
+  const dbUrl = new URL(url);
+  dbUrl.pathname = "/" + database;
+  process.env.PROVIDER_DB_URL = dbUrl.toString();
+  pool = new Pool({ connectionString: dbUrl.toString() });
+  // Exercise an upgrade of the existing bootstrap database, preserving seeded records.
+  await pool.query(
+    await readFile(
+      new URL("../provider_resource.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  const seed = await readFile(
+    new URL("../seeds/demo.sql", import.meta.url),
+    "utf8",
+  );
+  await pool.query(seed);
+  await pool.query(seed);
+  const { migrate } = await import("../dist/database/migrate.js");
+  await migrate(pool);
+  await migrate(pool);
+  assert.equal(
+    (
+      await pool.query(
+        "SELECT count(*)::int AS n FROM doctors WHERE doctor_code='DEMO_DOCTOR'",
+      )
+    ).rows[0].n,
+    1,
+  );
+  ({ privateKey } = await generateKeyPair("RS256"));
+  const publicJwk = await exportJWK(
+    await (async () => {
+      const { createPublicKey } = await import("node:crypto");
+      return createPublicKey(privateKey);
+    })(),
+  );
+  process.env.PROVIDER_JWKS_JSON = JSON.stringify({
+    keys: [{ ...publicJwk, kid: "provider-test", alg: "RS256" }],
+  });
+  iam = createServer((req, res) => {
+    identityRequests++;
+    assert.equal(req.headers.authorization, "Bearer integration-service-token");
+    assert.ok(req.headers["x-correlation-id"]);
+    res.setHeader("Content-Type", "application/json");
+    if (identityMode !== "active") {
+      res.statusCode = 503;
+      res.end(JSON.stringify({ error: "Identity fixture unavailable" }));
+      return;
+    }
+    res.end(
+      JSON.stringify({
+        data: { userId: req.url.split("/").at(-1), status: "ACTIVE" },
+      }),
+    );
+  });
+  await new Promise((resolve) => iam.listen(0, "127.0.0.1", resolve));
+  process.env.PROVIDER_IDENTITY_URL = "http://127.0.0.1:" + iam.address().port;
+  process.env.PROVIDER_IDENTITY_SERVICE_TOKEN = "integration-service-token";
+  const { contract: loaded } = await import("../dist/contract.js");
+  contract = loaded;
+  ops = Object.entries(contract.paths)
+    .filter(([path]) => path.startsWith("/api/v1/provider/"))
+    .flatMap(([path, verbs]) =>
+      Object.entries(verbs).map(([method, op]) => ({ path, method, ...op })),
+    );
+  ajv.addSchema({ $id: "provider", components: contract.components });
+  const permissions = new Set(
+    ops.flatMap((op) => [
+      ...(op["x-required-permissions"] ?? []),
+      ...(op["x-any-of-permissions"] ?? []),
+    ]),
+  );
+  permissions.add("provider.availability.read");
+  adminToken = await token(
+    [...permissions].map((permission) => ({ permission, scope: "GLOBAL" })),
+  );
+  selfToken = await token(
+    [
+      "doctor.profile.read.self",
+      "doctor.profile.update.self",
+      "doctor.schedule.manage.self",
+      "doctor.schedule.read",
+      "doctor.leave.create.self",
+    ].map((permission) => ({ permission, scope: "SELF" })),
+  );
+  serviceToken = await token(
+    [{ permission: "provider.availability.read", scope: "GLOBAL" }],
+    "scheduling-service",
+    "service",
+  );
+  const { NestFactory } = await import("@nestjs/core");
+  const { AppModule } = await import("../dist/app.module.js");
+  const { ApiErrorFilter, correlationId } = await import("../dist/http.js");
+  app = await NestFactory.create(AppModule, { logger: false });
+  app.use((req, res, next) => {
+    res.setHeader("X-Correlation-Id", correlationId(req));
+    next();
+  });
+  app.useGlobalFilters(new ApiErrorFilter());
+  await app.listen(0, "127.0.0.1");
+  origin = await app.getUrl();
+});
+
+after(async () => {
+  await app?.close();
+  if (iam) await new Promise((resolve) => iam.close(resolve));
+  await pool?.end();
+  await adminPool.query(
+    "DROP DATABASE IF EXISTS " + database + " WITH (FORCE)",
+  );
+  await adminPool.end();
+});
+
+test("catalog, doctor, assignment, shift CRUD cover their contract operations", async () => {
+  const fixtures = [
+    [
+      "Hospital",
+      "Hospitals",
+      "hospitalId",
+      () => ({ hospitalCode: "TEST_H", hospitalName: "Integration Hospital" }),
+    ],
+    [
+      "Branch",
+      "Branches",
+      "branchId",
+      () => ({
+        hospitalId: ids.hospitalId,
+        branchCode: "TEST_B",
+        branchName: "Integration Branch",
+      }),
+    ],
+    [
+      "Specialty",
+      "Specialties",
+      "specialtyId",
+      () => ({ specialtyCode: "TEST_SP", specialtyName: "General Medicine" }),
+    ],
+    [
+      "Room",
+      "Rooms",
+      "roomId",
+      () => ({
+        branchId: ids.branchId,
+        roomCode: "TEST_R",
+        roomName: "Room One",
+      }),
+    ],
+    [
+      "Doctor",
+      "Doctors",
+      "doctorId",
+      () => ({
+        userId,
+        doctorCode: "TEST_D",
+        firstName: "Test",
+        lastName: "Doctor",
+        displayName: "Test Doctor",
+      }),
+    ],
+    [
+      "WorkShift",
+      "WorkShifts",
+      "shiftId",
+      () => ({
+        branchId: ids.branchId,
+        shiftCode: "TEST_AM",
+        shiftName: "Morning",
+        startsAtTime: "08:00:00",
+        endsAtTime: "12:00:00",
+      }),
+    ],
+    [
+      "MedicalService",
+      "MedicalServices",
+      "medicalServiceId",
+      () => ({
+        serviceCode: "TEST_SVC",
+        specialtyId: ids.specialtyId,
+        serviceName: "Consultation",
+      }),
+    ],
+    [
+      "ServicePrice",
+      "ServicePrices",
+      "servicePriceId",
+      () => ({
+        medicalServiceId: ids.medicalServiceId,
+        amount: 100000,
+        effectiveFrom: "2030-01-01",
+      }),
+    ],
+    [
+      "Holiday",
+      "Holidays",
+      "holidayId",
+      () => ({
+        branchId: ids.branchId,
+        holidayDate: "2030-01-01",
+        holidayName: "Test Holiday",
+      }),
+    ],
+  ];
+  for (const [singular, plural, idKey, makeBody] of fixtures) {
+    const body = makeBody();
+    const created = await call("create" + singular, body);
+    ids[idKey] = created.data[idKey];
+    assert.ok(ids[idKey]);
+    await call("list" + plural);
+    const params = { [idKey]: ids[idKey], workShiftId: ids.shiftId };
+    await call("get" + singular, undefined, { params });
+    const update = ops.find((op) => op.operationId === "update" + singular);
+    if (update) {
+      const nameKey = Object.keys(body).find((key) => key.endsWith("Name"));
+      await call(
+        update.operationId,
+        nameKey ? { [nameKey]: body[nameKey] + " Updated" } : body,
+        { params },
+      );
+    }
+    if (ops.some((op) => op.operationId === "change" + singular + "Status")) {
+      await call(
+        "change" + singular + "Status",
+        { status: "INACTIVE" },
+        { params },
+      );
+      await call(
+        "change" + singular + "Status",
+        { status: "ACTIVE" },
+        { params },
+      );
+    }
+  }
+  await call(
+    "replaceDoctorSpecialties",
+    { specialtyIds: [ids.specialtyId], primarySpecialtyId: ids.specialtyId },
+    { params: { doctorId: ids.doctorId } },
+  );
+  await call("listDoctorSpecialties", undefined, {
+    params: { doctorId: ids.doctorId },
+  });
+  const assignment = {
+    doctorId: ids.doctorId,
+    specialtyId: ids.specialtyId,
+    branchId: ids.branchId,
+    roomId: ids.roomId,
+    validFrom: "2026-01-01",
+  };
+  const created = await call("createDoctorAssignment", assignment);
+  ids.assignmentId = created.data.assignmentId;
+  await call("listDoctorAssignments");
+  await call("getDoctorAssignment", undefined, {
+    params: { doctorAssignmentId: ids.assignmentId },
+  });
+  await call(
+    "updateDoctorAssignment",
+    { isPrimary: true },
+    { params: { doctorAssignmentId: ids.assignmentId } },
+  );
+  const extra = await call("createDoctorAssignment", assignment);
+  await call("deleteDoctorAssignment", undefined, {
+    params: { doctorAssignmentId: extra.data.assignmentId },
+  });
+  await call("deleteServicePrice", undefined, {
+    params: { servicePriceId: ids.servicePriceId },
+  });
+  await call("deleteHoliday", undefined, {
+    params: { holidayId: ids.holidayId },
+  });
+});
+
+test("public fields, self profiles, scope and invalid requests", async () => {
+  const list = await call("listDoctors", undefined, { token: null });
+  assert.ok(list.data.length);
+  assert.ok(!("userId" in list.data[0]));
+  assert.ok(!("licenseNumber" in list.data[0]));
+  await call("getMyDoctorProfile", undefined, { token: selfToken });
+  await call(
+    "updateMyDoctorProfile",
+    { biography: "Updated by self" },
+    { token: selfToken },
+  );
+  await call(
+    "updateMyDoctorProfile",
+    { workStatus: "SUSPENDED" },
+    { token: selfToken, status: 422 },
+  );
+  await call("getMyDoctorProfile", undefined, { token: null, status: 401 });
+  const other = await token(
+    [{ permission: "doctor.profile.read.self", scope: "SELF" }],
+    randomUUID(),
+  );
+  await call("getMyDoctorProfile", undefined, { token: other, status: 404 });
+  const branch = await token([
+    {
+      permission: "doctor.assignment.manage",
+      scope: "BRANCH",
+      branchIds: [randomUUID()],
+    },
+  ]);
+  await call(
+    "updateDoctorAssignment",
+    { isPrimary: false },
+    {
+      token: branch,
+      status: 403,
+      params: { doctorAssignmentId: ids.assignmentId },
+    },
+  );
+  await call("listSpecialties", undefined, { status: 400, query: "?size=101" });
+  await call("listSpecialties", undefined, {
+    status: 400,
+    query: "?sort=specialtyName;DROP,asc",
+  });
+  const empty = await call("listSpecialties", undefined, {
+    query: "?keyword=missing-value",
+  });
+  assert.deepEqual(empty.data, []);
+  assert.equal(empty.meta.totalElements, 0);
+  await call(
+    "createSpecialty",
+    { specialtyCode: "INVALID", specialtyName: "Bad", injected: "value" },
+    { status: 422 },
+  );
+  await call("listSpecialties", undefined, {
+    token: await token([], userId, "access", { exp: "-1s" }),
+    status: 401,
+  });
+});
+
+test("idempotency handles concurrent retries and payload conflicts atomically", async () => {
+  const key = randomUUID();
+  const body = { specialtyCode: "IDEMPOTENT", specialtyName: "Replay" };
+  const options = { headers: { "Idempotency-Key": key } };
+  const results = await Promise.all([
+    call("createSpecialty", body, options),
+    call("createSpecialty", body, options),
+  ]);
+  assert.deepEqual(results[0], results[1]);
+  await call(
+    "createSpecialty",
+    { ...body, specialtyName: "Different" },
+    { ...options, status: 409 },
+  );
+  const count = await pool.query(
+    "SELECT count(*)::int AS n FROM specialties WHERE specialty_code='IDEMPOTENT'",
+  );
+  assert.equal(count.rows[0].n, 1);
+});
+
+test("Identity failure rolls back creation and the same idempotency key succeeds on recovery", async () => {
+  const body = {
+    userId: randomUUID(),
+    doctorCode: "IAM_RECOVERY",
+    firstName: "Recovery",
+    lastName: "Doctor",
+  };
+  const headers = { "Idempotency-Key": randomUUID() };
+  const before = identityRequests;
+  identityMode = "down";
+  try {
+    await call("createDoctor", body, { headers, status: 503 });
+    assert.equal(identityRequests - before, 2);
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT 1 FROM doctors WHERE doctor_code='IAM_RECOVERY'",
+        )
+      ).rowCount,
+      0,
+    );
+  } finally {
+    identityMode = "active";
+  }
+  await call("createDoctor", body, { headers });
+});
+
+test("every protected operation rejects anonymous callers and callers without permissions", async () => {
+  const noPermissions = await token([]);
+  for (const op of ops.filter((op) => op.security.length > 0)) {
+    const params = Object.fromEntries(
+      [...op.path.matchAll(/{(\w+)}/g)].map((match) => [
+        match[1],
+        randomUUID(),
+      ]),
+    );
+    await call(op.operationId, undefined, { params, token: null, status: 401 });
+    await call(op.operationId, undefined, {
+      params,
+      token: noPermissions,
+      status: 403,
+    });
+  }
+});
+
+test("schedule lifecycle, overlaps, approved leave splitting, availability and audit", async () => {
+  const body = {
+    doctorId: ids.doctorId,
+    specialtyId: ids.specialtyId,
+    branchId: ids.branchId,
+    roomId: ids.roomId,
+    shiftId: ids.shiftId,
+    startsAt: "2030-02-01T01:00:00Z",
+    endsAt: "2030-02-01T05:00:00Z",
+  };
+  const created = await call("createDoctorSchedule", body, {
+    token: selfToken,
+  });
+  const id = created.data.scheduleId;
+  await call("listDoctorSchedules", undefined, { token: null });
+  await call("getDoctorSchedule", undefined, {
+    params: { doctorScheduleId: id },
+  });
+  await call(
+    "updateDoctorSchedule",
+    { endsAt: "2030-02-01T04:00:00Z" },
+    { params: { doctorScheduleId: id }, token: selfToken },
+  );
+  await call("publishDoctorSchedule", undefined, {
+    params: { scheduleId: id },
+    token: selfToken,
+  });
+  const beforeFailure = (
+    await pool.query(
+      "SELECT (SELECT count(*) FROM outbox_events)::int AS events,(SELECT count(*) FROM provider_audit_logs)::int AS audits",
+    )
+  ).rows[0];
+  await call(
+    "createDoctorSchedule",
+    { ...body, status: "PUBLISHED" },
+    { token: selfToken, status: 409 },
+  );
+  assert.deepEqual(
+    (
+      await pool.query(
+        "SELECT (SELECT count(*) FROM outbox_events)::int AS events,(SELECT count(*) FROM provider_audit_logs)::int AS audits",
+      )
+    ).rows[0],
+    beforeFailure,
+  );
+  const adjacent = await call(
+    "createDoctorSchedule",
+    { ...body, startsAt: "2030-02-01T04:00:00Z", status: "PUBLISHED" },
+    { token: selfToken },
+  );
+  await call(
+    "cancelDoctorSchedule",
+    { reason: "Integration cancellation" },
+    { params: { scheduleId: adjacent.data.scheduleId }, token: selfToken },
+  );
+  await call(
+    "cancelDoctorSchedule",
+    { reason: "Integration retry" },
+    { params: { scheduleId: adjacent.data.scheduleId }, token: selfToken },
+  );
+  const leave = await call(
+    "createDoctorLeave",
+    {
+      doctorId: ids.doctorId,
+      startsAt: "2030-02-01T02:00:00Z",
+      endsAt: "2030-02-01T03:00:00Z",
+      reason: "Integration leave",
+    },
+    { token: selfToken },
+  );
+  await call("listDoctorLeaves");
+  await call("getDoctorLeave", undefined, {
+    params: { doctorLeaveId: leave.data.leaveId },
+  });
+  await call(
+    "updateDoctorLeave",
+    { reason: "Updated reason" },
+    { params: { doctorLeaveId: leave.data.leaveId } },
+  );
+  await call(
+    "decideDoctorLeave",
+    { decision: "APPROVED" },
+    { params: { leaveId: leave.data.leaveId } },
+  );
+  const replacement = await pool.query(
+    "SELECT * FROM doctor_schedules WHERE replaces_schedule_id=$1 ORDER BY starts_at",
+    [id],
+  );
+  assert.equal(replacement.rowCount, 2);
+  assert.equal(
+    new Date(replacement.rows[0].ends_at).toISOString(),
+    "2030-02-01T02:00:00.000Z",
+  );
+  assert.equal(
+    new Date(replacement.rows[1].starts_at).toISOString(),
+    "2030-02-01T03:00:00.000Z",
+  );
+  const query = "?from=2030-02-01T00:00:00Z&to=2030-02-02T00:00:00Z";
+  const available = await call("getProviderAvailability", undefined, {
+    token: serviceToken,
+    query,
+  });
+  assert.equal(available.length, 2);
+  await call("getProviderAvailability", undefined, {
+    token: selfToken,
+    query,
+    status: 403,
+  });
+  await call("listProviderAuditLogs");
+  const events = await pool.query(
+    "SELECT payload FROM outbox_events ORDER BY created_at",
+  );
+  assert.ok(events.rowCount >= 5);
+  for (const { payload } of events.rows) {
+    assert.equal(payload.aggregateVersion, payload.data.scheduleVersion);
+    assert.equal(payload.aggregateId, payload.data.scheduleId);
+  }
+  assert.ok(
+    events.rows.some(
+      ({ payload }) => payload.data.changeType === "LEAVE_APPROVED",
+    ),
+  );
+});
+
+test("all 67 operations have a schema-validated successful HTTP example", () => {
+  assert.deepEqual(
+    ops.map((op) => op.operationId).filter((name) => !successful.has(name)),
+    [],
+  );
+});
+
+test(
+  "outbox confirms, unroutable messages, failed connection, lease recovery and duplicate delivery",
+  { skip: !process.env.PROVIDER_TEST_RABBITMQ_URL },
+  async () => {
+    const amqp = (await import("amqplib")).default;
+    const { OutboxPublisher } = await import("../dist/outbox/publisher.js");
+    const rabbit = process.env.PROVIDER_TEST_RABBITMQ_URL;
+    const connection = await amqp.connect(rabbit);
+    connection.on("error", () => {});
+    const channel = await connection.createChannel();
+    const publisher = new OutboxPublisher(pool, rabbit);
+    const second = new OutboxPublisher(pool, rabbit);
+    try {
+      await channel.assertExchange("clinic.events", "topic", { durable: true });
+      const queue = await channel.assertQueue("", { exclusive: true });
+      await channel.bindQueue(
+        queue.queue,
+        "clinic.events",
+        "provider.doctor.schedule.changed.v1",
+      );
+      while (
+        (await Promise.all([publisher.tick(), second.tick()])).some(Boolean)
+      ) {}
+      const pending = await pool.query(
+        "SELECT 1 FROM outbox_events WHERE published_at IS NULL",
+      );
+      assert.equal(pending.rowCount, 0);
+      const messages = [];
+      let message;
+      while ((message = await channel.get(queue.queue, { noAck: false }))) {
+        messages.push(JSON.parse(message.content.toString()));
+        channel.ack(message);
+      }
+      assert.ok(messages.length >= 5);
+      const original = messages[0];
+      // Model a crash after confirm and before marking published.
+      await pool.query(
+        "UPDATE outbox_events SET published_at=NULL WHERE event_id=$1",
+        [original.eventId],
+      );
+      await publisher.tick();
+      message = await channel.get(queue.queue, { noAck: false });
+      assert.ok(message);
+      assert.deepEqual(JSON.parse(message.content.toString()), original);
+      channel.ack(message);
+      await channel.deleteQueue(queue.queue);
+      await pool.query(
+        "UPDATE outbox_events SET published_at=NULL WHERE event_id=$1",
+        [original.eventId],
+      );
+      await publisher.tick();
+      let row = (
+        await pool.query("SELECT * FROM outbox_events WHERE event_id=$1", [
+          original.eventId,
+        ])
+      ).rows[0];
+      assert.equal(row.published_at, null);
+      assert.ok(row.last_error);
+      const failed = new OutboxPublisher(pool, "amqp://127.0.0.1:1");
+      await pool.query(
+        "UPDATE outbox_events SET available_at=now() WHERE event_id=$1",
+        [original.eventId],
+      );
+      await failed.tick();
+      await failed.stop();
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT published_at FROM outbox_events WHERE event_id=$1",
+            [original.eventId],
+          )
+        ).rows[0].published_at,
+        null,
+      );
+      const restored = await channel.assertQueue("", { exclusive: true });
+      await channel.bindQueue(
+        restored.queue,
+        "clinic.events",
+        "provider.doctor.schedule.changed.v1",
+      );
+      await pool.query(
+        `UPDATE outbox_events SET available_at=now(),locked_by='crashed-worker',
+      locked_until=now()-INTERVAL '1 second' WHERE event_id=$1`,
+        [original.eventId],
+      );
+      await second.tick();
+      row = (
+        await pool.query("SELECT * FROM outbox_events WHERE event_id=$1", [
+          original.eventId,
+        ])
+      ).rows[0];
+      assert.ok(row.published_at);
+      assert.equal(row.locked_by, null);
+    } finally {
+      await publisher.close();
+      await second.close();
+      await connection.close();
+    }
+  },
+);

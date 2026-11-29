@@ -6,7 +6,7 @@
 
 ## 1. Trách nhiệm
 
-- Quản lý quy tắc lịch làm việc và slot trống của provider.
+- Sinh slot và quản lý sức chứa dựa trên lịch làm việc do Provider sở hữu.
 - Đặt, xác nhận, huỷ, đổi lịch hẹn.
 - Chống đặt trùng slot (concurrency), hỗ trợ idempotency khi đặt lịch.
 - Quản lý trạng thái lịch hẹn và lịch sử thay đổi.
@@ -22,7 +22,6 @@
 
 | Entity | Mô tả | Ghi chú |
 | --- | --- | --- |
-| `AvailabilityRule` | Lịch làm việc lặp theo tuần | Theo provider/cơ sở |
 | `AvailabilitySlot` | Slot cụ thể sau khi materialize | Có trạng thái `open`, `held`, `booked` |
 | `Appointment` | Lịch hẹn | Tham chiếu `providerId`, `consumerId`, `dependentId` |
 | `AppointmentStatusHistory` | Lịch sử trạng thái | Audit |
@@ -69,12 +68,12 @@ Xem contract tag `Scheduling` và ma trận mục 8.
 | `appointment.cancelled` | Publish | Reminder huỷ nhắc, giải phóng slot |
 | `appointment.completed` | Publish | Clinical có thể tạo encounter |
 | `appointment.no_show` | Publish | Phục vụ thống kê |
-| `provider.deactivated` | Subscribe | Chặn đặt mới, xử lý slot tương lai |
+| `provider.doctor.schedule.changed.v1` | Subscribe | Điều chỉnh slot tương lai theo `scheduleId` và `scheduleVersion`, theo [Event Matrix](../../api-contract/event-matrix.md). |
 
 ## 8. Phụ thuộc
 
 - Database riêng.
-- `provider-service`: validate provider/dịch vụ (ưu tiên read model cache qua event).
+- `provider-service`: đọc lịch làm việc bằng `getProviderAvailability` với service JWT và đồng bộ thay đổi qua event.
 - `consumer-service`: validate người bệnh/người phụ thuộc (read model hoặc API có timeout).
 - Message broker cho event.
 
