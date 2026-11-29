@@ -207,10 +207,11 @@ after(async () => {
   await app?.close();
   if (iam) await new Promise((resolve) => iam.close(resolve));
   await pool?.end();
-  await adminPool.query(
-    "DROP DATABASE IF EXISTS " + database + " WITH (FORCE)",
-  );
-  await adminPool.end();
+  try {
+    await adminPool.query("DROP DATABASE IF EXISTS " + database);
+  } finally {
+    await adminPool.end();
+  }
 });
 
 test("catalog, doctor, assignment, shift CRUD cover their contract operations", async () => {
