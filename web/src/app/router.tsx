@@ -1,6 +1,10 @@
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import { RouteGuard } from '@/features/auth/RouteGuard';
 import { HomePage } from '@/pages/HomePage';
+import { SpecialtiesPage } from '@/pages/public/SpecialtiesPage';
+import { SpecialtyDetailPage } from '@/pages/public/SpecialtyDetailPage';
+import { DoctorsPage } from '@/pages/public/DoctorsPage';
+import { DoctorDetailPage } from '@/pages/public/DoctorDetailPage';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { RegisterPage } from '@/pages/auth/RegisterPage';
 import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage';
@@ -11,6 +15,10 @@ import { RoleLandingPage } from '@/pages/RoleLandingPage';
  */
 const router = createBrowserRouter([
   { path: '/', element: <HomePage /> },
+  { path: '/specialties', element: <SpecialtiesPage /> },
+  { path: '/specialties/:specialtyId', element: <SpecialtyDetailPage /> },
+  { path: '/doctors', element: <DoctorsPage /> },
+  { path: '/doctors/:doctorId', element: <DoctorDetailPage /> },
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
   {
