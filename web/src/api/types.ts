@@ -115,6 +115,65 @@ export interface PatientProfile {
   gender?: 'MALE' | 'FEMALE' | 'OTHER';
   phone?: string;
   address?: string;
+  status?: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface UpdatePatientRequest {
+  fullName?: string;
+  dateOfBirth?: string;
+  gender?: 'MALE' | 'FEMALE' | 'OTHER';
+  phone?: string;
+  address?: string;
+}
+
+export interface PatientContact {
+  id: string;
+  patientId: string;
+  type: 'PHONE' | 'EMAIL';
+  value: string;
+  label?: string;
+  isPrimary: boolean;
+}
+
+export interface UpsertPatientContactRequest {
+  type: 'PHONE' | 'EMAIL';
+  value: string;
+  label?: string;
+  isPrimary?: boolean;
+}
+
+export interface PatientAddress {
+  id: string;
+  patientId: string;
+  line1: string;
+  ward?: string;
+  district?: string;
+  city: string;
+  isPrimary: boolean;
+}
+
+export interface UpsertPatientAddressRequest {
+  line1: string;
+  ward?: string;
+  district?: string;
+  city: string;
+  isPrimary?: boolean;
+}
+
+export interface EmergencyContact {
+  id: string;
+  patientId: string;
+  fullName: string;
+  relationship: string;
+  phone: string;
+  isPrimary?: boolean;
+}
+
+export interface UpsertEmergencyContactRequest {
+  fullName: string;
+  relationship: string;
+  phone: string;
+  isPrimary?: boolean;
 }
 
 export type AppointmentStatus =
