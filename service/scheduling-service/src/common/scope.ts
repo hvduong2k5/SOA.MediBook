@@ -29,6 +29,15 @@ export const SCOPES = {
   update: { self: 'appointment.update.self', broad: ['appointment.manage'] },
   cancel: { self: 'appointment.cancel.self', broad: ['appointment.manage'] },
   history: { self: 'appointment.read.self', assigned: 'appointment.read.assigned', broad: ['scheduling.audit.read'] },
+  queueRead: { self: 'queue.read.self', assigned: 'queue.read.assigned', broad: ['queue.read.all'] },
+  queueStaffRead: { assigned: 'queue.read.assigned', broad: ['queue.read.all'] },
+  queueAudit: { assigned: 'queue.read.assigned', broad: ['queue.read.all', 'scheduling.audit.read'] },
+  queueTransfers: { broad: ['queue.read.all', 'scheduling.audit.read'] },
+  checkin: { broad: ['queue.checkin'] },
+  walkin: { broad: ['queue.walkin.create'] },
+  reprioritize: { broad: ['queue.reprioritize'] },
+  dispatch: { broad: ['queue.dispatch'] },
+  transfer: { broad: ['queue.transfer'] },
 } satisfies Record<string, ScopeRule>;
 
 const has = (p: Principal, perm: string | undefined): boolean => perm !== undefined && p.permissions.includes(perm);

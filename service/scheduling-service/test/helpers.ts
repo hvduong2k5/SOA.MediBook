@@ -142,3 +142,36 @@ export async function insertAppointment(
   );
   return { appointmentId: r.rows[0].appointment_id, slotId };
 }
+
+/**
+ * An `Etc/GMT±N` zone where local time is near noon right now, so "today" checks do not
+ * flip around midnight while a test runs. (Etc/GMT signs are inverted: Etc/GMT-7 is UTC+7.)
+ */
+export function noonTimezone(): string {
+  const offset = Math.max(-12, Math.min(14, 12 - new Date().getUTCHours()));
+  if (offset === 0) return 'Etc/GMT';
+  return offset > 0 ? `Etc/GMT-${offset}` : `Etc/GMT+${-offset}`;
+}
+
+export interface QueuePolicyFixture {
+  onTime?: number;
+  late?: number;
+  walkIn?: number;
+  graceMinutes?: number;
+  averageMinutes?: number;
+}
+
+/** Sets the DEFAULT queue policy (values of seeds/scheduling_seed.sql unless overridden). */
+export async function upsertQueuePolicy(db: DatabaseService, o: QueuePolicyFixture = {}): Promise<void> {
+  await db.query(
+    `INSERT INTO queue_policies (policy_name, on_time_priority_score, late_priority_score, walk_in_priority_score,
+       grace_period_minutes, average_consultation_minutes)
+     VALUES ('DEFAULT', $1, $2, $3, $4, $5)
+     ON CONFLICT (policy_name) DO UPDATE SET on_time_priority_score = $1, late_priority_score = $2,
+       walk_in_priority_score = $3, grace_period_minutes = $4, average_consultation_minutes = $5`,
+    [o.onTime ?? 300, o.late ?? 200, o.walkIn ?? 100, o.graceMinutes ?? 15, o.averageMinutes ?? 10],
+  );
+}
+
+/** ISO time `minutes` from now (negative = in the past). */
+export const minutesFromNow = (minutes: number): string => new Date(Date.now() + minutes * 60_000).toISOString();
