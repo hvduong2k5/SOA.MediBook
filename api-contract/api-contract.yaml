@@ -1495,3 +1495,4374 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/slots/availability:
+    get:
+      operationId: getSlotAvailability
+      summary: Tra cứu slot còn trống
+      description: 'Trả slot OPEN còn chỗ, nhóm theo ngày/bác sĩ, để Guest/Patient/Receptionist chọn giờ khám (F032). Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions: []
+      x-data-scope: PUBLIC
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - in: query
+          name: doctorId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo bác sĩ
+        - in: query
+          name: specialtyId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo chuyên khoa
+        - in: query
+          name: fromDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Từ ngày
+        - in: query
+          name: toDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Đến ngày
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      security: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SlotAvailability'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/slots:
+    get:
+      operationId: listSlots
+      summary: Liệt kê slot
+      description: 'Danh sách slot đã phát hành, mọi trạng thái. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions: []
+      x-data-scope: PUBLIC
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - in: query
+          name: doctorId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo bác sĩ
+        - in: query
+          name: specialtyId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo chuyên khoa
+        - in: query
+          name: roomId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo phòng
+        - in: query
+          name: status
+          required: false
+          schema:
+            $ref: '#/components/schemas/SlotStatus'
+          description: Lọc theo trạng thái
+        - in: query
+          name: from
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Từ thời điểm (ISO 8601 UTC)
+        - in: query
+          name: to
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Đến thời điểm (ISO 8601 UTC)
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      security: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Slot'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/slots/sync-from-provider-schedule:
+    post:
+      operationId: syncSlotsFromProviderSchedule
+      summary: Đồng bộ slot từ lịch làm việc của Provider
+      description: 'Sinh/cập nhật slot bất đồng bộ từ lịch bác sĩ đã publish trong khoảng ngày. Không xoá slot đã có booking. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - slot.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: —
+      parameters: []
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncSlotsRequest'
+      responses:
+        '202':
+          description: Đã nhận yêu cầu, xử lý bất đồng bộ.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SlotSyncAccepted'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/slots/{slotId}:
+    get:
+      operationId: getSlot
+      summary: Xem chi tiết slot
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions: []
+      x-data-scope: PUBLIC
+      x-idempotency-required: false
+      x-empty-state: 404 slot not found
+      parameters:
+        - $ref: '#/components/parameters/SlotId'
+      security: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Slot'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/slots/{slotId}/status:
+    patch:
+      operationId: changeSlotStatus
+      summary: Đổi trạng thái slot
+      description: 'Đóng/mở/huỷ slot. Huỷ slot còn reservation HELD sẽ giải phóng reservation. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - slot.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 404 slot not found
+      parameters:
+        - $ref: '#/components/parameters/SlotId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeSlotStatusRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Slot'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/slot-reservations:
+    post:
+      operationId: createSlotReservation
+      summary: Giữ chỗ slot
+      description: 'Khoá dòng slot (SELECT ... FOR UPDATE hoặc cập nhật có điều kiện), kiểm tra status = OPEN và bookedCount + reservedCount < capacity trong cùng transaction. Reservation hết hạn sau thời gian giữ chỗ. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.create.self
+        - appointment.create.on_behalf
+      x-data-scope: SELF_OR_RECEPTION
+      x-idempotency-required: true
+      x-empty-state: —
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSlotReservationRequest'
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SlotReservation'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - SLOT_ALREADY_BOOKED
+            - SLOT_NOT_AVAILABLE
+            - IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-idempotency-key-scope: authenticated-principal-or-public-client + operationId + Idempotency-Key
+      x-idempotency-replay: Same key and same request payload returns the original result; same key with different payload returns 409 IDEMPOTENCY_KEY_REUSED.
+  /api/v1/slot-reservations/{reservationId}:
+    get:
+      operationId: getSlotReservation
+      summary: Xem reservation
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.read.self
+        - appointment.read.assigned
+        - appointment.read.all
+      x-data-scope: SELF_OR_RECEPTION
+      x-idempotency-required: false
+      x-empty-state: 404 reservation not found
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SlotReservation'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/slot-reservations/{reservationId}/release:
+    post:
+      operationId: releaseSlotReservation
+      summary: Huỷ giữ chỗ
+      description: 'Chỉ reservation HELD mới được release. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.update.self
+        - appointment.manage
+      x-data-scope: SELF_OR_RECEPTION
+      x-idempotency-required: false
+      x-empty-state: 404 reservation not found
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/SlotReservation'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/slot-reservations/{reservationId}/convert:
+    post:
+      operationId: convertSlotReservation
+      summary: Chuyển reservation thành lịch hẹn
+      description: 'Reservation HELD và chưa hết hạn được chuyển CONVERTED và tạo Appointment trong cùng transaction. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.create.self
+        - appointment.create.on_behalf
+      x-data-scope: SELF_OR_RECEPTION
+      x-idempotency-required: true
+      x-empty-state: 404 reservation not found
+      parameters:
+        - $ref: '#/components/parameters/ReservationId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Appointment'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+            - SLOT_NOT_AVAILABLE
+            - IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-idempotency-key-scope: authenticated-principal-or-public-client + operationId + Idempotency-Key
+      x-idempotency-replay: Same key and same request payload returns the original result; same key with different payload returns 409 IDEMPOTENCY_KEY_REUSED.
+  /api/v1/appointments:
+    get:
+      operationId: listAppointments
+      summary: Liệt kê lịch hẹn
+      description: 'Patient chỉ thấy lịch của mình (SELF); Doctor theo phân công (ASSIGNED); Receptionist/Admin theo phạm vi được cấp. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.read.self
+        - appointment.read.assigned
+        - appointment.read.all
+      x-data-scope: SELF/ASSIGNED/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: query
+          name: patientId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo bệnh nhân (Patient chỉ được truyền patientId của chính mình)
+        - in: query
+          name: doctorId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo bác sĩ
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - in: query
+          name: status
+          required: false
+          schema:
+            $ref: '#/components/schemas/AppointmentStatus'
+          description: Lọc theo trạng thái
+        - in: query
+          name: from
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Từ thời điểm (ISO 8601 UTC)
+        - in: query
+          name: to
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Đến thời điểm (ISO 8601 UTC)
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Appointment'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createAppointment
+      summary: Đặt lịch khám
+      description: 'Đặt lịch online (Patient, F033) hoặc tại quầy (Receptionist, F034). Tranh chấp slot cuối: một request thắng, request còn lại nhận 409 SLOT_ALREADY_BOOKED. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.create.self
+        - appointment.create.on_behalf
+      x-data-scope: SELF_OR_RECEPTION
+      x-idempotency-required: true
+      x-empty-state: —
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAppointmentRequest'
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Appointment'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - SLOT_ALREADY_BOOKED
+            - SLOT_NOT_AVAILABLE
+            - IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-idempotency-key-scope: authenticated-principal-or-public-client + operationId + Idempotency-Key
+      x-idempotency-replay: Same key and same request payload returns the original result; same key with different payload returns 409 IDEMPOTENCY_KEY_REUSED.
+  /api/v1/appointments/{appointmentId}:
+    get:
+      operationId: getAppointment
+      summary: Xem chi tiết lịch hẹn
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.read.self
+        - appointment.read.assigned
+        - appointment.read.all
+      x-data-scope: SELF/ASSIGNED/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 404 appointment not found
+      parameters:
+        - $ref: '#/components/parameters/AppointmentId'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Appointment'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/appointments/{appointmentId}/reschedule:
+    post:
+      operationId: rescheduleAppointment
+      summary: Đổi lịch khám
+      description: 'Giữ chỗ slot mới và giải phóng slot cũ trong cùng transaction; ghi AppointmentHistory RESCHEDULED. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.update.self
+        - appointment.manage
+      x-data-scope: SELF_OR_RECEPTION
+      x-idempotency-required: false
+      x-empty-state: 404 appointment not found
+      parameters:
+        - $ref: '#/components/parameters/AppointmentId'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleAppointmentRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Appointment'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - SLOT_ALREADY_BOOKED
+            - SLOT_NOT_AVAILABLE
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/appointments/{appointmentId}/cancel:
+    post:
+      operationId: cancelAppointment
+      summary: Huỷ lịch khám
+      description: 'Huỷ ngoài cửa sổ cho phép của BookingPolicy trả 422; trạng thái không cho huỷ trả 409. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.cancel.self
+        - appointment.manage
+      x-data-scope: SELF_OR_RECEPTION
+      x-idempotency-required: false
+      x-empty-state: 404 appointment not found
+      parameters:
+        - $ref: '#/components/parameters/AppointmentId'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Appointment'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/appointments/{appointmentId}/confirm:
+    post:
+      operationId: confirmAppointment
+      summary: Xác nhận lịch hẹn
+      description: '**Deferred (OUT, F039)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - appointment.manage
+      x-data-scope: ASSIGNED/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 404 appointment not found
+      x-deferred: true
+      x-demo-scope: OUT
+      x-demo-feature: F039
+      parameters:
+        - $ref: '#/components/parameters/AppointmentId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Appointment'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/appointments/{appointmentId}/history:
+    get:
+      operationId: listAppointmentHistory
+      summary: Lịch sử thay đổi lịch hẹn
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - appointment.read.self
+        - appointment.read.assigned
+        - scheduling.audit.read
+      x-data-scope: SELF/ASSIGNED/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - $ref: '#/components/parameters/AppointmentId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AppointmentHistory'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/check-ins:
+    get:
+      operationId: listCheckIns
+      summary: Liệt kê check-in
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - queue.read.assigned
+        - queue.read.all
+      x-data-scope: BRANCH/ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - in: query
+          name: doctorId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo bác sĩ
+        - in: query
+          name: date
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Ngày làm việc (mặc định hôm nay theo giờ cơ sở)
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CheckIn'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: checkInPatient
+      summary: Check-in bệnh nhân có lịch
+      description: 'Tạo Queue Ticket APPOINTMENT. Đúng giờ → priorityScore 300; trễ trong grace period → 200; quá grace period trả 422 GRACE_PERIOD_EXCEEDED (appointment chuyển EXPIRED, tiếp nhận ngoại lệ bằng walk-in). Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.checkin
+      x-data-scope: BRANCH
+      x-idempotency-required: true
+      x-empty-state: —
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckInRequest'
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/CheckIn'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          x-error-codes:
+            - GRACE_PERIOD_EXCEEDED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+            - IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-idempotency-key-scope: authenticated-principal-or-public-client + operationId + Idempotency-Key
+      x-idempotency-replay: Same key and same request payload returns the original result; same key with different payload returns 409 IDEMPOTENCY_KEY_REUSED.
+  /api/v1/walk-ins:
+    post:
+      operationId: createWalkInTicket
+      summary: Tiếp nhận bệnh nhân không có lịch hẹn
+      description: 'Tạo Queue Ticket WALK_IN với priorityScore 100; không tạo Appointment. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.walkin.create
+      x-data-scope: BRANCH
+      x-idempotency-required: true
+      x-empty-state: —
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWalkInRequest'
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/WalkInTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+      x-idempotency-key-scope: authenticated-principal-or-public-client + operationId + Idempotency-Key
+      x-idempotency-replay: Same key and same request payload returns the original result; same key with different payload returns 409 IDEMPOTENCY_KEY_REUSED.
+  /api/v1/queue-tickets:
+    get:
+      operationId: listQueueTickets
+      summary: Xem hàng đợi
+      description: 'REST snapshot của hàng đợi, sắp xếp `priorityScore DESC, checkedInAt ASC, ticketNumber ASC` (cùng thuật toán với SSE và call-next). Mỗi ticket có position/estimatedWaitMinutes tính tại thời điểm đọc. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - queue.read.assigned
+        - queue.read.all
+      x-data-scope: ASSIGNED/BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - in: query
+          name: doctorId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo bác sĩ
+        - in: query
+          name: roomId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo phòng
+        - in: query
+          name: status
+          required: false
+          schema:
+            $ref: '#/components/schemas/QueueTicketStatus'
+          description: Lọc theo trạng thái
+        - in: query
+          name: date
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Ngày làm việc (mặc định hôm nay theo giờ cơ sở)
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QueueTicket'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/call-next:
+    post:
+      operationId: callNextQueueTicket
+      summary: Gọi bệnh nhân tiếp theo
+      description: 'Backend tự chọn ticket đầu hàng đợi của bác sĩ (principal); frontend không tự sắp thứ tự. Không có ticket đủ điều kiện trả 409 QUEUE_ORDER_CONFLICT. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.call
+      x-data-scope: ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 409 nếu không có ticket đủ điều kiện
+      parameters: []
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CallNextQueueTicketRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - QUEUE_ORDER_CONFLICT
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/me:
+    get:
+      operationId: listMyQueueTickets
+      summary: Xem lượt khám của tôi
+      description: 'Patient xem queue ticket của chính mình kèm position/estimatedWaitMinutes; dùng làm snapshot sau khi reconnect SSE. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.read.self
+      x-data-scope: SELF
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: query
+          name: status
+          required: false
+          schema:
+            $ref: '#/components/schemas/QueueTicketStatus'
+          description: Lọc theo trạng thái
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QueueTicket'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}:
+    get:
+      operationId: getQueueTicket
+      summary: Xem chi tiết lượt khám
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - queue.read.self
+        - queue.read.assigned
+        - queue.read.all
+      x-data-scope: SELF/ASSIGNED/BRANCH
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/call:
+    post:
+      operationId: callQueueTicket
+      summary: Gọi một lượt khám cụ thể
+      description: 'Gọi lại hoặc gọi ticket chỉ định; chỉ ticket WAITING/LATE/CALLED. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.call
+      x-data-scope: ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+            - QUEUE_ORDER_CONFLICT
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/start:
+    post:
+      operationId: startQueueTicket
+      summary: Bắt đầu lượt khám
+      description: 'CALLED → IN_PROGRESS; phát QueueTicketStarted để Clinical tạo encounter. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.start
+      x-data-scope: ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/complete:
+    post:
+      operationId: completeQueueTicket
+      summary: Hoàn tất lượt khám
+      description: 'IN_PROGRESS → COMPLETED. Không tự động công bố hồ sơ. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.complete
+      x-data-scope: ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/mark-late:
+    post:
+      operationId: markQueueTicketLate
+      summary: Xác nhận bệnh nhân đến trễ
+      description: 'Trong grace period: chuyển LATE, priorityScore 200. Quá grace period trả 422 GRACE_PERIOD_EXCEEDED. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.reprioritize
+      x-data-scope: BRANCH
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          x-error-codes:
+            - GRACE_PERIOD_EXCEEDED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/mark-no-show:
+    post:
+      operationId: markQueueTicketNoShow
+      summary: Đánh dấu không đến
+      description: 'Chuyển ticket NO_SHOW; appointment liên quan chuyển EXPIRED và ghi history NO_SHOW. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.reprioritize
+      x-data-scope: BRANCH
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReasonRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/dispatch:
+    post:
+      operationId: dispatchQueueTicket
+      summary: Điều phối lượt khám
+      description: 'Phân công ticket cho bác sĩ/phòng trong cùng cơ sở; ghi QueueAssignment. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.dispatch
+      x-data-scope: BRANCH
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchQueueTicketRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/transfer:
+    post:
+      operationId: transferQueueTicket
+      summary: Chuyển bệnh nhân sang bác sĩ khác
+      description: 'Ghi QueueTransferHistory; giữ nguyên checkedInAt và priorityScore. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.transfer
+      x-data-scope: BRANCH
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransferQueueTicketRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/reprioritize:
+    post:
+      operationId: reprioritizeQueueTicket
+      summary: Điều chỉnh thứ tự hàng đợi
+      description: 'Đổi priorityScore có lý do; ghi audit. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.reprioritize
+      x-data-scope: BRANCH
+      x-idempotency-required: false
+      x-empty-state: 404 ticket not found
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReprioritizeQueueTicketRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueTicket'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - QUEUE_ORDER_CONFLICT
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/events:
+    get:
+      operationId: listQueueEvents
+      summary: Lịch sử trạng thái lượt khám
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - scheduling.audit.read
+        - queue.read.assigned
+        - queue.read.all
+      x-data-scope: ASSIGNED/BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QueueTicketEvent'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-tickets/{queueTicketId}/assignments:
+    get:
+      operationId: listQueueAssignments
+      summary: Lịch sử phân công lượt khám
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - scheduling.audit.read
+        - queue.read.assigned
+        - queue.read.all
+      x-data-scope: ASSIGNED/BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - $ref: '#/components/parameters/QueueTicketId'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QueueAssignment'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/queue-transfer-histories:
+    get:
+      operationId: listQueueTransfers
+      summary: Lịch sử chuyển lượt
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - scheduling.audit.read
+        - queue.read.all
+      x-data-scope: BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - in: query
+          name: queueTicketId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo lượt khám
+        - in: query
+          name: from
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Từ thời điểm (ISO 8601 UTC)
+        - in: query
+          name: to
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Đến thời điểm (ISO 8601 UTC)
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QueueTransferHistory'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/doctors/{doctorId}/operational-status:
+    get:
+      operationId: getDoctorOperationalStatus
+      summary: Xem trạng thái vận hành của bác sĩ
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - queue.read.assigned
+        - queue.read.all
+      x-data-scope: ASSIGNED/BRANCH
+      x-idempotency-required: false
+      x-empty-state: 404 trạng thái chưa được khởi tạo
+      parameters:
+        - $ref: '#/components/parameters/DoctorId'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DoctorOperationalStatus'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      operationId: setDoctorOperationalStatus
+      summary: Cập nhật trạng thái vận hành của bác sĩ
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-any-of-permissions:
+        - doctor.status.manage.self
+        - doctor.status.manage.all
+      x-data-scope: SELF_OR_ADMIN
+      x-idempotency-required: false
+      x-empty-state: 404 doctor not found
+      parameters:
+        - $ref: '#/components/parameters/DoctorId'
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetDoctorOperationalStatusRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DoctorOperationalStatus'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          x-error-codes:
+            - INVALID_STATE_TRANSITION
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorEnvelope'
+                  - type: object
+                    properties:
+                      code:
+                        $ref: '#/components/schemas/SchedulingErrorCode'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/booking-policy:
+    get:
+      operationId: getBookingPolicy
+      summary: Xem chính sách đặt lịch
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - booking_policy.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 404 chưa cấu hình policy
+      parameters: []
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BookingPolicy'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      operationId: updateBookingPolicy
+      summary: Cập nhật chính sách đặt lịch
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - booking_policy.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: —
+      parameters: []
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBookingPolicyRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/BookingPolicy'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/queue-policy:
+    get:
+      operationId: getQueuePolicy
+      summary: Xem quy tắc ưu tiên hàng đợi
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.policy.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 404 chưa cấu hình policy
+      parameters: []
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueuePolicy'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      operationId: updateQueuePolicy
+      summary: Cập nhật quy tắc ưu tiên hàng đợi và grace period
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.policy.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: —
+      parameters: []
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateQueuePolicyRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueuePolicy'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/statistics/appointments/daily:
+    get:
+      operationId: getAppointmentDailyStatistics
+      summary: Thống kê lịch hẹn theo ngày
+      description: '**Deferred (OUT, F099)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - appointment.read.all
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      x-deferred: true
+      x-demo-scope: OUT
+      x-demo-feature: F099
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Từ ngày
+        - in: query
+          name: toDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Đến ngày
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AppointmentDailyStatistic'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/statistics/queues/daily:
+    get:
+      operationId: getQueueDailyStatistics
+      summary: Thống kê hàng đợi theo ngày
+      description: '**Deferred (OUT, F103)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.statistics.read
+      x-data-scope: BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      x-deferred: true
+      x-demo-scope: OUT
+      x-demo-feature: F103
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Từ ngày
+        - in: query
+          name: toDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Đến ngày
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/QueueDailyStatistic'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/statistics/queues/no-shows:
+    get:
+      operationId: getNoShowStatistics
+      summary: Thống kê bệnh nhân không đến
+      description: '**Deferred (OUT, F104)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.statistics.read
+      x-data-scope: BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      x-deferred: true
+      x-demo-scope: OUT
+      x-demo-feature: F104
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Từ ngày
+        - in: query
+          name: toDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Đến ngày
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - in: query
+          name: doctorId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo bác sĩ
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NoShowStatistic'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/scheduling-audit-logs:
+    get:
+      operationId: listSchedulingAuditLogs
+      summary: Nhật ký điều phối
+      description: '**Deferred (OUT, F111)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - scheduling.audit.read
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      x-deferred: true
+      x-demo-scope: OUT
+      x-demo-feature: F111
+      parameters:
+        - in: query
+          name: actorUserId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo người thực hiện
+        - in: query
+          name: resourceType
+          required: false
+          schema:
+            type: string
+          description: Lọc theo loại resource
+        - in: query
+          name: resourceId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo resource
+        - in: query
+          name: from
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Từ thời điểm (ISO 8601 UTC)
+        - in: query
+          name: to
+          required: false
+          schema:
+            type: string
+            format: date-time
+          description: Đến thời điểm (ISO 8601 UTC)
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SchedulingAuditLog'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Access token do Identity & Access Service phát hành; API Gateway kiểm tra chữ ký qua JWKS.
+  parameters:
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      description: Khoá chống request trùng. Phạm vi = principal + operationId + key; cùng key và cùng payload trả lại kết quả cũ, khác payload trả 409 IDEMPOTENCY_KEY_REUSED.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    Page:
+      in: query
+      name: page
+      required: false
+      description: Số trang, bắt đầu từ 0
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      in: query
+      name: size
+      required: false
+      description: Số bản ghi mỗi trang, mặc định 20, tối đa 100
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Sort:
+      in: query
+      name: sort
+      required: false
+      description: Trường và hướng sắp xếp cho phép, ví dụ `scheduledAt,desc`
+      schema:
+        type: string
+    SlotId:
+      in: path
+      name: slotId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    ReservationId:
+      in: path
+      name: reservationId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    AppointmentId:
+      in: path
+      name: appointmentId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    QueueTicketId:
+      in: path
+      name: queueTicketId
+      required: true
+      schema:
+        type: string
+        format: uuid
+    DoctorId:
+      in: path
+      name: doctorId
+      required: true
+      description: Doctor ID do Provider / Resource Service sở hữu (external reference).
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Yêu cầu sai cú pháp, query hoặc path parameter.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    UnprocessableEntity:
+      description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Thiếu hoặc token không hợp lệ/hết hạn.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    TooManyRequests:
+      description: Vượt rate limit.
+      headers:
+        Retry-After:
+          description: Số giây cần chờ trước khi gửi lại.
+          schema:
+            type: integer
+        X-RateLimit-Limit:
+          description: Số request tối đa trong cửa sổ hiện tại.
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          description: Số request còn lại trong cửa sổ hiện tại.
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          description: Thời điểm (epoch giây) cửa sổ rate limit được đặt lại.
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    InternalError:
+      description: Lỗi không dự kiến trong service; không trả stack trace.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ServiceUnavailable:
+      description: Service hoặc dependency tạm thời không khả dụng.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+  schemas:
+    ErrorEnvelope:
+      type: object
+      description: Problem Details theo RFC 9457, bổ sung `code` ổn định và `traceId`. Client map lỗi theo `code`, không so sánh `detail`.
+      required:
+        - type
+        - title
+        - status
+        - code
+        - traceId
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          example: https://medibook.local/problems/slot-already-booked
+        title:
+          type: string
+          example: Slot đã hết chỗ
+        status:
+          type: integer
+          example: 409
+        detail:
+          type: string
+          example: Slot không còn chỗ trống cho thời điểm đã chọn.
+        instance:
+          type: string
+          example: /api/v1/slot-reservations
+        code:
+          type: string
+          description: Mã lỗi ổn định. Mã của Scheduling xem `SchedulingErrorCode`.
+          example: SLOT_ALREADY_BOOKED
+        traceId:
+          type: string
+          example: 4bf92f3577b34da6a3ce929d0e0e4736
+        errors:
+          type: array
+          description: Chi tiết lỗi theo field (thường dùng với 422).
+          items:
+            $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+          example: slotId
+        code:
+          type: string
+          example: REQUIRED
+        message:
+          type: string
+          example: slotId là bắt buộc
+    PageMeta:
+      type: object
+      required:
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        page:
+          type: integer
+          minimum: 0
+          example: 0
+        size:
+          type: integer
+          minimum: 1
+          example: 20
+        totalElements:
+          type: integer
+          minimum: 0
+          example: 0
+        totalPages:
+          type: integer
+          minimum: 0
+          example: 0
+    SchedulingErrorCode:
+      type: string
+      description: |-
+        Mã lỗi nghiệp vụ của Scheduling & Queue Service (trường `code` trong `ErrorEnvelope`).
+        - `SLOT_ALREADY_BOOKED` (409): slot đã đủ capacity do request khác giành trước.
+        - `SLOT_NOT_AVAILABLE` (409): slot không ở trạng thái OPEN (CLOSED/CANCELLED) hoặc đã qua thời điểm đặt.
+        - `QUEUE_ORDER_CONFLICT` (409): thao tác vi phạm thứ tự hàng đợi hoặc xung đột với thao tác đồng thời; call-next không có ticket đủ điều kiện.
+        - `INVALID_STATE_TRANSITION` (409): chuyển trạng thái appointment/reservation/queue ticket/slot không hợp lệ.
+        - `IDEMPOTENCY_KEY_REUSED` (409): cùng Idempotency-Key nhưng payload khác.
+        - `GRACE_PERIOD_EXCEEDED` (422): bệnh nhân đến quá grace period; không check-in theo lịch được, phải tạo walk-in.
+      enum:
+        - SLOT_ALREADY_BOOKED
+        - SLOT_NOT_AVAILABLE
+        - QUEUE_ORDER_CONFLICT
+        - INVALID_STATE_TRANSITION
+        - IDEMPOTENCY_KEY_REUSED
+        - GRACE_PERIOD_EXCEEDED
+    AppointmentStatus:
+      type: string
+      description: Theo enum `appointment_status` trong scheduling_queue.sql. Không có NO_SHOW; quá grace period thì chuyển EXPIRED và ghi history `actionCode = NO_SHOW`.
+      enum:
+        - PENDING
+        - CONFIRMED
+        - CANCELLED
+        - COMPLETED
+        - EXPIRED
+    BookingSource:
+      type: string
+      enum:
+        - ONLINE
+        - RECEPTION
+    SlotStatus:
+      type: string
+      enum:
+        - OPEN
+        - CLOSED
+        - CANCELLED
+    ReservationStatus:
+      type: string
+      enum:
+        - HELD
+        - CONVERTED
+        - EXPIRED
+        - RELEASED
+    QueueTicketSource:
+      type: string
+      enum:
+        - APPOINTMENT
+        - WALK_IN
+    QueueTicketStatus:
+      type: string
+      enum:
+        - WAITING
+        - CALLED
+        - IN_PROGRESS
+        - COMPLETED
+        - LATE
+        - NO_SHOW
+        - TRANSFERRED
+        - CANCELLED
+    DoctorOperationalState:
+      type: string
+      enum:
+        - AVAILABLE
+        - BUSY
+        - ON_BREAK
+        - OFFLINE
+    Slot:
+      type: object
+      required:
+        - slotId
+        - branchId
+        - startsAt
+        - endsAt
+        - status
+        - capacity
+        - bookedCount
+        - reservedCount
+        - remainingCapacity
+      properties:
+        slotId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        doctorId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        specialtyId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        shiftId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        startsAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T02:00:00Z'
+        endsAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T02:15:00Z'
+        status:
+          $ref: '#/components/schemas/SlotStatus'
+        capacity:
+          type: integer
+          minimum: 1
+          example: 1
+        bookedCount:
+          type: integer
+          minimum: 0
+          example: 0
+        reservedCount:
+          type: integer
+          minimum: 0
+          description: Số reservation đang HELD.
+          example: 0
+        remainingCapacity:
+          type: integer
+          minimum: 0
+          description: capacity - bookedCount - reservedCount.
+          example: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AvailableSlot:
+      type: object
+      required:
+        - slotId
+        - startsAt
+        - endsAt
+        - remainingCapacity
+      properties:
+        slotId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        remainingCapacity:
+          type: integer
+          minimum: 1
+    SlotAvailability:
+      type: object
+      description: Slot còn chỗ, nhóm theo ngày và bác sĩ. Chỉ gồm slot OPEN có remainingCapacity > 0.
+      required:
+        - date
+        - branchId
+        - doctorId
+        - slots
+      properties:
+        date:
+          type: string
+          format: date
+          example: '2026-12-01'
+        branchId:
+          type: string
+          format: uuid
+        doctorId:
+          type: string
+          format: uuid
+        specialtyId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailableSlot'
+    SlotSyncAccepted:
+      type: object
+      required:
+        - syncRequestId
+        - fromDate
+        - toDate
+        - acceptedAt
+      properties:
+        syncRequestId:
+          type: string
+          format: uuid
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        acceptedAt:
+          type: string
+          format: date-time
+    SlotReservation:
+      type: object
+      description: Giữ chỗ tạm thời trên một slot trước khi tạo appointment.
+      required:
+        - reservationId
+        - slotId
+        - patientId
+        - status
+        - reservedAt
+        - expiresAt
+      properties:
+        reservationId:
+          type: string
+          format: uuid
+        slotId:
+          type: string
+          format: uuid
+        patientId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ReservationStatus'
+        reservedAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        convertedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        appointmentId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Có giá trị sau khi convert.
+        cancelledAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        cancellationReason:
+          type:
+            - string
+            - 'null'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Appointment:
+      type: object
+      description: Lịch hẹn tương lai. CONFIRMED không đồng nghĩa WAITING; Queue Ticket chỉ được tạo khi check-in.
+      required:
+        - appointmentId
+        - appointmentCode
+        - patientId
+        - doctorId
+        - branchId
+        - slotId
+        - source
+        - status
+        - scheduledAt
+      properties:
+        appointmentId:
+          type: string
+          format: uuid
+        appointmentCode:
+          type: string
+          maxLength: 50
+          example: APT-20261201-0001
+        patientId:
+          type: string
+          format: uuid
+        doctorId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        specialtyId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        slotId:
+          type: string
+          format: uuid
+        source:
+          $ref: '#/components/schemas/BookingSource'
+        status:
+          $ref: '#/components/schemas/AppointmentStatus'
+        scheduledAt:
+          type: string
+          format: date-time
+        startedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        completedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        cancelledAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        cancellationReason:
+          type:
+            - string
+            - 'null'
+        queueTicketId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Null cho tới khi check-in tạo Queue Ticket.
+        createdByUserId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AppointmentHistory:
+      type: object
+      required:
+        - historyId
+        - appointmentId
+        - actionCode
+        - toStatus
+        - occurredAt
+      properties:
+        historyId:
+          type: string
+          format: uuid
+        appointmentId:
+          type: string
+          format: uuid
+        actionCode:
+          type: string
+          enum:
+            - CREATED
+            - RESCHEDULED
+            - CANCELLED
+            - CONFIRMED
+            - CHECKED_IN
+            - COMPLETED
+            - EXPIRED
+            - NO_SHOW
+        fromStatus:
+          oneOf:
+            - $ref: '#/components/schemas/AppointmentStatus'
+            - type: 'null'
+        toStatus:
+          $ref: '#/components/schemas/AppointmentStatus'
+        reason:
+          type:
+            - string
+            - 'null'
+        actorUserId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        occurredAt:
+          type: string
+          format: date-time
+    QueueTicket:
+      type: object
+      description: |-
+        Lượt khám thực tế, tạo khi check-in (APPOINTMENT) hoặc walk-in (WALK_IN).
+        Thứ tự chờ thống nhất giữa REST snapshot, SSE và call-next: `priorityScore DESC, checkedInAt ASC, ticketNumber ASC`.
+        `position` và `estimatedWaitMinutes` được server tính lại mỗi lần đọc, không lưu cố định; bằng null khi ticket không còn ở trạng thái chờ (WAITING/LATE).
+      required:
+        - queueTicketId
+        - patientId
+        - doctorId
+        - branchId
+        - source
+        - status
+        - ticketNumber
+        - ticketCode
+        - priorityScore
+        - checkedInAt
+        - position
+        - estimatedWaitMinutes
+      properties:
+        queueTicketId:
+          type: string
+          format: uuid
+        appointmentId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+          description: Null với ticket WALK_IN.
+        patientId:
+          type: string
+          format: uuid
+        doctorId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        source:
+          $ref: '#/components/schemas/QueueTicketSource'
+        status:
+          $ref: '#/components/schemas/QueueTicketStatus'
+        ticketNumber:
+          type: integer
+          minimum: 1
+          description: Số thứ tự tăng dần trong ngày, dùng làm khoá sắp xếp cuối cùng.
+          example: 12
+        ticketCode:
+          type: string
+          description: Mã hiển thị cho bệnh nhân/bảng gọi số.
+          example: A012
+        priorityScore:
+          type: integer
+          description: Đúng giờ = 300, đến trễ trong grace period = 200, walk-in = 100 (theo QueuePolicy).
+          example: 300
+        checkedInAt:
+          type: string
+          format: date-time
+        calledAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        startedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        completedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        cancelledAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        cancellationReason:
+          type:
+            - string
+            - 'null'
+        position:
+          type:
+            - integer
+            - 'null'
+          minimum: 1
+          description: Vị trí hiện tại trong hàng đợi của bác sĩ; null khi không còn chờ.
+          example: 3
+        estimatedWaitMinutes:
+          type:
+            - integer
+            - 'null'
+          minimum: 0
+          description: Thời gian chờ ước tính; null khi không còn chờ hoặc chưa đủ dữ liệu.
+          example: 20
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CheckIn:
+      type: object
+      required:
+        - checkInId
+        - appointmentId
+        - patientId
+        - checkedInAt
+        - checkInMethod
+        - arrivalType
+        - queueTicket
+      properties:
+        checkInId:
+          type: string
+          format: uuid
+        appointmentId:
+          type: string
+          format: uuid
+        patientId:
+          type: string
+          format: uuid
+        checkedInAt:
+          type: string
+          format: date-time
+        checkInMethod:
+          type: string
+          enum:
+            - ONLINE
+            - RECEPTION
+            - SELF_SERVICE
+        arrivalType:
+          type: string
+          description: ON_TIME → priorityScore 300; LATE_WITHIN_GRACE → 200.
+          enum:
+            - ON_TIME
+            - LATE_WITHIN_GRACE
+        queueTicket:
+          $ref: '#/components/schemas/QueueTicket'
+        createdAt:
+          type: string
+          format: date-time
+    WalkInTicket:
+      type: object
+      description: Tiếp nhận bệnh nhân không có lịch hẹn; không tạo Appointment giả.
+      required:
+        - walkInTicketId
+        - patientId
+        - branchId
+        - queueTicket
+      properties:
+        walkInTicketId:
+          type: string
+          format: uuid
+        patientId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        specialtyId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        requestedDoctorId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        reason:
+          type:
+            - string
+            - 'null'
+        createdByUserId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        queueTicket:
+          $ref: '#/components/schemas/QueueTicket'
+    QueueTicketEvent:
+      type: object
+      required:
+        - queueEventId
+        - queueTicketId
+        - eventType
+        - toStatus
+        - occurredAt
+      properties:
+        queueEventId:
+          type: string
+          format: uuid
+        queueTicketId:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+          example: CALLED
+        fromStatus:
+          oneOf:
+            - $ref: '#/components/schemas/QueueTicketStatus'
+            - type: 'null'
+        toStatus:
+          $ref: '#/components/schemas/QueueTicketStatus'
+        actorUserId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        reason:
+          type:
+            - string
+            - 'null'
+        occurredAt:
+          type: string
+          format: date-time
+    QueueAssignment:
+      type: object
+      required:
+        - assignmentId
+        - queueTicketId
+        - doctorId
+        - assignedAt
+      properties:
+        assignmentId:
+          type: string
+          format: uuid
+        queueTicketId:
+          type: string
+          format: uuid
+        doctorId:
+          type: string
+          format: uuid
+        roomId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        assignedByUserId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        assignedAt:
+          type: string
+          format: date-time
+        unassignedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        reason:
+          type:
+            - string
+            - 'null'
+    QueueTransferHistory:
+      type: object
+      required:
+        - transferId
+        - queueTicketId
+        - fromDoctorId
+        - toDoctorId
+        - transferredAt
+      properties:
+        transferId:
+          type: string
+          format: uuid
+        queueTicketId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        fromDoctorId:
+          type: string
+          format: uuid
+        toDoctorId:
+          type: string
+          format: uuid
+        fromRoomId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        toRoomId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        reason:
+          type:
+            - string
+            - 'null'
+        transferredByUserId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        transferredAt:
+          type: string
+          format: date-time
+    DoctorOperationalStatus:
+      type: object
+      required:
+        - doctorId
+        - state
+        - updatedAt
+      properties:
+        doctorId:
+          type: string
+          format: uuid
+        branchId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        roomId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        state:
+          $ref: '#/components/schemas/DoctorOperationalState'
+        currentQueueTicketId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        note:
+          type:
+            - string
+            - 'null'
+        updatedByUserId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
+    BookingPolicy:
+      type: object
+      description: Theo bảng `booking_policies`. Demo dùng policy DEFAULT được seed.
+      required:
+        - policyId
+        - policyName
+        - policyType
+        - maxAdvanceBookingDays
+        - maxAdvanceCheckinDays
+        - minAdvanceBookingDays
+        - cancellationWindowMinutes
+        - noShowThresholdMinutes
+        - allowOnlineCancellation
+        - allowOnlineReschedule
+      properties:
+        policyId:
+          type: string
+          format: uuid
+        policyName:
+          type: string
+          maxLength: 120
+          example: DEFAULT
+        policyType:
+          type: string
+          maxLength: 80
+          example: BOOKING
+        maxAdvanceBookingDays:
+          type: integer
+          minimum: 0
+          example: 30
+        maxAdvanceCheckinDays:
+          type: integer
+          minimum: 0
+          example: 7
+        minAdvanceBookingDays:
+          type: integer
+          minimum: 0
+          example: 0
+        cancellationWindowMinutes:
+          type: integer
+          minimum: 0
+          example: 15
+        noShowThresholdMinutes:
+          type: integer
+          minimum: 0
+          example: 15
+        allowOnlineCancellation:
+          type: boolean
+          example: true
+        allowOnlineReschedule:
+          type: boolean
+          example: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    QueuePolicy:
+      type: object
+      description: Quy tắc ưu tiên hàng đợi và grace period. Demo seed 300/200/100 và grace 15 phút.
+      required:
+        - policyId
+        - onTimePriorityScore
+        - latePriorityScore
+        - walkInPriorityScore
+        - gracePeriodMinutes
+        - averageConsultationMinutes
+      properties:
+        policyId:
+          type: string
+          format: uuid
+        onTimePriorityScore:
+          type: integer
+          example: 300
+        latePriorityScore:
+          type: integer
+          example: 200
+        walkInPriorityScore:
+          type: integer
+          example: 100
+        gracePeriodMinutes:
+          type: integer
+          minimum: 0
+          description: Đến trễ trong khoảng này được tính là LATE; quá khoảng này appointment chuyển EXPIRED (no-show).
+          example: 15
+        averageConsultationMinutes:
+          type: integer
+          minimum: 1
+          description: Dùng để tính estimatedWaitMinutes.
+          example: 10
+        updatedAt:
+          type: string
+          format: date-time
+    AppointmentDailyStatistic:
+      type: object
+      required:
+        - date
+        - totalAppointments
+        - byStatus
+      properties:
+        date:
+          type: string
+          format: date
+        branchId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        totalAppointments:
+          type: integer
+          minimum: 0
+        byStatus:
+          type: object
+          description: Số appointment theo AppointmentStatus.
+          additionalProperties:
+            type: integer
+            minimum: 0
+    QueueDailyStatistic:
+      type: object
+      required:
+        - date
+        - totalTickets
+        - completedTickets
+        - noShowTickets
+      properties:
+        date:
+          type: string
+          format: date
+        branchId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        totalTickets:
+          type: integer
+          minimum: 0
+        completedTickets:
+          type: integer
+          minimum: 0
+        noShowTickets:
+          type: integer
+          minimum: 0
+        averageWaitMinutes:
+          type:
+            - number
+            - 'null'
+    NoShowStatistic:
+      type: object
+      required:
+        - date
+        - appointmentCount
+        - noShowCount
+        - noShowRate
+      properties:
+        date:
+          type: string
+          format: date
+        branchId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        doctorId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        appointmentCount:
+          type: integer
+          minimum: 0
+        noShowCount:
+          type: integer
+          minimum: 0
+        noShowRate:
+          type: number
+          minimum: 0
+          maximum: 1
+    SchedulingAuditLog:
+      type: object
+      required:
+        - auditLogId
+        - action
+        - resourceType
+        - occurredAt
+      properties:
+        auditLogId:
+          type: string
+          format: uuid
+        actorUserId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        action:
+          type: string
+          example: QUEUE_TICKET_TRANSFERRED
+        resourceType:
+          type: string
+          example: QUEUE_TICKET
+        resourceId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        branchId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        detail:
+          type: object
+          description: Dữ liệu bổ sung, không chứa PHI.
+          additionalProperties: true
+        occurredAt:
+          type: string
+          format: date-time
+    SyncSlotsRequest:
+      type: object
+      description: Sinh/cập nhật slot từ lịch làm việc đã publish của Provider trong khoảng ngày.
+      required:
+        - fromDate
+        - toDate
+      properties:
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        branchId:
+          type: string
+          format: uuid
+        doctorId:
+          type: string
+          format: uuid
+        doctorScheduleId:
+          type: string
+          format: uuid
+    ChangeSlotStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/SlotStatus'
+        reason:
+          type: string
+          maxLength: 500
+    ReasonRequest:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+    CreateSlotReservationRequest:
+      type: object
+      required:
+        - slotId
+        - patientId
+      properties:
+        slotId:
+          type: string
+          format: uuid
+        patientId:
+          type: string
+          format: uuid
+          description: Patient tự đặt phải trùng patient liên kết với principal (SELF).
+    CreateAppointmentRequest:
+      type: object
+      required:
+        - slotId
+        - patientId
+      properties:
+        slotId:
+          type: string
+          format: uuid
+        patientId:
+          type: string
+          format: uuid
+        reservationId:
+          type: string
+          format: uuid
+          description: Reservation đang HELD trên slot này, nếu có.
+        source:
+          $ref: '#/components/schemas/BookingSource'
+        note:
+          type: string
+          maxLength: 500
+    RescheduleAppointmentRequest:
+      type: object
+      required:
+        - newSlotId
+      properties:
+        newSlotId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          maxLength: 500
+    CheckInRequest:
+      type: object
+      required:
+        - appointmentId
+      properties:
+        appointmentId:
+          type: string
+          format: uuid
+        checkInMethod:
+          type: string
+          enum:
+            - ONLINE
+            - RECEPTION
+            - SELF_SERVICE
+          default: RECEPTION
+    CreateWalkInRequest:
+      type: object
+      required:
+        - patientId
+        - branchId
+      properties:
+        patientId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        specialtyId:
+          type: string
+          format: uuid
+        requestedDoctorId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          maxLength: 500
+    CallNextQueueTicketRequest:
+      type: object
+      description: Bác sĩ lấy từ principal; backend tự chọn ticket tiếp theo theo thứ tự hàng đợi.
+      properties:
+        roomId:
+          type: string
+          format: uuid
+    DispatchQueueTicketRequest:
+      type: object
+      required:
+        - doctorId
+      properties:
+        doctorId:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+          format: uuid
+    TransferQueueTicketRequest:
+      type: object
+      required:
+        - toDoctorId
+        - reason
+      properties:
+        toDoctorId:
+          type: string
+          format: uuid
+        toRoomId:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          maxLength: 500
+    ReprioritizeQueueTicketRequest:
+      type: object
+      required:
+        - priorityScore
+        - reason
+      properties:
+        priorityScore:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        reason:
+          type: string
+          maxLength: 500
+    SetDoctorOperationalStatusRequest:
+      type: object
+      required:
+        - state
+      properties:
+        state:
+          $ref: '#/components/schemas/DoctorOperationalState'
+        roomId:
+          type: string
+          format: uuid
+        note:
+          type: string
+          maxLength: 500
+    UpdateBookingPolicyRequest:
+      type: object
+      required:
+        - maxAdvanceBookingDays
+        - maxAdvanceCheckinDays
+        - minAdvanceBookingDays
+        - cancellationWindowMinutes
+        - noShowThresholdMinutes
+        - allowOnlineCancellation
+        - allowOnlineReschedule
+      properties:
+        maxAdvanceBookingDays:
+          type: integer
+          minimum: 0
+        maxAdvanceCheckinDays:
+          type: integer
+          minimum: 0
+        minAdvanceBookingDays:
+          type: integer
+          minimum: 0
+        cancellationWindowMinutes:
+          type: integer
+          minimum: 0
+        noShowThresholdMinutes:
+          type: integer
+          minimum: 0
+        allowOnlineCancellation:
+          type: boolean
+        allowOnlineReschedule:
+          type: boolean
+    UpdateQueuePolicyRequest:
+      type: object
+      required:
+        - onTimePriorityScore
+        - latePriorityScore
+        - walkInPriorityScore
+        - gracePeriodMinutes
+        - averageConsultationMinutes
+      properties:
+        onTimePriorityScore:
+          type: integer
+        latePriorityScore:
+          type: integer
+        walkInPriorityScore:
+          type: integer
+        gracePeriodMinutes:
+          type: integer
+          minimum: 0
+        averageConsultationMinutes:
+          type: integer
+          minimum: 1
