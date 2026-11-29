@@ -217,6 +217,16 @@ export class EncountersService {
       [...params, size, page * size],
     );
 
+    await insertClinicalAudit(this.db, {
+      encounterId: null,
+      patientId: query.patientId ?? null,
+      actorUserId: principal.userId,
+      actionCode: 'PHI_LIST_ENCOUNTERS',
+      resourceType: 'Encounter',
+      resourceId: null,
+      metadata: { isGlobal, count: rowsRes.rowCount ?? 0 },
+    });
+
     return {
       data: rowsRes.rows.map((r) => this.toDto(r)),
       meta: {
