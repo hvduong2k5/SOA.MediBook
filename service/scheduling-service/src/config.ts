@@ -14,11 +14,36 @@ export interface AppConfig {
   timezone: string; // IANA zone of the clinic; groups slot availability by local date.
   reservation: { holdTtlSeconds: number; expiryJobIntervalMs: number; expiryBatchSize: number };
   idempotency: { keyVersion: string; encryptionKey: Buffer }; // AES-256-GCM key for stored responses.
+  events: EventsConfig;
+}
+
+/** RabbitMQ topic exchange, transactional outbox publisher and the DoctorScheduleChanged consumer (#32). */
+export interface EventsConfig {
+  rabbitmqUrl: string;
+  exchange: string;
+  producer: string;
+  reconnectDelayMs: number; // Wait before the consumer reconnects after the broker goes away.
+  outbox: {
+    enabled: boolean;
+    pollIntervalMs: number;
+    batchSize: number;
+    leaseSeconds: number;
+    backoffSeconds: number[]; // One retry per entry; the row is dead after the last one fails.
+    deadLetterQueue: string;
+  };
+  scheduleConsumer: {
+    enabled: boolean;
+    queue: string;
+    retryQueue: string;
+    deadLetterQueue: string;
+    retryDelaysMs: number[]; // One retry per entry, then the message goes to the dead-letter queue.
+    prefetch: number;
+  };
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
 
-type Kind = 'int' | 'string';
+type Kind = 'int' | 'string' | 'bool' | 'intList';
 
 interface FileKey {
   path: string; // dotted path in config.json
@@ -43,12 +68,28 @@ const FILE_KEYS: FileKey[] = [
   { path: 'reservation.expiryJobIntervalMs', env: 'RESERVATION_EXPIRY_INTERVAL_MS', kind: 'int' },
   { path: 'reservation.expiryBatchSize', env: 'RESERVATION_EXPIRY_BATCH_SIZE', kind: 'int' },
   { path: 'idempotency.keyVersion', env: 'IDEMPOTENCY_KEY_VERSION', kind: 'string' },
+  { path: 'events.exchange', env: 'EVENTS_EXCHANGE', kind: 'string' },
+  { path: 'events.producer', env: 'EVENTS_PRODUCER', kind: 'string' },
+  { path: 'events.reconnectDelayMs', env: 'EVENTS_RECONNECT_DELAY_MS', kind: 'int' },
+  { path: 'events.outbox.enabled', env: 'OUTBOX_ENABLED', kind: 'bool' },
+  { path: 'events.outbox.pollIntervalMs', env: 'OUTBOX_POLL_INTERVAL_MS', kind: 'int' },
+  { path: 'events.outbox.batchSize', env: 'OUTBOX_BATCH_SIZE', kind: 'int' },
+  { path: 'events.outbox.leaseSeconds', env: 'OUTBOX_LEASE_SECONDS', kind: 'int' },
+  { path: 'events.outbox.backoffSeconds', env: 'OUTBOX_BACKOFF_SECONDS', kind: 'intList' },
+  { path: 'events.outbox.deadLetterQueue', env: 'OUTBOX_DEAD_LETTER_QUEUE', kind: 'string' },
+  { path: 'events.scheduleConsumer.enabled', env: 'SCHEDULE_CONSUMER_ENABLED', kind: 'bool' },
+  { path: 'events.scheduleConsumer.queue', env: 'SCHEDULE_CONSUMER_QUEUE', kind: 'string' },
+  { path: 'events.scheduleConsumer.retryQueue', env: 'SCHEDULE_CONSUMER_RETRY_QUEUE', kind: 'string' },
+  { path: 'events.scheduleConsumer.deadLetterQueue', env: 'SCHEDULE_CONSUMER_DEAD_LETTER_QUEUE', kind: 'string' },
+  { path: 'events.scheduleConsumer.retryDelaysMs', env: 'SCHEDULE_CONSUMER_RETRY_DELAYS_MS', kind: 'intList' },
+  { path: 'events.scheduleConsumer.prefetch', env: 'SCHEDULE_CONSUMER_PREFETCH', kind: 'int' },
 ];
 
 const SECRET_KEYS: SecretKey[] = [
   { env: 'SCHEDULING_DB_URL' },
   { env: 'JWT_SIGNING_KEY' },
   { env: 'IDEMPOTENCY_ENCRYPTION_KEY' },
+  { env: 'RABBITMQ_URL' },
 ];
 
 function isValidTimeZone(zone: string): boolean {
@@ -69,12 +110,35 @@ function lookup(obj: unknown, dotted: string): unknown {
   );
 }
 
-function coerce(raw: unknown, kind: Kind): number | string | undefined {
-  if (kind === 'string') {
-    return typeof raw === 'string' && raw.trim() !== '' ? raw : undefined;
-  }
+type Value = number | string | boolean | number[];
+
+const KIND_TEXT: Record<Kind, string> = {
+  int: 'an integer',
+  string: 'a non-empty string',
+  bool: 'true or false',
+  intList: 'a non-empty list of positive integers (JSON array, or comma-separated in the environment)',
+};
+
+function toInt(raw: unknown): number | undefined {
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
   return Number.isInteger(n) ? n : undefined;
+}
+
+function coerce(raw: unknown, kind: Kind): Value | undefined {
+  switch (kind) {
+    case 'string':
+      return typeof raw === 'string' && raw.trim() !== '' ? raw : undefined;
+    case 'int':
+      return toInt(raw);
+    case 'bool':
+      if (typeof raw === 'boolean') return raw;
+      return raw === 'true' ? true : raw === 'false' ? false : undefined;
+    case 'intList': {
+      const items = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
+      const list = items.map(toInt);
+      return list.length > 0 && list.every((n) => n !== undefined && n > 0) ? (list as number[]) : undefined;
+    }
+  }
 }
 
 /**
@@ -82,7 +146,7 @@ function coerce(raw: unknown, kind: Kind): number | string | undefined {
  */
 export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResult {
   const problems: string[] = [];
-  const values: Record<string, number | string> = {};
+  const values: Record<string, Value> = {};
 
   for (const key of FILE_KEYS) {
     const fromEnv = env[key.env];
@@ -93,7 +157,7 @@ export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResu
     }
     const value = coerce(raw, key.kind);
     if (value === undefined) {
-      problems.push(`Invalid config key "${key.path}": expected ${key.kind === 'int' ? 'an integer' : 'a non-empty string'}.`);
+      problems.push(`Invalid config key "${key.path}": expected ${KIND_TEXT[key.kind]}.`);
       continue;
     }
     values[key.path] = value;
@@ -148,6 +212,28 @@ export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResu
       idempotency: {
         keyVersion: values['idempotency.keyVersion'] as string,
         encryptionKey: encryptionKey as Buffer,
+      },
+      events: {
+        rabbitmqUrl: values['RABBITMQ_URL'] as string,
+        exchange: values['events.exchange'] as string,
+        producer: values['events.producer'] as string,
+        reconnectDelayMs: values['events.reconnectDelayMs'] as number,
+        outbox: {
+          enabled: values['events.outbox.enabled'] as boolean,
+          pollIntervalMs: values['events.outbox.pollIntervalMs'] as number,
+          batchSize: values['events.outbox.batchSize'] as number,
+          leaseSeconds: values['events.outbox.leaseSeconds'] as number,
+          backoffSeconds: values['events.outbox.backoffSeconds'] as number[],
+          deadLetterQueue: values['events.outbox.deadLetterQueue'] as string,
+        },
+        scheduleConsumer: {
+          enabled: values['events.scheduleConsumer.enabled'] as boolean,
+          queue: values['events.scheduleConsumer.queue'] as string,
+          retryQueue: values['events.scheduleConsumer.retryQueue'] as string,
+          deadLetterQueue: values['events.scheduleConsumer.deadLetterQueue'] as string,
+          retryDelaysMs: values['events.scheduleConsumer.retryDelaysMs'] as number[],
+          prefetch: values['events.scheduleConsumer.prefetch'] as number,
+        },
       },
     },
   };

@@ -38,3 +38,12 @@ export class ChangeSlotStatusDto {
   @IsIn(SLOT_STATUSES) status!: SlotStatus;
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
 }
+
+/** SyncSlotsRequest (syncSlotsFromProviderSchedule). Dates are local dates in the configured time zone. */
+export class SyncSlotsDto {
+  @Matches(DATE_ONLY, { message: 'fromDate must be YYYY-MM-DD' }) @IsISO8601({ strict: true }) fromDate!: string;
+  @Matches(DATE_ONLY, { message: 'toDate must be YYYY-MM-DD' }) @IsISO8601({ strict: true }) toDate!: string;
+  @IsOptional() @IsUUID('all') branchId?: string;
+  @IsOptional() @IsUUID('all') doctorId?: string;
+  @IsOptional() @IsUUID('all') doctorScheduleId?: string;
+}

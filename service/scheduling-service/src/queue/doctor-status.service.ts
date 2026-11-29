@@ -3,8 +3,9 @@ import { Principal } from '../common/auth.guard';
 import { ProblemException } from '../common/problem-details';
 import { accessTo, ADMIN_ROLE, SCOPES } from '../common/scope';
 import { DatabaseService } from '../db/database.service';
+import { OutboxService } from '../events/outbox.service';
 import { SetDoctorStatusDto } from './queue.dto';
-import { forbidden, invalidTransition, lockDoctorQueues } from './queue-support';
+import { DoctorStatusChange, emitDoctorStatus, forbidden, invalidTransition, lockDoctorQueues } from './queue-support';
 
 const COLUMNS = `doctor_id, branch_id, room_id, state, current_queue_ticket_id, note, updated_by_user_id, updated_at`;
 
@@ -38,7 +39,10 @@ const notInitialised = () =>
 
 @Injectable()
 export class DoctorStatusService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   /** The doctor themself (ASSIGNED), or queue.read.all for the doctor's branch (Admin: any). */
   async get(principal: Principal, doctorId: string) {
@@ -85,14 +89,15 @@ export class DoctorStatusService {
       if (current && dto.state !== 'BUSY') {
         throw invalidTransition(`Bác sĩ đang có ticket ${current.status}; chỉ được đặt BUSY cho tới khi xử lý xong.`);
       }
-      const r = await client.query<StatusRow>(
-        `INSERT INTO doctor_operational_status (doctor_id, branch_id, room_id, state, current_queue_ticket_id, note,
+      const r = await client.query<StatusRow & { previous_state: string | null }>(
+        `WITH prev AS (SELECT state FROM doctor_operational_status WHERE doctor_id = $1)
+         INSERT INTO doctor_operational_status (doctor_id, branch_id, room_id, state, current_queue_ticket_id, note,
            updated_by_user_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (doctor_id) DO UPDATE SET room_id = COALESCE(EXCLUDED.room_id, doctor_operational_status.room_id),
            state = EXCLUDED.state, current_queue_ticket_id = EXCLUDED.current_queue_ticket_id, note = EXCLUDED.note,
            updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = now()
-         RETURNING ${COLUMNS}`,
+         RETURNING ${COLUMNS}, (SELECT state FROM prev) AS previous_state`,
         [
           doctorId,
           known.rows[0].branch_id,
@@ -103,7 +108,9 @@ export class DoctorStatusService {
           principal.userId,
         ],
       );
-      return toStatus(r.rows[0]);
+      const row = r.rows[0];
+      if (row.previous_state !== row.state) await emitDoctorStatus(this.outbox, client, row as DoctorStatusChange);
+      return toStatus(row);
     });
   }
 }

@@ -6,9 +6,13 @@ import { validationProblem } from '../common/query';
 import { coversBranch, ScopeRule, SCOPES } from '../common/scope';
 import { APP_CONFIG, AppConfig } from '../config';
 import { DatabaseService } from '../db/database.service';
+import { OutboxService, ROUTING } from '../events/outbox.service';
 import { CallNextDto, DispatchDto, ReprioritizeDto, TransferDto } from './queue.dto';
 import {
   doctorRoom,
+  emitAppointmentExpired,
+  emitDoctorStatus,
+  emitTicketEvent,
   forbidden,
   graceExceeded,
   invalidTransition,
@@ -26,7 +30,7 @@ import {
   ticketNotFound,
   writeAppointmentHistory,
 } from './queue-support';
-import { TICKET_COLUMNS, TicketRow, toQueueTicket } from './ticket.mapper';
+import { PositionedTicketRow, TICKET_COLUMNS, TicketRow, toQueueTicket } from './ticket.mapper';
 
 const WAITING = ['WAITING', 'LATE'];
 
@@ -39,6 +43,7 @@ export class QueueLifecycleService {
   constructor(
     private readonly db: DatabaseService,
     private readonly audit: AuditLogsService,
+    private readonly outbox: OutboxService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -65,6 +70,7 @@ export class QueueLifecycleService {
           ticketId,
         ]);
         await recordEvent(client, ticketId, 'RECALLED', 'CALLED', 'CALLED', principal.userId, null);
+        await this.emitCalled(client, ticketId);
         return this.read(client, ticketId);
       }
       if (!WAITING.includes(t.status)) throw invalidTransition(`Không thể gọi ticket đang ở trạng thái ${t.status}.`);
@@ -95,7 +101,17 @@ export class QueueLifecycleService {
           t.appointment_id,
         ]);
       }
-      await setDoctorBusy(client, doctorId, t.branch_id, null, ticketId, principal.userId);
+      await emitDoctorStatus(
+        this.outbox,
+        client,
+        await setDoctorBusy(client, doctorId, t.branch_id, null, ticketId, principal.userId),
+      );
+      const now = (await lockTicket(client, ticketId))!;
+      await emitTicketEvent(this.outbox, client, ticketId, ROUTING.ticketStarted, {
+        ...ticketRef(now),
+        roomId: now.room_id,
+        startedAt: now.started_at!.toISOString(),
+      });
       return this.read(client, ticketId);
     });
   }
@@ -126,7 +142,13 @@ export class QueueLifecycleService {
           principal.userId,
         );
       }
-      await releaseDoctor(client, doctorId, principal.userId);
+      const now = (await lockTicket(client, ticketId))!;
+      await emitTicketEvent(this.outbox, client, ticketId, ROUTING.ticketCompleted, {
+        ...ticketRef(now),
+        completedAt: now.completed_at!.toISOString(),
+        completionCode: 'NORMAL',
+      });
+      await emitDoctorStatus(this.outbox, client, await releaseDoctor(client, doctorId, principal.userId));
       return this.read(client, ticketId);
     });
   }
@@ -146,8 +168,11 @@ export class QueueLifecycleService {
         [t.appointment_id, rules.graceMinutes],
       );
       if (g.rows[0].past) throw graceExceeded();
+      const before = (await readTicket(client, rules, ticketId))!;
       await this.setStatus(client, principal, t, 'LATE', 'MARKED_LATE', reason ?? null, 'priority_score = $3', [rules.lateScore]);
-      if (t.status === 'CALLED') await releaseDoctor(client, t.doctor_id, principal.userId);
+      if (t.status === 'CALLED')
+        await emitDoctorStatus(this.outbox, client, await releaseDoctor(client, t.doctor_id, principal.userId));
+      await this.emitReordered(client, principal, before, 'LATE_ARRIVAL');
       await this.auditChange(client, principal, t, 'QUEUE_TICKET_MARKED_LATE', {
         before: { status: t.status, priorityScore: t.priority_score },
         after: { status: 'LATE', priorityScore: rules.lateScore },
@@ -170,13 +195,17 @@ export class QueueLifecycleService {
         ]);
         const status = a.rows[0].status;
         if (status === 'PENDING' || status === 'CONFIRMED') {
-          await client.query(`UPDATE appointments SET status = 'EXPIRED', updated_at = now() WHERE appointment_id = $1`, [
-            t.appointment_id,
-          ]);
+          const expired = await client.query<{ appointment_id: string; patient_id: string; updated_at: Date }>(
+            `UPDATE appointments SET status = 'EXPIRED', updated_at = now() WHERE appointment_id = $1
+             RETURNING appointment_id, patient_id, updated_at`,
+            [t.appointment_id],
+          );
           await writeAppointmentHistory(client, t.appointment_id, 'NO_SHOW', status, 'EXPIRED', reason ?? null, principal.userId);
+          await emitAppointmentExpired(this.outbox, client, expired.rows[0], 'NO_SHOW');
         }
       }
-      if (t.status === 'CALLED') await releaseDoctor(client, t.doctor_id, principal.userId);
+      if (t.status === 'CALLED')
+        await emitDoctorStatus(this.outbox, client, await releaseDoctor(client, t.doctor_id, principal.userId));
       await this.auditChange(client, principal, t, 'QUEUE_TICKET_NO_SHOW', {
         before: { status: t.status },
         after: { status: 'NO_SHOW' },
@@ -202,6 +231,7 @@ export class QueueLifecycleService {
       }
       if (!sameDoctor) await this.assertActive(client, dto.doctorId, t.branch_id, 'doctorId');
       await this.move(client, principal, t, dto.doctorId, roomId, 'DISPATCHED', null);
+      await this.emitDispatched(client, principal, ticketId, 'DISPATCH');
       await this.auditChange(client, principal, t, 'QUEUE_TICKET_DISPATCHED', {
         before: { doctorId: t.doctor_id, roomId: t.room_id },
         after: { doctorId: dto.doctorId, roomId },
@@ -232,6 +262,7 @@ export class QueueLifecycleService {
         [ticketId, t.branch_id, t.doctor_id, dto.toDoctorId, t.room_id, roomId, dto.reason, principal.userId],
       );
       await this.move(client, principal, t, dto.toDoctorId, roomId, 'TRANSFERRED', dto.reason);
+      await this.emitDispatched(client, principal, ticketId, 'TRANSFER');
       await this.auditChange(client, principal, t, 'QUEUE_TICKET_TRANSFERRED', {
         before: { doctorId: t.doctor_id, roomId: t.room_id },
         after: { doctorId: dto.toDoctorId, roomId },
@@ -252,11 +283,13 @@ export class QueueLifecycleService {
           },
         ]);
       }
+      const before = (await readTicket(client, await loadQueuePolicy(client), ticketId))!;
       await client.query(`UPDATE queue_tickets SET priority_score = $2, updated_at = now() WHERE queue_ticket_id = $1`, [
         ticketId,
         dto.priorityScore,
       ]);
       await recordEvent(client, ticketId, 'REPRIORITIZED', t.status, t.status, principal.userId, dto.reason);
+      await this.emitReordered(client, principal, before, 'REPRIORITIZE');
       await this.auditChange(client, principal, t, 'QUEUE_TICKET_REPRIORITIZED', {
         before: { priorityScore: t.priority_score },
         after: { priorityScore: dto.priorityScore },
@@ -270,8 +303,63 @@ export class QueueLifecycleService {
     await this.setStatus(client, principal, t, 'CALLED', 'CALLED', null, 'called_at = now(), room_id = COALESCE($3, room_id)', [
       roomId,
     ]);
-    await setDoctorBusy(client, t.doctor_id, t.branch_id, roomId, t.queue_ticket_id, principal.userId);
+    await emitDoctorStatus(
+      this.outbox,
+      client,
+      await setDoctorBusy(client, t.doctor_id, t.branch_id, roomId, t.queue_ticket_id, principal.userId),
+    );
+    await this.emitCalled(client, t.queue_ticket_id);
     return this.read(client, t.queue_ticket_id);
+  }
+
+  /** QueueTicketCalled; callSequence counts the calls and recalls of the ticket so far. */
+  private async emitCalled(client: PoolClient, ticketId: string): Promise<void> {
+    const r = await client.query<TicketRow & { call_sequence: number }>(
+      `SELECT ${TICKET_COLUMNS}, (SELECT count(*)::int FROM queue_ticket_events e
+         WHERE e.queue_ticket_id = t.queue_ticket_id AND e.event_type IN ('CALLED', 'RECALLED')) AS call_sequence
+       FROM queue_tickets t WHERE t.queue_ticket_id = $1`,
+      [ticketId],
+    );
+    const t = r.rows[0];
+    await emitTicketEvent(this.outbox, client, ticketId, ROUTING.ticketCalled, {
+      ...ticketRef(t),
+      roomId: t.room_id,
+      ticketNumber: t.ticket_code,
+      calledAt: t.called_at!.toISOString(),
+      callSequence: t.call_sequence,
+    });
+  }
+
+  /** QueueTicketDispatched for dispatch and transfer (the new doctor is toDoctorId). */
+  private async emitDispatched(client: PoolClient, principal: Principal, ticketId: string, reasonCode: 'DISPATCH' | 'TRANSFER') {
+    const t = (await lockTicket(client, ticketId))!;
+    await emitTicketEvent(this.outbox, client, ticketId, ROUTING.ticketDispatched, {
+      queueTicketId: t.queue_ticket_id,
+      patientId: t.patient_id,
+      branchId: t.branch_id,
+      toDoctorId: t.doctor_id,
+      dispatchedAt: t.updated_at.toISOString(),
+      actorUserId: principal.userId,
+      reasonCode,
+    });
+  }
+
+  /** QueueTicketReordered with the queue position before and after (null while not waiting). */
+  private async emitReordered(
+    client: PoolClient,
+    principal: Principal,
+    before: PositionedTicketRow,
+    reasonCode: 'LATE_ARRIVAL' | 'REPRIORITIZE',
+  ): Promise<void> {
+    const after = (await readTicket(client, await loadQueuePolicy(client), before.queue_ticket_id))!;
+    await emitTicketEvent(this.outbox, client, before.queue_ticket_id, ROUTING.ticketReordered, {
+      ...ticketRef(after),
+      previousPosition: before.position,
+      newPosition: after.position,
+      reasonCode,
+      actorUserId: principal.userId,
+      changedAt: after.updated_at.toISOString(),
+    });
   }
 
   /** Status change with its event and check-in sync; `set` adds columns, using $3.. for `extra` values. */
@@ -359,6 +447,11 @@ export class QueueLifecycleService {
   private async read(client: PoolClient, ticketId: string) {
     return toQueueTicket((await readTicket(client, await loadQueuePolicy(client), ticketId))!);
   }
+}
+
+/** Fields every queue ticket event starts with. */
+function ticketRef(t: TicketRow) {
+  return { queueTicketId: t.queue_ticket_id, patientId: t.patient_id, doctorId: t.doctor_id, branchId: t.branch_id };
 }
 
 function requireDoctor(principal: Principal): string {

@@ -382,3 +382,53 @@ CREATE INDEX IF NOT EXISTS ix_outbox_ready
     WHERE published_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_outbox_aggregate_version
     ON outbox_events (aggregate_type, aggregate_id, aggregate_version);
+
+-- ---------- Provider schedule sync and consumer inbox (#32) ----------
+-- Inbox: one row per consumed eventId, written in the same transaction as the handling (dedupe before ACK).
+CREATE TABLE IF NOT EXISTS inbox_messages (
+    event_id          UUID PRIMARY KEY,
+    consumer_name     VARCHAR(120) NOT NULL,
+    event_type        VARCHAR(180) NOT NULL,
+    received_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    processed_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    processing_status VARCHAR(32) NOT NULL DEFAULT 'PROCESSED' CHECK (processing_status IN ('PROCESSED', 'STALE')),
+    error_message     TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_inbox_consumer_time ON inbox_messages (consumer_name, processed_at DESC);
+
+-- Local copy of Provider schedules built from provider.doctor.schedule.changed.v1 (Provider stays the source).
+CREATE TABLE IF NOT EXISTS provider_schedules (
+    schedule_id      UUID PRIMARY KEY,      -- External Provider schedule ID.
+    doctor_id        UUID NOT NULL,         -- External Provider doctor ID.
+    branch_id        UUID NOT NULL,         -- External Provider branch ID.
+    specialty_id     UUID,
+    room_id          UUID,
+    shift_id         UUID,
+    starts_at        TIMESTAMPTZ NOT NULL,
+    ends_at          TIMESTAMPTZ NOT NULL,
+    status           VARCHAR(20) NOT NULL CHECK (status IN ('PUBLISHED', 'CANCELLED')),
+    schedule_version BIGINT NOT NULL CHECK (schedule_version > 0),
+    last_event_id    UUID NOT NULL,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT ck_provider_schedule_times CHECK (ends_at > starts_at)
+);
+CREATE INDEX IF NOT EXISTS ix_provider_schedules_time ON provider_schedules (starts_at, ends_at);
+
+ALTER TABLE slots ADD COLUMN IF NOT EXISTS provider_schedule_id UUID; -- Schedule the slot was generated from.
+CREATE INDEX IF NOT EXISTS ix_slots_provider_schedule ON slots (provider_schedule_id, starts_at)
+    WHERE provider_schedule_id IS NOT NULL;
+
+-- Active appointments left on slots closed by a schedule change; the branch desk resolves them (demo-scope rule 5).
+CREATE TABLE IF NOT EXISTS schedule_affected_appointments (
+    affected_id    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    appointment_id UUID NOT NULL REFERENCES appointments(appointment_id) ON DELETE CASCADE,
+    schedule_id    UUID NOT NULL,
+    branch_id      UUID NOT NULL,
+    doctor_id      UUID NOT NULL,
+    change_type    VARCHAR(30) NOT NULL,
+    detected_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resolved_at    TIMESTAMPTZ,
+    CONSTRAINT uq_schedule_affected_appointment UNIQUE (appointment_id, schedule_id)
+);
+CREATE INDEX IF NOT EXISTS ix_schedule_affected_open ON schedule_affected_appointments (branch_id, detected_at)
+    WHERE resolved_at IS NULL;

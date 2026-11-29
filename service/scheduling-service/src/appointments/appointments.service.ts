@@ -7,6 +7,7 @@ import { pageMeta, resolvePage, validationProblem, WhereBuilder } from '../commo
 import { Access, accessTo, coversBranch, listScope, ScopeRule, SCOPES } from '../common/scope';
 import { APP_CONFIG, AppConfig } from '../config';
 import { DatabaseService } from '../db/database.service';
+import { OutboxService, ROUTING } from '../events/outbox.service';
 import { ReservationsService } from '../reservations/reservations.service';
 import { SLOT_COLUMNS, SlotRow } from '../slots/slot.mapper';
 import { APPOINTMENT_COLUMNS, AppointmentRow, toAppointment } from './appointment.mapper';
@@ -39,6 +40,7 @@ export class AppointmentsService {
     private readonly db: DatabaseService,
     private readonly idempotency: IdempotencyService,
     private readonly reservations: ReservationsService,
+    private readonly outbox: OutboxService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -122,6 +124,7 @@ export class AppointmentsService {
         [[row.slot_id, dto.newSlotId]],
       );
       const next = slots.rows.find((s) => s.slot_id === dto.newSlotId);
+      const previous = slots.rows.find((s) => s.slot_id === row.slot_id)!;
       if (!next) throw new ProblemException(HttpStatus.NOT_FOUND, 'RESOURCE_NOT_FOUND', 'Không tìm thấy slot mới.');
       if (access !== 'SELF' && !coversBranch(principal, SCOPES.update, next.branch_id)) {
         throw forbidden('Slot mới thuộc chi nhánh ngoài phạm vi được cấp.');
@@ -147,6 +150,22 @@ export class AppointmentsService {
         throw err;
       }
       await this.writeHistory(client, appointmentId, 'RESCHEDULED', row.status, row.status, dto.reason, principal.userId);
+      await this.outbox.enqueue(client, {
+        aggregateType: 'APPOINTMENT',
+        aggregateId: appointmentId,
+        routingKey: ROUTING.appointmentRescheduled,
+        data: {
+          appointmentId,
+          patientId: updated.patient_id,
+          doctorId: updated.doctor_id,
+          oldStartsAt: previous.starts_at.toISOString(),
+          oldEndsAt: previous.ends_at.toISOString(),
+          newStartsAt: next.starts_at.toISOString(),
+          newEndsAt: next.ends_at.toISOString(),
+          branchId: updated.branch_id,
+          changedByUserId: principal.userId,
+        },
+      });
       return toAppointment(updated);
     });
   }
@@ -170,7 +189,21 @@ export class AppointmentsService {
          VALUES ($1, $2, $3)`,
         [appointmentId, principal.userId, reason ?? null],
       );
-      return toAppointment(u.rows[0]);
+      const cancelled = u.rows[0];
+      await this.outbox.enqueue(client, {
+        aggregateType: 'APPOINTMENT',
+        aggregateId: appointmentId,
+        routingKey: ROUTING.appointmentCancelled,
+        data: {
+          appointmentId,
+          patientId: cancelled.patient_id,
+          doctorId: cancelled.doctor_id,
+          startsAt: cancelled.scheduled_at.toISOString(),
+          cancelledAt: cancelled.cancelled_at!.toISOString(),
+          cancelledByUserId: principal.userId,
+        },
+      });
+      return toAppointment(cancelled);
     });
   }
 
@@ -226,6 +259,7 @@ export class AppointmentsService {
       note: dto.note ?? null,
       fromReservation: false,
       timezone: this.config.timezone,
+      outbox: this.outbox,
     });
   }
 

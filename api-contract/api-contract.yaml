@@ -1678,7 +1678,7 @@ paths:
     post:
       operationId: syncSlotsFromProviderSchedule
       summary: Đồng bộ slot từ lịch làm việc của Provider
-      description: 'Sinh/cập nhật slot bất đồng bộ từ lịch bác sĩ đã publish trong khoảng ngày. Không xoá slot đã có booking. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Sinh/cập nhật slot bất đồng bộ từ lịch bác sĩ đã publish trong khoảng ngày. Không xoá slot đã có booking. Provider chưa có API đọc lịch nên nguồn dữ liệu là bản sao lịch Scheduling lưu từ event `provider.doctor.schedule.changed.v1`: lịch PUBLISHED được sinh lại slot còn thiếu (thời lượng và sức chứa mặc định của BookingPolicy), lịch đã huỷ thì huỷ slot OPEN tương lai. Việc đồng bộ chạy xong trong request rồi mới trả 202; `toDate` trước `fromDate` trả 422. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
