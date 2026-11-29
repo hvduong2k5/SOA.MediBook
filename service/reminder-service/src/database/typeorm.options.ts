@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { join } from 'node:path';
 import type { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { reminderEntities } from './entities';
 
@@ -15,6 +16,6 @@ export const typeOrmOptions: TypeOrmModuleOptions = {
   entities: reminderEntities,
   synchronize: false,
   migrationsRun: false,
-  migrations: ['src/database/migrations/*.{ts,js}'],
+  migrations: [join(__dirname, 'migrations/*.{ts,js}')],
   logging: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
 };

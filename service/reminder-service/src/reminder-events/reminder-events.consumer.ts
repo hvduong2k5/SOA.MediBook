@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import amqp, { ConfirmChannel, ConsumeMessage } from 'amqplib';
 import { DomainEvent, REMINDER_EVENT_QUEUES, validateDomainEvent } from './domain-event';
@@ -22,8 +22,9 @@ export class ReminderEventsConsumer implements OnModuleInit, OnModuleDestroy {
   private reconnectTimer?: NodeJS.Timeout;
   private stopping = false;
 
-  constructor(private readonly config: ConfigService, private readonly handler: ReminderEventHandler,
-    private readonly realtime: RealtimeBroker) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(ReminderEventHandler) private readonly handler: ReminderEventHandler,
+    @Inject(RealtimeBroker) private readonly realtime: RealtimeBroker) {}
 
   onModuleInit(): void {
     if (this.config.get<string>('REMINDER_RABBITMQ_ENABLED') === 'false') return;

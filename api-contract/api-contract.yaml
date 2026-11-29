@@ -453,7 +453,7 @@ paths:
       tags: [Notifications & reminders]
       x-owner-service: Reminder & Notification Service
       x-required-permissions: [realtime.*.subscribe]
-      x-sse-source-permissions: [notification.read.self, scheduling.read, appointment.read.self, queue.read.self, queue.read.assigned, queue.read.all, medical_record.read.self]
+      x-sse-source-permissions: [notification.read.self, appointment.read.self, appointment.read.all, queue.read.self, queue.read.assigned, queue.read.all, medical_record.read.self]
       x-data-scope: REQUIRED
       x-idempotency-required: false
       x-sse-events:

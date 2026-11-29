@@ -80,16 +80,19 @@ npm run test:integration
 | `REMINDER_SSE_MAX_EVENT_BYTES` | `16384` | Kích thước tối đa của projection SSE |
 | `REMINDER_WORKER_ENABLED` | `true` | Tắt due-reminder worker bằng `false` |
 | `REMINDER_WORKER_POLL_MS` | `1000` | Chu kỳ claim job đến hạn |
-| `REMINDER_SCHEDULING_API_URL` | — | Base URL service nội bộ; worker gọi `GET /v1/appointments/{appointmentId}` trước khi gửi reminder |
-| `REMINDER_SCHEDULING_API_TOKEN` | — | Bearer token service-to-service; khi API timeout/lỗi dùng appointment snapshot từ event |
+| `REMINDER_SCHEDULING_API_URL` | — | Base URL service nội bộ, có thể kết thúc ở service root, `/api` hoặc `/api/v1`; worker gọi `GET /api/v1/appointments/{appointmentId}` trước khi gửi reminder |
+| `REMINDER_SCHEDULING_API_TOKEN` | — | Bearer token service-to-service cần permission `appointment.read.all`; khi API timeout/lỗi dùng appointment snapshot từ event |
 
 ## Domain events và reminder worker
+
+For fast local integration checks, set `REMINDER_OFFSETS=3s,2s` (largest offset first). Supported units are `s`, `m`, and `h`; the production defaults remain 24 hours and 2 hours. Leave this variable empty outside shortened-time test runs.
 
 - Consumer khai báo durable queues theo đúng routing keys của 16 event trong contract (không bind `provider.doctor.schedule.changed.v1`). Mỗi message được kiểm tra envelope/version và các field cần cho nghiệp vụ trước khi xử lý.
 - `processed_events` và các hiệu ứng cục bộ được commit trong cùng transaction trước ACK. `reminder_event_aggregate_versions` loại event đến muộn theo `aggregateVersion`; duplicate event ID được ACK mà không lặp tác động.
 - Lỗi xử lý được retry tối đa 3 lần với delay 5s, 30s, 5m; sau đó message vào durable queue `.dlq`. Event sai contract vào DLQ ngay. Log chỉ có routing key/ID vận hành, không in body.
 - Appointment tạo/đổi lịch tạo job T-24h/T-2h theo instant ISO-8601 có offset; hủy/expired/reschedule hủy các job đang chờ trong cùng transaction với dedupe. Follow-up dùng `reminderAt`. Job claim dùng `FOR UPDATE SKIP LOCKED` để nhiều worker không gửi trùng.
-- Worker kiểm tra status/time với Scheduling API khi đã cấu hình URL và service token. Nếu API vắng mặt hoặc timeout, dùng snapshot status/time trong event theo fallback của issue #47. Email/SMS không gọi provider; demo chỉ tạo in-app khi channel `IN_APP` đang active và preference không opt-out.
+- Worker kiểm tra status/`scheduledAt` với Scheduling API khi đã cấu hình URL và service token. URL có thể gồm sẵn `/api` hoặc `/api/v1`; worker ghép đúng `GET /api/v1/appointments/{appointmentId}`. Nếu API vắng mặt hoặc timeout, dùng snapshot status/time trong event theo fallback của issue #47. Email/SMS không gọi provider; demo chỉ tạo in-app khi channel `IN_APP` đang active và preference không opt-out.
+- Event envelope yêu cầu `correlationId` là chuỗi không rỗng tối đa 128 ký tự, không bắt buộc UUID và không chứa CR/LF; nếu có RabbitMQ headers thì `x-correlation-id` phải khớp. Field tùy chọn kết thúc bằng `Id` có thể vắng mặt hoặc `null`; ID bắt buộc trong `REQUIRED_DATA` vẫn phải là UUID hợp lệ.
 - Hoàn thiện `components.messages`/`components.schemas` cho hai event Clinical còn thiếu; các schema còn lại dựa trên payload examples đã công bố. Consumer Service/Scheduling Service chưa có service-token contract đã chốt; cấu hình token/endpoint thật khi các service công bố cách xác thực.
 - `queue.ticket.completed.v1` chưa thể gửi riêng cho Receptionist: payload hiện không có `receptionistUserId`/recipient list và chưa có API tra recipient theo branch. Event được dedupe và đánh dấu `IGNORED` thay vì đoán người nhận. Broker integration/retry/reorder tests chưa chạy trong bước này.
 

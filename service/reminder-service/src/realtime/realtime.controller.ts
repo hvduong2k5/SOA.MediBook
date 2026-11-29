@@ -1,4 +1,4 @@
-import { Controller, Get, Req, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Inject, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Principal } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -8,7 +8,7 @@ import { RealtimeStreamRegistry } from './realtime-stream.registry';
 @Controller('realtime')
 @UseGuards(JwtAuthGuard, RealtimeAccessGuard)
 export class RealtimeController {
-  constructor(private readonly streams: RealtimeStreamRegistry) {}
+  constructor(@Inject(RealtimeStreamRegistry) private readonly streams: RealtimeStreamRegistry) {}
 
   @Get('stream')
   stream(@Req() request: Request & { user: Principal }, @Res() response: Response): void {

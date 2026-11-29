@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import amqp, { Channel, ConfirmChannel, ConsumeMessage } from 'amqplib';
 import { randomUUID } from 'node:crypto';
@@ -27,7 +27,8 @@ export class RealtimeBroker implements OnModuleInit, OnModuleDestroy {
   private reconnectTimer?: NodeJS.Timeout;
   private stopping = false;
 
-  constructor(private readonly config: ConfigService, private readonly streams: RealtimeStreamRegistry) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(RealtimeStreamRegistry) private readonly streams: RealtimeStreamRegistry) {}
 
   onModuleInit(): void {
     if (this.config.get<string>('REMINDER_RABBITMQ_ENABLED') === 'false') return;

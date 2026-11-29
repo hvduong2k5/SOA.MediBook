@@ -66,10 +66,12 @@ export function validateDomainEvent(routingKey: string, value: unknown, headers?
   const event = value as unknown as DomainEvent;
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   if (event.eventType !== routingKey || !uuid.test(String(event.eventId)) ||
-    !uuid.test(String(event.correlationId)) || !uuid.test(String(event.aggregateId)) ||
+    typeof event.correlationId !== 'string' || event.correlationId.trim().length === 0 ||
+    event.correlationId.length > 128 || /[\r\n]/.test(event.correlationId) ||
+    !uuid.test(String(event.aggregateId)) ||
     event.eventVersion !== 1 || !Number.isInteger(event.aggregateVersion) ||
     !Number.isFinite(Date.parse(event.occurredAt)) || event.producer !== EXPECTED_PRODUCER[routingKey] ||
-    (event.data !== null && !isRecord(event.data))) {
+    (event.data !== null && event.data !== undefined && !isRecord(event.data))) {
     throw new Error('invalid_event_envelope');
   }
   for (const key of REQUIRED_DATA[routingKey] ?? []) {
@@ -81,7 +83,7 @@ export function validateDomainEvent(routingKey: string, value: unknown, headers?
     throw new Error('event_headers_mismatch');
   }
   for (const [key, fieldValue] of Object.entries(event.data ?? {})) {
-    if (key.endsWith('Id') && fieldValue !== undefined && (typeof fieldValue !== 'string' || !uuid.test(fieldValue))) {
+    if (key.endsWith('Id') && fieldValue != null && (typeof fieldValue !== 'string' || !uuid.test(fieldValue))) {
       throw new Error('invalid_event_identifier');
     }
   }

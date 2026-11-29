@@ -1,5 +1,6 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectDataSource } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 
@@ -30,7 +31,7 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
   private running = false;
   private stopped = false;
 
-  constructor(private readonly dataSource: DataSource, private readonly config: ConfigService) {}
+  constructor(@InjectDataSource() private readonly dataSource: DataSource, @Inject(ConfigService) private readonly config: ConfigService) {}
 
   onModuleInit(): void {
     if (this.config.get<string>('REMINDER_WORKER_ENABLED') === 'false') return;
@@ -67,7 +68,7 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
            next_attempt_at = now(), updated_at = now()
          WHERE status = 'PROCESSING' AND locked_at < now() - INTERVAL '5 minutes'`,
       );
-      return await manager.query(
+      const result = await manager.query(
         `WITH due AS (
            SELECT reminder_job_id FROM reminder_jobs
            WHERE status IN ('PENDING', 'RETRYING') AND COALESCE(next_attempt_at, scheduled_at) <= now()
@@ -77,7 +78,8 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
            attempt_count = attempt_count + 1, updated_at = now()
          FROM due WHERE job.reminder_job_id = due.reminder_job_id RETURNING job.*`,
         [this.workerId],
-      ) as DueJob[];
+      );
+      return (Array.isArray(result) && Array.isArray(result[0]) ? result[0] : result) as DueJob[];
     });
   }
 
@@ -112,12 +114,20 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
             const payload = JSON.stringify({ reminderJobId: job.reminder_job_id, appointmentId: job.appointment_id ?? undefined,
               timezone: typeof job.payload?.timezone === 'string' ? job.payload.timezone : 'Asia/Ho_Chi_Minh' });
             const notificationType = `REMINDER_${job.reminder_type}`;
-            await manager.query(
+            const inserted = await manager.query(
               `INSERT INTO notifications (recipient_user_id, notification_type, title, body, payload, source_event_id, status, sent_at)
                VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'SENT', now())
-               ON CONFLICT (source_event_id, recipient_user_id, notification_type) WHERE source_event_id IS NOT NULL DO NOTHING`,
+               ON CONFLICT (source_event_id, recipient_user_id, notification_type) WHERE source_event_id IS NOT NULL DO NOTHING
+               RETURNING notification_id`,
               [job.recipient_user_id, notificationType, title, body, payload, job.source_event_id],
-            );
+            ) as Array<{ notification_id: string }>;
+            if (inserted[0]) {
+              await manager.query(
+                `INSERT INTO notification_delivery_logs (notification_id, channel_id, attempt_number, status, completed_at)
+                 VALUES ($1, $2, 1, 'SENT', now()) ON CONFLICT (notification_id, channel_id, attempt_number) DO NOTHING`,
+                [inserted[0].notification_id, channels[0].channel_id],
+              );
+            }
           }
         }
         await manager.query(
@@ -141,7 +151,7 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
     const baseUrl = this.config.get<string>('REMINDER_SCHEDULING_API_URL');
     if (!baseUrl) return true;
     try {
-      const endpoint = `${baseUrl.replace(/\/$/, '')}/v1/appointments/${job.appointment_id}`;
+      const endpoint = schedulingAppointmentUrl(baseUrl, job.appointment_id);
       const headers: Record<string, string> = { accept: 'application/json' };
       const token = this.config.get<string>('REMINDER_SCHEDULING_API_TOKEN');
       if (!token) return this.eventSnapshotAllowsSend(job);
@@ -156,7 +166,7 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
       const status = String(data.appointmentStatus ?? data.status ?? '').toUpperCase();
       if (['CANCELLED', 'CANCELED', 'EXPIRED', 'COMPLETED', 'NO_SHOW', 'CHECKED_IN'].includes(status)) return false;
       if (!['BOOKED', 'CONFIRMED'].includes(status)) return this.eventSnapshotAllowsSend(job);
-      const currentStartsAt = data.startsAt ?? data.startAt;
+      const currentStartsAt = data.scheduledAt ?? data.startsAt ?? data.startAt;
       const expectedStartsAt = job.payload?.expectedStartsAt;
       if (typeof currentStartsAt === 'string' && typeof expectedStartsAt === 'string' && Date.parse(currentStartsAt) !== Date.parse(expectedStartsAt)) return false;
       return true;
@@ -188,4 +198,19 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
       );
     }).catch(() => this.logger.error('Could not persist reminder failure state.'));
   }
+}
+
+function schedulingAppointmentUrl(baseUrl: string, appointmentId: string | null): string {
+  if (!appointmentId) throw new Error('missing_appointment_id');
+  const base = new URL(baseUrl);
+  const basePath = base.pathname.replace(/\/+$/, '');
+  const apiPath = basePath.endsWith('/api/v1')
+    ? `${basePath}/appointments`
+    : basePath.endsWith('/api')
+      ? `${basePath}/v1/appointments`
+      : `${basePath}/api/v1/appointments`;
+  base.pathname = `${apiPath}/${encodeURIComponent(appointmentId)}`;
+  base.search = '';
+  base.hash = '';
+  return base.toString();
 }

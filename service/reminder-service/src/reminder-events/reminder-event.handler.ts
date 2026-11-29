@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { DomainEvent } from './domain-event';
 import { RealtimeNotification } from '../realtime/realtime-projection';
@@ -29,7 +31,7 @@ const NOTICE_TEXT: Record<string, [string, string]> = {
 
 @Injectable()
 export class ReminderEventHandler {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(@InjectDataSource() private readonly dataSource: DataSource, @Inject(ConfigService) private readonly config: ConfigService) {}
 
   async handle(event: DomainEvent): Promise<EventHandlingResult> {
     return this.dataSource.transaction(async (manager) => {
@@ -52,7 +54,7 @@ export class ReminderEventHandler {
       const latest = await manager.query(
         `INSERT INTO reminder_event_aggregate_versions (aggregate_id, event_type, aggregate_version)
          VALUES ($1, $2, $3)
-         ON CONFLICT (aggregate_id) DO UPDATE SET event_type = EXCLUDED.event_type,
+         ON CONFLICT (aggregate_id, event_type) DO UPDATE SET
            aggregate_version = EXCLUDED.aggregate_version, updated_at = now()
          WHERE reminder_event_aggregate_versions.aggregate_version < EXCLUDED.aggregate_version
          RETURNING aggregate_id`,
@@ -70,61 +72,61 @@ export class ReminderEventHandler {
       const d = event.data;
       const reminders: ReminderTarget[] = [];
       const notices: Notice[] = [];
-      const patient = this.asId(d.patientId);
-      const appointmentId = this.asId(d.appointmentId);
-      const doctor = this.asId(d.doctorId ?? d.toDoctorId);
-      const queueTicketId = this.asId(d.queueTicketId);
+      const patient = () => this.asId(d.patientId);
+      const appointmentId = () => this.asId(d.appointmentId);
+      const doctor = () => this.asId(d.doctorId ?? d.toDoctorId);
+      const queueTicketId = () => this.asId(d.queueTicketId);
 
       switch (event.eventType) {
         case 'consumer.patient.profile.created.v1':
           notices.push({ userId: this.asId(d.userId), type: 'PATIENT_WELCOME' });
           break;
         case 'scheduling.appointment.created.v1': {
-          notices.push({ userId: patient, type: 'APPOINTMENT_CONFIRMED', appointmentId });
-          reminders.push({ type: 'APPOINTMENT', id: appointmentId, userId: patient, startsAt: this.asDate(d.startsAt), timezone: this.asTimezone(d.timezone), appointmentStatus: String(d.appointmentStatus ?? 'CONFIRMED') });
+          notices.push({ userId: patient(), type: 'APPOINTMENT_CONFIRMED', appointmentId: appointmentId() });
+          reminders.push({ type: 'APPOINTMENT', id: appointmentId(), userId: patient(), startsAt: this.asDate(d.startsAt), timezone: this.asTimezone(d.timezone), appointmentStatus: String(d.appointmentStatus ?? 'CONFIRMED') });
           break;
         }
         case 'scheduling.appointment.confirmed.v1':
-          notices.push({ userId: patient, type: 'APPOINTMENT_CONFIRMED', appointmentId });
+          notices.push({ userId: patient(), type: 'APPOINTMENT_CONFIRMED', appointmentId: appointmentId() });
           break;
         case 'scheduling.appointment.rescheduled.v1':
-          await this.cancelAppointment(manager, appointmentId);
-          notices.push({ userId: patient, type: 'APPOINTMENT_UPDATED', appointmentId });
-          reminders.push({ type: 'APPOINTMENT', id: appointmentId, userId: patient, startsAt: this.asDate(d.newStartsAt), timezone: this.asTimezone(d.timezone ?? 'Asia/Ho_Chi_Minh'), appointmentStatus: 'CONFIRMED' });
+          await this.cancelAppointment(manager, appointmentId());
+          notices.push({ userId: patient(), type: 'APPOINTMENT_UPDATED', appointmentId: appointmentId() });
+          reminders.push({ type: 'APPOINTMENT', id: appointmentId(), userId: patient(), startsAt: this.asDate(d.newStartsAt), timezone: this.asTimezone(d.timezone ?? 'Asia/Ho_Chi_Minh'), appointmentStatus: 'CONFIRMED' });
           break;
         case 'scheduling.appointment.cancelled.v1':
         case 'scheduling.appointment.expired.v1':
-          await this.cancelAppointment(manager, appointmentId);
-          notices.push({ userId: patient, type: event.eventType.endsWith('expired.v1') ? 'APPOINTMENT_EXPIRED' : 'APPOINTMENT_CANCELLED', appointmentId });
+          await this.cancelAppointment(manager, appointmentId());
+          notices.push({ userId: patient(), type: event.eventType.endsWith('expired.v1') ? 'APPOINTMENT_EXPIRED' : 'APPOINTMENT_CANCELLED', appointmentId: appointmentId() });
           break;
         case 'queue.patient.checked-in.v1':
-          notices.push({ userId: doctor, type: 'PATIENT_CHECKED_IN', queueTicketId });
+          notices.push({ userId: doctor(), type: 'PATIENT_CHECKED_IN', queueTicketId: queueTicketId() });
           break;
         case 'queue.walk-in.registered.v1':
-          notices.push({ userId: doctor, type: 'PATIENT_WALK_IN_REGISTERED', queueTicketId });
+          notices.push({ userId: doctor(), type: 'PATIENT_WALK_IN_REGISTERED', queueTicketId: queueTicketId() });
           break;
         case 'queue.ticket.called.v1':
-          notices.push({ userId: patient, type: 'QUEUE_TICKET_CALLED', queueTicketId });
+          notices.push({ userId: patient(), type: 'QUEUE_TICKET_CALLED', queueTicketId: queueTicketId() });
           break;
         case 'queue.ticket.started.v1':
-          notices.push({ userId: patient, type: 'QUEUE_TICKET_STARTED', queueTicketId });
+          notices.push({ userId: patient(), type: 'QUEUE_TICKET_STARTED', queueTicketId: queueTicketId() });
           break;
         case 'queue.ticket.completed.v1':
         case 'queue.doctor.operational-status.changed.v1':
           // No recipient ID is present in the event; these are handled without inventing a target.
           break;
         case 'queue.ticket.dispatched.v1':
-          notices.push({ userId: patient, type: 'QUEUE_TICKET_DISPATCHED', queueTicketId });
+          notices.push({ userId: patient(), type: 'QUEUE_TICKET_DISPATCHED', queueTicketId: queueTicketId() });
           break;
         case 'queue.ticket.reordered.v1':
-          notices.push({ userId: patient, type: 'QUEUE_TICKET_REORDERED', queueTicketId });
+          notices.push({ userId: patient(), type: 'QUEUE_TICKET_REORDERED', queueTicketId: queueTicketId() });
           break;
         case 'clinical.encounter.published.v1':
-          notices.push({ userId: patient, type: 'MEDICAL_RECORD_PUBLISHED', encounterId: this.asId(d.encounterId) });
+          notices.push({ userId: patient(), type: 'MEDICAL_RECORD_PUBLISHED', encounterId: this.asId(d.encounterId) });
           break;
         case 'clinical.follow-up.recommended.v1':
-          notices.push({ userId: patient, type: 'FOLLOW_UP_RECOMMENDED' });
-          reminders.push({ type: 'FOLLOW_UP', id: this.asId(d.followUpId), userId: patient, startsAt: this.asDate(d.reminderAt), timezone: this.asTimezone(d.timezone ?? 'Asia/Ho_Chi_Minh') });
+          notices.push({ userId: patient(), type: 'FOLLOW_UP_RECOMMENDED' });
+          reminders.push({ type: 'FOLLOW_UP', id: this.asId(d.followUpId), userId: patient(), startsAt: this.asDate(d.reminderAt), timezone: this.asTimezone(d.timezone ?? 'Asia/Ho_Chi_Minh') });
           break;
         default:
           throw new Error('unsupported_event');
@@ -167,7 +169,7 @@ export class ReminderEventHandler {
     if (notice.appointmentId) payload.appointmentId = notice.appointmentId;
     if (notice.queueTicketId) payload.queueTicketId = notice.queueTicketId;
     if (notice.encounterId) payload.encounterId = notice.encounterId;
-    await manager.query(
+    const rows = await manager.query(
       `INSERT INTO notifications (recipient_user_id, notification_type, title, body, payload, source_event_id, status, sent_at)
        VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'SENT', now())
        ON CONFLICT (source_event_id, recipient_user_id, notification_type) WHERE source_event_id IS NOT NULL DO NOTHING
@@ -175,6 +177,11 @@ export class ReminderEventHandler {
       [notice.userId, notice.type, title, body, JSON.stringify(payload), event.eventId],
     ) as Array<{ notification_id: string; recipient_user_id: string; notification_type: string; created_at: Date | string }>;
     if (!rows[0]) return undefined;
+    await manager.query(
+      `INSERT INTO notification_delivery_logs (notification_id, channel_id, attempt_number, status, completed_at)
+       VALUES ($1, $2, 1, 'SENT', now()) ON CONFLICT (notification_id, channel_id, attempt_number) DO NOTHING`,
+      [rows[0].notification_id, channel[0].channel_id],
+    );
     return { notificationId: rows[0].notification_id, userId: rows[0].recipient_user_id,
       notificationType: rows[0].notification_type, createdAt: new Date(rows[0].created_at).toISOString() };
   }
@@ -182,11 +189,13 @@ export class ReminderEventHandler {
   private async createReminderJobs(manager: EntityManager, reminder: ReminderTarget, sourceEventId: string): Promise<void> {
     const base = new Date(reminder.startsAt);
     if (!Number.isFinite(base.getTime())) throw new Error('invalid_reminder_time');
-    const offsets = reminder.type === 'APPOINTMENT' ? [24 * 60, 2 * 60] : [0];
-    for (const minutes of offsets) {
-      const scheduled = new Date(base.getTime() - minutes * 60_000);
+    const offsets = reminder.type === 'APPOINTMENT' ? this.appointmentOffsetsMs() : [0];
+    for (const offsetMs of offsets) {
+      const scheduled = new Date(base.getTime() - offsetMs);
       if (scheduled.getTime() <= Date.now()) continue;
-      const kind = reminder.type === 'APPOINTMENT' ? `APPOINTMENT_T_MINUS_${minutes}M` : 'FOLLOW_UP';
+      const offsetUnit = offsetMs % 60_000 === 0 ? 'M' : 'S';
+      const offsetValue = Math.round(offsetMs / (offsetUnit === 'M' ? 60_000 : 1_000));
+      const kind = reminder.type === 'APPOINTMENT' ? `APPOINTMENT_T_MINUS_${offsetValue}${offsetUnit}` : 'FOLLOW_UP';
       const idempotencyKey = `${reminder.type}:${reminder.id}:${kind}:${scheduled.toISOString()}`;
       await manager.query(
         `INSERT INTO reminder_jobs (reminder_type, target_type, target_entity_id, recipient_user_id, scheduled_at,
@@ -199,6 +208,23 @@ export class ReminderEventHandler {
             appointmentStatus: reminder.appointmentStatus, timezone: reminder.timezone })],
       );
     }
+  }
+
+  private appointmentOffsetsMs(): number[] {
+    const configured = this.config.get<string>('REMINDER_OFFSETS');
+    if (!configured) return [24 * 60 * 60_000, 2 * 60 * 60_000];
+    const parts = configured.split(',').map((part) => part.trim());
+    const offsets = parts.map((part) => {
+      const match = /^(\d+(?:\.\d+)?)(s|m|h)$/.exec(part);
+      if (!match) throw new Error('invalid_reminder_offsets');
+      const amount = Number(match[1]);
+      const multiplier = match[2] === 'h' ? 3_600_000 : match[2] === 'm' ? 60_000 : 1_000;
+      return amount * multiplier;
+    });
+    if (offsets.length !== 2 || offsets.some((offset) => !Number.isFinite(offset) || offset <= 0) || offsets[0] <= offsets[1]) {
+      throw new Error('invalid_reminder_offsets');
+    }
+    return offsets;
   }
 
   private async cancelAppointment(manager: EntityManager, appointmentId: string): Promise<void> {

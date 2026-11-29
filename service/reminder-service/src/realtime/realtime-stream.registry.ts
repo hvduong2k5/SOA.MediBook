@@ -1,5 +1,5 @@
 import { ConfigService } from '@nestjs/config';
-import { Injectable, Logger, OnModuleDestroy, TooManyRequestsException } from '@nestjs/common';
+import { HttpException, Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { Principal } from '../auth/auth.types';
@@ -14,7 +14,7 @@ export class RealtimeStreamRegistry implements OnModuleDestroy {
   private readonly streams = new Map<string, Stream>();
   private readonly attempts = new Map<string, number[]>();
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   onModuleDestroy(): void {
     for (const id of this.streams.keys()) this.close(id);
@@ -39,7 +39,7 @@ export class RealtimeStreamRegistry implements OnModuleDestroy {
     response.setHeader('X-RateLimit-Reset', String(Math.ceil((now + 60_000) / 1000)));
     if (limited) {
       response.setHeader('Retry-After', '60');
-      throw new TooManyRequestsException({ code: 'REALTIME_RATE_LIMITED', message: 'Realtime connection limit exceeded.' });
+      throw new HttpException({ code: 'REALTIME_RATE_LIMITED', message: 'Realtime connection limit exceeded.' }, 429);
     }
 
     const id = randomUUID();
