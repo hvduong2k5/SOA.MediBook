@@ -2583,7 +2583,7 @@ paths:
     get:
       operationId: listCheckIns
       summary: Liệt kê check-in
-      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: '`sort` nhận `checkedInAt,asc` (mặc định) hoặc `checkedInAt,desc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2659,7 +2659,7 @@ paths:
     post:
       operationId: checkInPatient
       summary: Check-in bệnh nhân có lịch
-      description: 'Tạo Queue Ticket APPOINTMENT. Đúng giờ → priorityScore 300; trễ trong grace period → 200; quá grace period trả 422 GRACE_PERIOD_EXCEEDED (appointment chuyển EXPIRED, tiếp nhận ngoại lệ bằng walk-in). Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Tạo Queue Ticket APPOINTMENT. Đúng giờ → priorityScore 300; trễ trong grace period → 200; quá grace period trả 422 GRACE_PERIOD_EXCEEDED (appointment chuyển EXPIRED, tiếp nhận ngoại lệ bằng walk-in). Chỉ check-in trong ngày khám (theo múi giờ cơ sở), ngày khác trả 422; lịch đã check-in hoặc không còn PENDING/CONFIRMED trả 409. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2733,7 +2733,7 @@ paths:
     post:
       operationId: createWalkInTicket
       summary: Tiếp nhận bệnh nhân không có lịch hẹn
-      description: 'Tạo Queue Ticket WALK_IN với priorityScore 100; không tạo Appointment. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Tạo Queue Ticket WALK_IN với priorityScore 100; không tạo Appointment. Không truyền `requestedDoctorId`: backend chọn bác sĩ đang làm việc tại cơ sở hôm nay (có slot, trạng thái không OFFLINE/ON_BREAK, khớp `specialtyId` nếu có) có ít ticket chờ nhất; không có ai, hoặc bác sĩ được yêu cầu không làm việc, trả 422. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2800,7 +2800,7 @@ paths:
     get:
       operationId: listQueueTickets
       summary: Xem hàng đợi
-      description: 'REST snapshot của hàng đợi, sắp xếp `priorityScore DESC, checkedInAt ASC, ticketNumber ASC` (cùng thuật toán với SSE và call-next). Mỗi ticket có position/estimatedWaitMinutes tính tại thời điểm đọc. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'REST snapshot của hàng đợi, sắp xếp `priorityScore DESC, checkedInAt ASC, ticketNumber ASC` (cùng thuật toán với SSE và call-next). Mỗi ticket có position/estimatedWaitMinutes tính tại thời điểm đọc. `position` là thứ tự trong hàng WAITING/LATE của bác sĩ trong ngày; `estimatedWaitMinutes` = (position − 1, cộng 1 nếu bác sĩ đang giữ ticket CALLED/IN_PROGRESS) × averageConsultationMinutes; cả hai là null khi ticket không ở WAITING/LATE. `sort` chỉ nhận `priorityScore,desc` (mặc định). Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2890,7 +2890,7 @@ paths:
     post:
       operationId: callNextQueueTicket
       summary: Gọi bệnh nhân tiếp theo
-      description: 'Backend tự chọn ticket đầu hàng đợi của bác sĩ (principal); frontend không tự sắp thứ tự. Không có ticket đủ điều kiện trả 409 QUEUE_ORDER_CONFLICT. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Backend tự chọn ticket đầu hàng đợi của bác sĩ (principal); frontend không tự sắp thứ tự. Không có ticket đủ điều kiện trả 409 QUEUE_ORDER_CONFLICT. Mỗi bác sĩ giữ tối đa 1 ticket CALLED/IN_PROGRESS: đang giữ thì trả 409 QUEUE_ORDER_CONFLICT; bác sĩ OFFLINE/ON_BREAK trả 409 INVALID_STATE_TRANSITION. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -2954,7 +2954,7 @@ paths:
     get:
       operationId: listMyQueueTickets
       summary: Xem lượt khám của tôi
-      description: 'Patient xem queue ticket của chính mình kèm position/estimatedWaitMinutes; dùng làm snapshot sau khi reconnect SSE. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Patient xem queue ticket của chính mình kèm position/estimatedWaitMinutes; dùng làm snapshot sau khi reconnect SSE. `sort` nhận `checkedInAt,desc` (mặc định) hoặc `checkedInAt,asc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -3067,7 +3067,7 @@ paths:
     post:
       operationId: callQueueTicket
       summary: Gọi một lượt khám cụ thể
-      description: 'Gọi lại hoặc gọi ticket chỉ định; chỉ ticket WAITING/LATE/CALLED. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Gọi lại hoặc gọi ticket chỉ định; chỉ ticket WAITING/LATE/CALLED. Gọi lại ticket CALLED luôn được; ticket WAITING/LATE chỉ gọi được khi ở đầu hàng đợi và bác sĩ không giữ ticket khác, nếu không trả 409 QUEUE_ORDER_CONFLICT. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -3251,7 +3251,7 @@ paths:
     post:
       operationId: markQueueTicketLate
       summary: Xác nhận bệnh nhân đến trễ
-      description: 'Trong grace period: chuyển LATE, priorityScore 200. Quá grace period trả 422 GRACE_PERIOD_EXCEEDED. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Trong grace period: chuyển LATE, priorityScore 200. Quá grace period trả 422 GRACE_PERIOD_EXCEEDED. Chỉ áp cho ticket APPOINTMENT đang WAITING/CALLED; trường hợp khác trả 409. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -3593,7 +3593,7 @@ paths:
     get:
       operationId: listQueueEvents
       summary: Lịch sử trạng thái lượt khám
-      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: '`sort` nhận `occurredAt,asc` (mặc định) hoặc `occurredAt,desc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -3653,7 +3653,7 @@ paths:
     get:
       operationId: listQueueAssignments
       summary: Lịch sử phân công lượt khám
-      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: '`sort` nhận `assignedAt,asc` (mặc định) hoặc `assignedAt,desc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -3713,7 +3713,7 @@ paths:
     get:
       operationId: listQueueTransfers
       summary: Lịch sử chuyển lượt
-      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: '`sort` nhận `transferredAt,desc` (mặc định) hoặc `transferredAt,asc`. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -3847,7 +3847,7 @@ paths:
     put:
       operationId: setDoctorOperationalStatus
       summary: Cập nhật trạng thái vận hành của bác sĩ
-      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Khi bác sĩ đang giữ ticket CALLED/IN_PROGRESS chỉ được đặt BUSY, trạng thái khác trả 409. Bác sĩ chưa có slot nào trả 404. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service

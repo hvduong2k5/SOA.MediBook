@@ -4,7 +4,7 @@ import { IsIn, IsInt, IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLengt
 export const SLOT_STATUSES = ['OPEN', 'CLOSED', 'CANCELLED'] as const;
 export type SlotStatus = (typeof SLOT_STATUSES)[number];
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+export const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 export class PageQuery {
   @IsOptional() @Type(() => Number) @IsInt() @Min(0) page?: number;
