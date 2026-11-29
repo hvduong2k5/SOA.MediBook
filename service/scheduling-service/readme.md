@@ -106,3 +106,27 @@ Xem contract tag `Scheduling` và ma trận mục 8.
 - [ ] Thiết kế job giải phóng slot hết hạn giữ chỗ.
 - [ ] Xác định feature mới thuộc mức MUST / SHOULD / OUT theo demo-scope.md.
 - [ ] Triển khai outbox migration `scheduling_queue_outbox.sql` và publisher confirm logic.
+
+## 12. Chạy service và test
+
+Stack: NestJS 10 + `pg` (cùng stack với Consumer và Clinical). Đã cài: `GET/PUT /api/v1/admin/booking-policy`, `GET/PUT /api/v1/admin/queue-policy`, `GET /api/v1/admin/scheduling-audit-logs` (issue #31).
+
+**Cấu hình.** Code không có giá trị mặc định; thiếu key thì service in lỗi màu đỏ, nêu tên key và dừng (exit 1).
+- `config.json`: cấu hình không nhạy cảm (`port`, `jwt.issuer`, `jwt.audience`, `rateLimit.*`, `pagination.*`).
+- `.env` (git-ignored): chỉ secret, `SCHEDULING_DB_URL` và `JWT_SIGNING_KEY`. Mẫu ở `.env.example`.
+- Biến môi trường ghi đè cả hai, ví dụ `PORT`, `JWT_ISSUER`, `RATE_LIMIT_MAX`, `PAGINATION_MAX_SIZE`.
+
+**Chạy.**
+```bash
+cd service/scheduling-service
+npm ci
+psql "$SCHEDULING_DB_URL" -X -v ON_ERROR_STOP=1 -f scheduling_queue.sql
+psql "$SCHEDULING_DB_URL" -X -v ON_ERROR_STOP=1 -v doctor_id_1=<uuid> -v doctor_id_2=<uuid> -v branch_id=<uuid> -f seeds/scheduling_seed.sql
+npm run build && npm run start:prod
+```
+
+**Test.** Chỉ chạy trên database **trống, dùng một lần**: test tự áp schema, đặt lại policy DEFAULT và xoá dữ liệu.
+```bash
+SCHEDULING_DB_URL=<db test> JWT_SIGNING_KEY=<key bất kỳ> npm run test:e2e   # Jest: unit config + e2e API
+psql "<db test>" -X -v ON_ERROR_STOP=1 -v doctor_id_1=<uuid> -v doctor_id_2=<uuid> -v branch_id=<uuid> -f tests/scheduling_queue_test.sql   # chạy từ thư mục tests/
+```

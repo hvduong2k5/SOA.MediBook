@@ -180,4 +180,17 @@ BEGIN
 END
 $$;
 
+-- ---------- scheduling_audit_logs ----------
+SELECT pg_temp.expect_sqlstate(
+    'INSERT INTO scheduling_audit_logs (resource_type) VALUES (''QUEUE_POLICY'')', '23502');
+DO $$
+DECLARE d jsonb;
+BEGIN
+    INSERT INTO scheduling_audit_logs (action, resource_type) VALUES ('QUEUE_POLICY_UPDATED', 'QUEUE_POLICY')
+    RETURNING detail INTO d;
+    ASSERT d = '{}'::jsonb, 'audit detail must default to an empty object';
+    RAISE NOTICE 'ok  audit log insert with defaults';
+END
+$$;
+
 \echo 'ALL SCHEDULING DB TESTS PASSED'

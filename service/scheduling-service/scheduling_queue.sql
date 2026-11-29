@@ -324,6 +324,23 @@ CREATE TABLE IF NOT EXISTS idempotency_records (
 
 CREATE INDEX IF NOT EXISTS ix_idempotency_expires ON idempotency_records (expires_at);
 
+-- Operational audit trail (F111, GET /admin/scheduling-audit-logs): policy changes, dispatch, transfers.
+-- detail holds before/after values and reason codes only; never PHI.
+CREATE TABLE IF NOT EXISTS scheduling_audit_logs (
+    audit_log_id  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_user_id UUID,                     -- External IAM identifier; NULL for system jobs.
+    action        VARCHAR(80) NOT NULL,     -- e.g. QUEUE_POLICY_UPDATED, QUEUE_TICKET_TRANSFERRED.
+    resource_type VARCHAR(80) NOT NULL,     -- e.g. QUEUE_POLICY, QUEUE_TICKET.
+    resource_id   UUID,
+    branch_id     UUID,                     -- External Branch ID.
+    detail        JSONB NOT NULL DEFAULT '{}'::jsonb,
+    occurred_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS ix_scheduling_audit_time ON scheduling_audit_logs (occurred_at DESC);
+CREATE INDEX IF NOT EXISTS ix_scheduling_audit_actor_time ON scheduling_audit_logs (actor_user_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS ix_scheduling_audit_resource ON scheduling_audit_logs (resource_type, resource_id);
+
 -- Service-level counters and views for dashboards.
 CREATE OR REPLACE VIEW v_appointments_by_status AS
 SELECT status, COUNT(*)::BIGINT AS appointment_count

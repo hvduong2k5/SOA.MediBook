@@ -1,0 +1,15 @@
+{
+  "port": 8084,
+  "jwt": {
+    "issuer": "https://identity.medibook.local",
+    "audience": "medibook-api"
+  },
+  "rateLimit": {
+    "max": 120,
+    "windowMs": 60000
+  },
+  "pagination": {
+    "defaultSize": 20,
+    "maxSize": 100
+  }
+}
