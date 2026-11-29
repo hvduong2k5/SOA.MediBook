@@ -13,6 +13,7 @@ afterEach(() => {
   server.resetHandlers();
   tokenStore.clear();
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 afterAll(() => {

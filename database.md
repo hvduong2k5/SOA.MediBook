@@ -43,7 +43,7 @@ Các database độc lập về quyền sở hữu. UUID như patient_id, doctor
 |---------------------------------|--------------------------|---------------------------|-------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
 | Identity & Access Service       | identity_db              | identity_access.sql       | 10 bảng / 76 cột  | Quản lý tài khoản, thông tin xác thực, vai trò, permission, session, reset mật khẩu và audit xác thực.                                        |
 | Consumer Service                | consumer_db              | consumer.sql              | 7 bảng / 80 cột   | Quản lý hồ sơ hành chính bệnh nhân, thông tin liên hệ, địa chỉ, người liên hệ khẩn cấp và audit hồ sơ.                                        |
-| Provider / Resource Service     | provider_db              | provider_resource.sql     | 16 bảng / 161 cột | Quản lý bệnh viện, cơ sở, chuyên khoa, phòng, bác sĩ, phân công, dịch vụ, giá, ca, lịch làm việc, nghỉ phép và ngày nghỉ.                     |
+| Provider / Resource Service     | provider_db              | provider_resource.sql     | 15 bảng           | Quản lý bệnh viện, cơ sở, chuyên khoa, phòng, bác sĩ, phân công, dịch vụ, giá, ca, lịch làm việc, nghỉ phép và ngày nghỉ.                     |
 | Scheduling & Queue Service      | scheduling_queue_db      | scheduling_queue.sql      | 15 bảng / 170 cột | Sở hữu slot đã phát hành, reservation, appointment, check-in, queue ticket, phân công lượt, lịch sử và trạng thái vận hành hàng đợi.          |
 | Clinical Service                | clinical_db              | clinical.sql              | 17 bảng / 164 cột | Sở hữu medical encounter, ghi chú, triệu chứng, findings, diagnosis, xét nghiệm, kết quả, prescription, follow-up, version và clinical audit. |
 | Reminder & Notification Service | reminder_notification_db | reminder_notification.sql | 11 bảng | Quản lý channels/templates, inbox/preferences/opt-outs, delivery logs, reminder jobs, dedupe, idempotency và audit. |
@@ -427,33 +427,29 @@ Ràng buộc / quan hệ nội bộ:
 
 ## 3.3. Provider / Resource Service
 
-| **Thuộc tính** | **Mô tả**                                                                                                                 |
-|----------------|---------------------------------------------------------------------------------------------------------------------------|
-| Database       | provider_db                                                                                                               |
-| SQL file       | provider_resource.sql                                                                                                     |
-| Phạm vi sở hữu | Quản lý bệnh viện, cơ sở, chuyên khoa, phòng, bác sĩ, phân công, dịch vụ, giá, ca, lịch làm việc, nghỉ phép và ngày nghỉ. |
-| Số bảng / cột  | 16 / 161                                                                                                                  |
+PostgreSQL `provider_db` có 15 bảng bootstrap và hai bảng hạ tầng bổ sung qua migration. [Bootstrap SQL](service/provider-service/provider_resource.sql) tạo schema và outbox.
 
-### Danh sách bảng
+| Bảng | Mục đích |
+| --- | --- |
+| `hospitals` | Bệnh viện hoặc đơn vị y tế. |
+| `branches` | Chi nhánh hoặc cơ sở thuộc bệnh viện. |
+| `specialties` | Danh mục chuyên khoa. |
+| `rooms` | Phòng khám thuộc một chi nhánh. |
+| `doctors` | Hồ sơ hành chính và chuyên môn của bác sĩ. |
+| `doctor_specialties` | Quan hệ bác sĩ và chuyên khoa chính/phụ. |
+| `doctor_assignments` | Phân công bác sĩ theo chuyên khoa, cơ sở, phòng và thời hạn. |
+| `medical_services` | Danh mục dịch vụ khám và cận lâm sàng. |
+| `service_prices` | Giá niêm yết theo ngày hiệu lực. |
+| `work_shifts` | Khung giờ của ca làm việc theo chi nhánh. |
+| `doctor_schedules` | Lịch làm việc theo bác sĩ, chi nhánh và khung giờ. |
+| `doctor_leaves` | Yêu cầu nghỉ phép và trạng thái duyệt. |
+| `holidays` | Ngày nghỉ toàn hệ thống hoặc theo chi nhánh. |
+| `provider_audit_logs` | Lịch sử thay đổi dữ liệu nghiệp vụ Provider. |
+| `outbox_events` | Event chờ publisher gửi tới broker. |
 
-| **#** | **Bảng**            | **Mục đích**                                                                               |
-|-------|---------------------|--------------------------------------------------------------------------------------------|
-| 1     | hospitals           | Danh mục bệnh viện/đơn vị y tế cấp high.                                                    |
-| 2     | branches            | Cơ sở/chi nhánh thuộc bệnh viện.                                                           |
-| 3     | specialties         | Danh mục chuyên khoa.                                                                      |
-| 4     | rooms               | Phòng khám/phòng examined.                                                                  |
-| 5     | doctors             | Hồ sơ bác sĩ và thông tin liên quan.                                                        |
-| 6     | credentials         | Chứng chỉ/hành nghề và trạng thái xác minh.                                                 |
-| 7     | doctor_schedules    | Lịch làm việc/bác sĩ/ca.                                                                    |
-| 8     | doctor_leaves       | Lịch nghỉ phép/bác sĩ.                                                                      |
-| 9     | work_shifts         | Ca làm việc theo tuần/cá nhân.                                                              |
-| 10    | services            | Dịch vụ khám và dịch vụ cận lâm sàng.                                                       |
-| 11    | prices              | Giá dịch vụ khám và giá dịch vụ.                                                            |
-| 12    | availability        | Slots khả dụng (chưa được giữ/booking).                                                      |
-| 13    | idempotency_records   | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
-| 14    | outbox_events         | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
+Migration trong `service/provider-service/migrations/` bổ sung `schema_migrations`, `idempotency_records`, phiên bản lịch, quan hệ lịch thay thế và timestamp cần cho API.
 
-(Để tiết kiệm diện tích, phần mô tả chi tiết từng bảng tại file SQL bootstrap có thể xem trực tiếp)
+Provider cung cấp lịch làm việc qua API hoặc event. Scheduling & Queue lưu slot, reservation và sức chứa.
 
 ## 3.4. Scheduling & Queue Service
 

@@ -1,0 +1,61 @@
+import type { CurrentUser, UserRole } from '@/api/types';
+import type { NavItem } from '@/components';
+
+export function getDefaultRouteForRole(roles: UserRole[]): string {
+  if (roles.includes('ADMIN')) return '/admin/catalog';
+  if (roles.includes('DOCTOR')) return '/doctor/queue';
+  if (roles.includes('RECEPTIONIST')) return '/reception/queue';
+  return '/patient/dashboard';
+}
+
+export function hasRequiredAccess(
+  user: CurrentUser | null,
+  requirements?: { roles?: UserRole[]; permissions?: string[] },
+): boolean {
+  if (!user) return false;
+  if (!requirements) return true;
+
+  const { roles, permissions } = requirements;
+  if (roles && roles.length > 0 && !roles.some((role) => user.roles.includes(role))) {
+    return false;
+  }
+  if (
+    permissions &&
+    permissions.length > 0 &&
+    !permissions.some((perm) => user.permissions.includes(perm))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavItem[] {
+  const active = (href: string) => currentPath === href;
+
+  if (user.roles.includes('ADMIN')) {
+    return [
+      { label: 'Danh mục nguồn lực', href: '/admin/catalog', active: active('/admin/catalog') },
+      { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
+    ];
+  }
+
+  if (user.roles.includes('DOCTOR')) {
+    return [
+      { label: 'Hàng đợi khám', href: '/doctor/queue', active: active('/doctor/queue') },
+      { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
+    ];
+  }
+
+  if (user.roles.includes('RECEPTIONIST')) {
+    return [
+      { label: 'Bảng điều phối', href: '/reception/queue', active: active('/reception/queue') },
+      { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
+    ];
+  }
+
+  return [
+    { label: 'Tổng quan', href: '/patient/dashboard', active: active('/patient/dashboard') },
+    { label: 'Hồ sơ cá nhân', href: '/patient/profile', active: active('/patient/profile') },
+    { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
+  ];
+}

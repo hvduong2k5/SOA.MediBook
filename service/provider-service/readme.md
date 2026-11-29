@@ -1,87 +1,89 @@
-# provider-service
+# Provider Service
 
-> Trạng thái: 🚧 Khung - chưa triển khai
-> Vai trò: hồ sơ bác sĩ, cơ sở y tế và chuyên khoa
-> API prefix: `/v1/providers`
+Provider dùng NestJS 12, TypeScript ESM và PostgreSQL 17. Source triển khai 67 operation dưới `/api/v1/provider`, gồm 65 operation ban đầu và hai operation `GET/PATCH /doctors/me`. Request được xác thực và kiểm tra theo OpenAPI tại runtime. [OpenAPI](../../api-contract/api-contract.yaml) · [Quy tắc](AGENTS.md) · [Trạng thái và quyết định triển khai](implementation.md)
 
-## 1. Trách nhiệm
+## Khởi chạy
 
-- Hồ sơ bác sĩ: tiểu sử, chuyên khoa, ngôn ngữ, kinh nghiệm, ảnh đại diện.
-- Cơ sở y tế/phòng khám: tên, địa chỉ, giờ làm việc tổng quan.
-- Chứng chỉ/hành nghề và trạng thái xác minh.
-- Danh bạ công khai để người bệnh tìm bác sĩ/cơ sở.
-- Quản lý trạng thái hoạt động (`active`, `suspended`, `inactive`).
+Dùng Node.js từ 22.12, npm và Docker Desktop. Chạy từ thư mục `service/provider-service`.
 
-## 2. Không thuộc trách nhiệm
+```powershell
+$env:PROVIDER_DB_PASSWORD = [System.Net.NetworkCredential]::new(
+    '', (Read-Host 'Mật khẩu PostgreSQL local' -AsSecureString)
+).Password
+docker compose up -d --wait
+npm ci
+npm run build
+npm run db:migrate
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U provider -d provider_db -f /opt/provider/seeds/demo.sql
+npm start
+```
 
-- Không quản lý lịch trống/slot (thuộc `scheduling-service`).
-- Không lưu lịch hẹn hoặc bệnh án.
-- Không xử lý đăng nhập; chỉ nhận `userId`/role từ identity.
+Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm các cột/bảng mới và giữ dữ liệu. Lịch seed tạo cho ngày sau ngày nạp đầu tiên, theo `Asia/Ho_Chi_Minh`. Seed có thể chạy lại. Sau khi ngày mẫu đã qua, tạo lịch mới qua API cho lần demo tiếp theo.
 
-## 3. Dữ liệu sở hữu
+```powershell
+Invoke-RestMethod http://127.0.0.1:8083/health
+Invoke-RestMethod http://127.0.0.1:8083/health/ready
+Invoke-RestMethod http://127.0.0.1:8083/api/v1/provider/specialties
+```
 
-| Entity | Mô tả | Ghi chú |
-| --- | --- | --- |
-| `ProviderProfile` | Hồ sơ bác sĩ | `userId` tham chiếu identity |
-| `Specialty` | Chuyên khoa | Có thể dùng chung toàn hệ thống |
-| `ClinicLocation` | Cơ sở/phòng khám | Địa chỉ, liên hệ |
-| `Credential` | Chứng chỉ hành nghề | Trạng thái xác minh, tài liệu đính kèm |
-| `Verification` | Lịch sử/trạng thái xác minh | Ai duyệt, khi nào |
-| `ProviderService` | Dịch vụ khám và thời lượng dự kiến | Không chứa giá/lịch slot nếu chưa chốt |
+`/health` kiểm tra tiến trình HTTP. `/health/ready` kiểm tra schema cần cho API, trả `503` khi DB hoặc migration chưa sẵn sàng. Runtime đọc contract từ `api-contract/` trong repo. Khi đóng gói triển khai, mang theo contract và các SQL migration cùng ứng dụng.
 
-## 4. API dự kiến
+## Cấu hình
 
-Xem contract tag `Providers` và ma trận mục 7.
-
-- `GET /v1/providers` - tìm kiếm danh bạ công khai (public).
-- `GET /v1/providers/{providerId}` - chi tiết bác sĩ/cơ sở (public).
-- `PATCH /v1/providers/me` - bác sĩ cập nhật hồ sơ của mình.
-- `POST /v1/providers/{providerId}/verify` - admin xác minh chứng chỉ.
-- (TBD) API quản trị cho tạo/sửa cơ sở, chuyên khoa, dịch vụ.
-
-## 5. Event
-
-| Event | Publish / Subscribe | Mô tả |
-| --- | --- | --- |
-| `provider.profile.updated` | Publish | Scheduling/reminder cập nhật cache tên, địa chỉ |
-| `provider.verified` | Publish | Mở quyền nhận lịch hẹn |
-| `provider.deactivated` | Publish | Scheduling chặn đặt lịch mới, huỷ slot tương lai |
-
-## 6. Phụ thuộc
-
-- Database riêng.
-- `identity-service` qua event/role để biết ai là provider.
-- Lưu trữ tài liệu (object storage) cho chứng chỉ; DB chỉ lưu metadata.
-
-## 7. Bảo mật & dữ liệu
-
-- Đọc danh bạ công khai chỉ trả field an toàn (không trả email/phone cá nhân nếu chưa đồng ý).
-- Chỉ provider sở hữu hoặc admin được sửa hồ sơ/xác minh.
-- Tài liệu chứng chỉ là dữ liệu nhạy cảm: URL có thời hạn, kiểm tra quyền khi tải.
-- Log không chứa số chứng chỉ/giấy tờ đầy đủ.
-
-## 8. Cấu hình
-
-| Biến môi trường | Mô tả |
+| Biến môi trường | Ý nghĩa |
 | --- | --- |
-| `PROVIDER_DB_URL` | Connection string database riêng |
-| `OBJECT_STORAGE_URL` | Nơi lưu tài liệu chứng chỉ |
-| `LOG_LEVEL` | Mức log |
+| `PROVIDER_HOST`, `PROVIDER_PORT` | Mặc định `127.0.0.1:8083`. |
+| `PROVIDER_DB_URL` | URL PostgreSQL do hạ tầng cấp. |
+| `PROVIDER_DB_PASSWORD`, `PROVIDER_DB_PORT` | Kết nối local nếu bỏ trống URL, mặc định cổng `55433`, user `provider`, DB `provider_db`. |
+| `PROVIDER_JWT_ISSUER` | Mặc định `https://identity.medibook.local`. |
+| `PROVIDER_JWKS_URL` | Endpoint JWKS do IAM cấp, dùng xác minh RS256. |
+| `PROVIDER_JWKS_JSON` | Public JWKS cho môi trường local/test khi bỏ trống URL. |
+| `PROVIDER_IDENTITY_URL`, `PROVIDER_IDENTITY_SERVICE_TOKEN` | Adapter kiểm tra tài khoản trước khi liên kết `doctors.user_id`. |
+| `PROVIDER_RABBITMQ_URL` | AMQP URL cho worker outbox. |
+| `PROVIDER_CONTRACT_PATH` | Override đường dẫn OpenAPI khi đóng gói khác cấu trúc repo. |
 
-## 9. Hợp đồng & kiểm thử
+JWT chứa `sub`, `iss`, `aud`, `iat`, `exp`, `jti`, `tokenUse` và `grants`, header có `kid`. User token có `tokenUse=access`, audience `medibook-api`. Service token có `tokenUse=service`, audience `provider-service`.
 
-- Contract: [`api-contract.yaml`](../../api-contract/api-contract.yaml), tag `Providers`.
-- Ma trận: [`matrix-api.md`](../../api-contract/matrix-api.md), mục 7.
-- Realtime: [`realtime-contract.md`](../../api-contract/realtime-contract.md), doctor chỉ nhận queue thuộc ASSIGNED/BRANCH.
-- Event: [`event-api.yaml`](../../api-contract/event-api.yaml), kênh `provider.doctor.schedule.changed.v1`.
-- Ma trận event: [`event-matrix.md`](../../api-contract/event-matrix.md), Publisher schedule cancellation effect.
-- Phạm vi demo: [`demo-scope.md`](../../demo-scope.md), F026 Phân công bác sĩ là MUST.
+Mỗi grant gắn permission với scope, ví dụ `{ "permission": "doctor.schedule.manage.self", "scope": "SELF" }` hoặc `{ "permission": "doctor.assignment.manage", "scope": "BRANCH", "branchIds": ["UUID-v4"] }`. `ASSIGNED` dùng `doctorIds`. Quyền toàn hệ thống cần `GLOBAL` trên permission tương ứng.
 
-## 10. Việc cần làm
+Adapter IAM gọi `GET /api/v1/identity/internal/users/{userId}` với service Bearer token, timeout 2 giây mỗi lần gọi và tối đa hai lần thử, nhận `{ data: { userId, status } }`. User phải tồn tại và `ACTIVE`. Đây là interface cần đội IAM cung cấp khi tích hợp.
 
-- [ ] Chọn tech stack và scaffold.
-- [ ] Chốt mô hình chuyên khoa/cơ sở/dịch vụ.
-- [ ] Chốt quy trình xác minh chứng chỉ và lưu trữ tài liệu.
-- [ ] Chốt field nào được public.
-- [ ] Xác định feature mới thuộc mức MUST / SHOULD / OUT theo demo-scope.md.
-- [ ] Triển khai outbox migration `provider_outbox.sql` và publisher confirm logic.
+## Worker và RabbitMQ
+
+```powershell
+$env:PROVIDER_BROKER_PASSWORD = [System.Net.NetworkCredential]::new(
+    '', (Read-Host 'Mật khẩu RabbitMQ local' -AsSecureString)
+).Password
+docker compose -f compose.yaml -f compose.events.yaml up -d --wait
+# Đặt PROVIDER_RABBITMQ_URL theo credentials môi trường.
+npm run start:worker
+```
+
+Broker local nghe cổng `56739`, user `provider`. Worker phát persistent message lên topic exchange `clinic.events`, routing key `provider.doctor.schedule.changed.v1`. Scheduling cần bind durable queue `q.scheduling.doctor-schedule-changed` trước khi nghiệm thu.
+
+Worker dùng lease 30 giây, publisher confirm 5 giây, xử lý return khi message thiếu route và retry với backoff tối đa 60 giây. Event chờ quá 5 phút tạo log `OUTBOX_DELAYED`. Khởi động lại worker tiếp tục các bản ghi chưa gửi và lease đã hết hạn. Giữ nguyên event ID khi retry.
+
+## Kiểm thử
+
+```powershell
+npm run check:contract
+# Đặt PROVIDER_TEST_DB_URL là URL PostgreSQL có quyền tạo DB test riêng.
+# Đặt PROVIDER_TEST_RABBITMQ_URL để chạy phần kiểm thử broker.
+npm test
+```
+
+Suite tự tạo DB tên `provider_test_*` rồi xóa đúng DB đó sau khi chạy. Chạy bootstrap, seed hai lần, migration hai lần, HTTP qua NestJS và validate response với OpenAPI. Test có JWKS và IAM fixture riêng.
+
+Suite kiểm tra success cho đủ 67 operation, xác thực trên mọi route protected, phạm vi SELF/BRANCH, DTO public, query lỗi, replay đồng thời, rollback, lịch chồng giờ, tách nghỉ một phần, availability và audit. Khi có RabbitMQ URL, kiểm tra confirm, thiếu route, connection lỗi, lease hết hạn và duplicate sau confirm. Test broker hiển thị skip nếu thiếu URL.
+
+Kiểm thử PostgreSQL seed riêng:
+
+```powershell
+docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U provider -d provider_db -f /opt/provider/tests/database-smoke.sql
+```
+
+## Ranh giới triển khai
+
+Provider lưu nguồn lực và lịch làm việc. Scheduling lưu slot, reservation, sức chứa, lịch hẹn và hàng đợi. IAM lưu tài khoản và cấp JWT. Mỗi service có thể chọn stack riêng theo [ADR](../../docs/adr/0001-provider-service-runtime.md).
+
+Provider đã có contract test cho IAM và kiểm thử publish với RabbitMQ thật. Nghiệm thu toàn hệ thống cần runtime Gateway/IAM/Scheduling của nhóm, đặc biệt consumer dedupe/reconciliation và xử lý lịch hẹn bị ảnh hưởng theo [Event Matrix](../../api-contract/event-matrix.md).

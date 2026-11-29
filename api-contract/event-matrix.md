@@ -166,7 +166,7 @@ Quá 15 phút: đánh dấu appointment `EXPIRED` và ghi lịch sử `NO_SHOW`.
 | Database | Migration | Event publisher(s) |
 |---|---|---|
 | `consumer_db` | `migrations/outbox/002_consumer_outbox.sql` | `consumer.patient.profile.created.v1` |
-| `provider_db` | `migrations/outbox/003_provider_outbox.sql` | `provider.doctor.schedule.changed.v1` |
+| `provider_db` | [`provider_resource.sql`](../service/provider-service/provider_resource.sql) (bootstrap gồm outbox) | `provider.doctor.schedule.changed.v1` |
 | `scheduling_queue_db` | `migrations/outbox/004_scheduling_queue_outbox.sql` | `scheduling.*`, `queue.*` |
 | `clinical_db` | `migrations/outbox/005_clinical_outbox.sql` | `clinical.*` |
 

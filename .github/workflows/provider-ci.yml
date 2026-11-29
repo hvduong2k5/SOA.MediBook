@@ -1,0 +1,77 @@
+name: Provider CI
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'service/provider-service/**'
+      - 'api-contract/**'
+      - '.github/workflows/provider-ci.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'service/provider-service/**'
+      - 'api-contract/**'
+      - '.github/workflows/provider-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: provider-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  provider-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: service/provider-service
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+      rabbitmq:
+        image: rabbitmq:3
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: service/provider-service/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check OpenAPI contract
+        run: npm run check:contract
+
+      - name: Build and run tests
+        env:
+          PROVIDER_TEST_DB_URL: postgresql://postgres@127.0.0.1:5432/postgres
+          PROVIDER_TEST_RABBITMQ_URL: amqp://guest:guest@127.0.0.1:5672
+        run: npm test

@@ -1,0 +1,3 @@
+interface:
+  display_name: "MediBook Provider API"
+  short_description: "Triển khai danh mục và API Provider MediBook"
