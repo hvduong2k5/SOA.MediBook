@@ -18,7 +18,7 @@ export function canReceiveProjection(principal: Principal, projection: RealtimeP
   if (a.patientId && (principal.patientId === a.patientId || principal.userId === a.patientId) &&
     permission('realtime.patient.subscribe') && scope('SELF')) {
     if (projection.name === 'medical-record.published' && permission('medical_record.read.self')) return true;
-    if (projection.name === 'appointment.updated' && (permission('scheduling.read') || permission('appointment.read.self'))) return true;
+    if (projection.name === 'appointment.updated' && permission('appointment.read.self')) return true;
     if (projection.name.startsWith('queue.') && permission('queue.read.self')) return true;
   }
 
@@ -26,9 +26,10 @@ export function canReceiveProjection(principal: Principal, projection: RealtimeP
     scope('ASSIGNED') && permission('queue.read.assigned') &&
     ['appointment.updated', 'queue.ticket.called', 'queue.board.updated', 'doctor.status.updated'].includes(projection.name)) return true;
 
-  if (a.branchId && principal.branchIds.includes(a.branchId) && permission('realtime.queue.subscribe') &&
-    scope('BRANCH') && (permission('queue.read.all') || permission('scheduling.read')) &&
-    ['appointment.updated', 'queue.ticket.called', 'queue.board.updated', 'doctor.status.updated'].includes(projection.name)) return true;
+  if (a.branchId && principal.branchIds.includes(a.branchId) && permission('realtime.queue.subscribe') && scope('BRANCH')) {
+    if (projection.name === 'appointment.updated' && permission('appointment.read.all')) return true;
+    if (permission('queue.read.all') && ['queue.ticket.called', 'queue.board.updated', 'doctor.status.updated'].includes(projection.name)) return true;
+  }
 
   if (a.global && scope('GLOBAL') && permission('realtime.admin.subscribe') && permission('queue.read.all') &&
     ['appointment.updated', 'queue.board.updated', 'doctor.status.updated'].includes(projection.name)) return true;
@@ -65,9 +66,9 @@ export class RealtimeAccessGuard implements CanActivate {
     return (hasRealtimePermission && p.has('notification.read.self') &&
       ['SELF', 'ASSIGNED', 'BRANCH', 'GLOBAL'].some((required) => s.has(required))) ||
       (p.has('realtime.patient.subscribe') && s.has('SELF') &&
-        (p.has('queue.read.self') || p.has('medical_record.read.self') || p.has('scheduling.read') || p.has('appointment.read.self'))) ||
+        (p.has('queue.read.self') || p.has('medical_record.read.self') || p.has('appointment.read.self'))) ||
       (p.has('realtime.doctor.subscribe') && s.has('ASSIGNED') && Boolean(principal.doctorId) && p.has('queue.read.assigned')) ||
-      (p.has('realtime.queue.subscribe') && s.has('BRANCH') && principal.branchIds.length > 0 && (p.has('queue.read.all') || p.has('scheduling.read'))) ||
+      (p.has('realtime.queue.subscribe') && s.has('BRANCH') && principal.branchIds.length > 0 && (p.has('queue.read.all') || p.has('appointment.read.all'))) ||
       (p.has('realtime.admin.subscribe') && s.has('GLOBAL') && p.has('queue.read.all'));
   }
 }

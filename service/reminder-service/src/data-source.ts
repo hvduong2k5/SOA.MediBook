@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import 'reflect-metadata';
+import { join } from 'node:path';
 import { DataSource } from 'typeorm';
 import { reminderEntities } from './database/entities';
 
@@ -16,5 +17,5 @@ export default new DataSource({
   entities: reminderEntities,
   synchronize: false,
   migrationsRun: false,
-  migrations: ['src/database/migrations/*.{ts,js}'],
+  migrations: [join(__dirname, 'database/migrations/*.{ts,js}')],
 });

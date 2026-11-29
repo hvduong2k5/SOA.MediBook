@@ -151,7 +151,7 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
     const baseUrl = this.config.get<string>('REMINDER_SCHEDULING_API_URL');
     if (!baseUrl) return true;
     try {
-      const endpoint = `${baseUrl.replace(/\/$/, '')}/v1/appointments/${job.appointment_id}`;
+      const endpoint = schedulingAppointmentUrl(baseUrl, job.appointment_id);
       const headers: Record<string, string> = { accept: 'application/json' };
       const token = this.config.get<string>('REMINDER_SCHEDULING_API_TOKEN');
       if (!token) return this.eventSnapshotAllowsSend(job);
@@ -166,7 +166,7 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
       const status = String(data.appointmentStatus ?? data.status ?? '').toUpperCase();
       if (['CANCELLED', 'CANCELED', 'EXPIRED', 'COMPLETED', 'NO_SHOW', 'CHECKED_IN'].includes(status)) return false;
       if (!['BOOKED', 'CONFIRMED'].includes(status)) return this.eventSnapshotAllowsSend(job);
-      const currentStartsAt = data.startsAt ?? data.startAt;
+      const currentStartsAt = data.scheduledAt ?? data.startsAt ?? data.startAt;
       const expectedStartsAt = job.payload?.expectedStartsAt;
       if (typeof currentStartsAt === 'string' && typeof expectedStartsAt === 'string' && Date.parse(currentStartsAt) !== Date.parse(expectedStartsAt)) return false;
       return true;
@@ -198,4 +198,19 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
       );
     }).catch(() => this.logger.error('Could not persist reminder failure state.'));
   }
+}
+
+function schedulingAppointmentUrl(baseUrl: string, appointmentId: string | null): string {
+  if (!appointmentId) throw new Error('missing_appointment_id');
+  const base = new URL(baseUrl);
+  const basePath = base.pathname.replace(/\/+$/, '');
+  const apiPath = basePath.endsWith('/api/v1')
+    ? `${basePath}/appointments`
+    : basePath.endsWith('/api')
+      ? `${basePath}/v1/appointments`
+      : `${basePath}/api/v1/appointments`;
+  base.pathname = `${apiPath}/${encodeURIComponent(appointmentId)}`;
+  base.search = '';
+  base.hash = '';
+  return base.toString();
 }

@@ -54,7 +54,7 @@ export class ReminderEventHandler {
       const latest = await manager.query(
         `INSERT INTO reminder_event_aggregate_versions (aggregate_id, event_type, aggregate_version)
          VALUES ($1, $2, $3)
-         ON CONFLICT (aggregate_id) DO UPDATE SET event_type = EXCLUDED.event_type,
+         ON CONFLICT (aggregate_id, event_type) DO UPDATE SET
            aggregate_version = EXCLUDED.aggregate_version, updated_at = now()
          WHERE reminder_event_aggregate_versions.aggregate_version < EXCLUDED.aggregate_version
          RETURNING aggregate_id`,

@@ -1383,7 +1383,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1438,7 +1440,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1505,7 +1509,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1582,7 +1588,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1638,7 +1646,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1714,7 +1724,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1778,7 +1790,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1833,7 +1847,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1899,7 +1915,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -1970,7 +1988,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -2041,7 +2061,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -2105,7 +2127,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -2168,7 +2192,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -2235,7 +2261,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -2310,7 +2338,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -2350,7 +2380,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
@@ -2406,7 +2438,9 @@ components:
           type: string
         correlationId:
           type: string
-          format: uuid
+          minLength: 1
+          maxLength: 128
+          pattern: '^[^\r\n]+$'
         aggregateId:
           type: string
           format: uuid
