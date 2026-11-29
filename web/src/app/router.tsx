@@ -1,0 +1,91 @@
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { RouteGuard } from '@/features/auth/RouteGuard';
+import { HomePage } from '@/pages/HomePage';
+import { SpecialtiesPage } from '@/pages/public/SpecialtiesPage';
+import { SpecialtyDetailPage } from '@/pages/public/SpecialtyDetailPage';
+import { DoctorsPage } from '@/pages/public/DoctorsPage';
+import { DoctorDetailPage } from '@/pages/public/DoctorDetailPage';
+import { LoginPage } from '@/pages/auth/LoginPage';
+import { RegisterPage } from '@/pages/auth/RegisterPage';
+import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage';
+import { PatientDashboardPage } from '@/pages/patient/PatientDashboardPage';
+import { PatientProfilePage } from '@/pages/patient/PatientProfilePage';
+import { RoleLandingPage } from '@/pages/RoleLandingPage';
+
+/**
+ * Note: F004 (forgot/reset password) is OUT per demo-scope.md — NO routes for it.
+ */
+const router = createBrowserRouter([
+  { path: '/', element: <HomePage /> },
+  { path: '/specialties', element: <SpecialtiesPage /> },
+  { path: '/specialties/:specialtyId', element: <SpecialtyDetailPage /> },
+  { path: '/doctors', element: <DoctorsPage /> },
+  { path: '/doctors/:doctorId', element: <DoctorDetailPage /> },
+  { path: '/login', element: <LoginPage /> },
+  { path: '/register', element: <RegisterPage /> },
+  {
+    path: '/account/password',
+    element: (
+      <RouteGuard>
+        <ChangePasswordPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/patient/dashboard',
+    element: (
+      <RouteGuard roles={['PATIENT']}>
+        <PatientDashboardPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/patient/profile',
+    element: (
+      <RouteGuard roles={['PATIENT']}>
+        <PatientProfilePage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/doctor/queue',
+    element: (
+      <RouteGuard roles={['DOCTOR']}>
+        <RoleLandingPage
+          shell="staff"
+          title="Bảng hàng đợi bác sĩ"
+          subtitle="Danh sách bệnh nhân được phân công"
+        />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/reception/queue',
+    element: (
+      <RouteGuard roles={['RECEPTIONIST']}>
+        <RoleLandingPage
+          shell="staff"
+          title="Bảng điều phối quầy tiếp nhận"
+          subtitle="Check-in, tiếp nhận walk-in và điều phối hàng đợi"
+        />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/admin/catalog',
+    element: (
+      <RouteGuard roles={['ADMIN']}>
+        <RoleLandingPage
+          shell="staff"
+          title="Quản lý cơ sở & danh mục nguồn lực"
+          subtitle="Cấu hình bệnh viện, chi nhánh, phòng khám và bác sĩ"
+        />
+      </RouteGuard>
+    ),
+  },
+  { path: '*', element: <HomePage /> },
+]);
+
+export function AppRouter() {
+  return <RouterProvider router={router} />;
+}

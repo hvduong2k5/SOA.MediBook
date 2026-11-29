@@ -1,0 +1,196 @@
+import type {
+  AppNotification,
+  Appointment,
+  EmergencyContact,
+  PatientAddress,
+  PatientContact,
+  PatientProfile,
+  PublishedEncounter,
+  QueueTicket,
+} from '@/api/types';
+
+export const DEMO_PATIENT_ID = '00000000-0000-4000-8000-000000000201';
+export const DEMO_PATIENT_USER_ID = '00000000-0000-4000-8000-000000000101';
+export const OTHER_PATIENT_ID = '00000000-0000-4000-8000-000000000299';
+export const OTHER_PATIENT_USER_ID = '00000000-0000-4000-8000-000000000199';
+
+export const mockPatientProfiles: PatientProfile[] = [
+  {
+    id: DEMO_PATIENT_ID,
+    userId: DEMO_PATIENT_USER_ID,
+    patientCode: 'BN-2026-0001',
+    fullName: 'Nguyễn Văn Demo',
+    dateOfBirth: '1995-04-12',
+    gender: 'MALE',
+    phone: '0901234567',
+    address: '120 Nguyễn Đình Chiểu, Quận 1, TP. HCM',
+    status: 'ACTIVE',
+  },
+  {
+    id: OTHER_PATIENT_ID,
+    userId: OTHER_PATIENT_USER_ID,
+    patientCode: 'BN-2026-0099',
+    fullName: 'Trần Thị Người Lạ',
+    dateOfBirth: '1988-08-20',
+    gender: 'FEMALE',
+    phone: '0999888777',
+    status: 'ACTIVE',
+  },
+];
+
+export const mockPatientContacts: PatientContact[] = [
+  {
+    id: 'c0000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    type: 'PHONE',
+    value: '0901234567',
+    label: 'Di động chính',
+    isPrimary: true,
+  },
+  {
+    id: 'c0000000-0000-4000-8000-000000000002',
+    patientId: DEMO_PATIENT_ID,
+    type: 'EMAIL',
+    value: 'patient.demo@medibook.local',
+    label: 'Email cá nhân',
+    isPrimary: true,
+  },
+];
+
+export const mockPatientAddresses: PatientAddress[] = [
+  {
+    id: 'd0000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    line1: '120 Nguyễn Đình Chiểu',
+    ward: 'Phường Võ Thị Sáu',
+    district: 'Quận 3',
+    city: 'TP. Hồ Chí Minh',
+    isPrimary: true,
+  },
+];
+
+export const mockEmergencyContacts: EmergencyContact[] = [
+  {
+    id: 'e0000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    fullName: 'Nguyễn Thị Bình',
+    relationship: 'Vợ/Chồng',
+    phone: '0912345678',
+    isPrimary: true,
+  },
+];
+
+export const mockAppointments: Appointment[] = [
+  {
+    id: '70000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    specialtyName: 'Nội tổng quát',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    scheduledDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+    startTime: '08:30',
+    endTime: '08:50',
+    reason: 'Khám định kỳ huyết áp',
+    status: 'CONFIRMED',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000099',
+    patientId: OTHER_PATIENT_ID,
+    doctorId: '40000000-0000-4000-8000-000000000002',
+    doctorName: 'ThS. BS Trần Thu Hà',
+    specialtyName: 'Tim mạch',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    scheduledDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10),
+    startTime: '09:30',
+    endTime: '10:00',
+    reason: 'Lịch của bệnh nhân khác (không được lộ)',
+    status: 'CONFIRMED',
+  },
+];
+
+export const mockQueueTickets: QueueTicket[] = [
+  {
+    queueTicketId: '80000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    ticketCode: 'A012',
+    ticketNumber: 12,
+    priorityScore: 0,
+    roomName: 'Phòng 101 - Nội tổng quát',
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    status: 'WAITING',
+    position: 3,
+    estimatedWaitMinutes: 20,
+    checkedInAt: new Date().toISOString(),
+  },
+  {
+    queueTicketId: '80000000-0000-4000-8000-000000000099',
+    patientId: OTHER_PATIENT_ID,
+    ticketCode: 'B099',
+    ticketNumber: 99,
+    priorityScore: 0,
+    roomName: 'Phòng 202 - Tim mạch',
+    doctorName: 'ThS. BS Trần Thu Hà',
+    status: 'WAITING',
+    position: 1,
+    estimatedWaitMinutes: 5,
+    checkedInAt: new Date().toISOString(),
+  },
+];
+
+export const mockNotifications: AppNotification[] = [
+  {
+    id: '90000000-0000-4000-8000-000000000001',
+    recipientUserId: DEMO_PATIENT_USER_ID,
+    title: 'Xác nhận lịch hẹn',
+    message: 'Lịch hẹn khám Nội tổng quát lúc 08:30 ngày mai đã được xác nhận.',
+    type: 'APPOINTMENT_CONFIRMED',
+    isRead: false,
+    createdAt: new Date(Date.now() - 1800_000).toISOString(),
+  },
+  {
+    id: '90000000-0000-4000-8000-000000000002',
+    recipientUserId: DEMO_PATIENT_USER_ID,
+    title: 'Hồ sơ khám đã công bố',
+    message: 'Kết quả khám ngày 15/11/2026 đã sẵn sàng để xem.',
+    type: 'MEDICAL_RECORD_PUBLISHED',
+    isRead: true,
+    createdAt: new Date(Date.now() - 86_400_000).toISOString(),
+  },
+  {
+    id: '90000000-0000-4000-8000-000000000099',
+    recipientUserId: OTHER_PATIENT_USER_ID,
+    title: 'Thông báo của bệnh nhân khác',
+    message: 'Không được lộ cho patient demo.',
+    type: 'APPOINTMENT_CONFIRMED',
+    isRead: false,
+    createdAt: new Date().toISOString(),
+  },
+];
+
+export const mockPublishedEncounters: PublishedEncounter[] = [
+  {
+    id: 'a0000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    specialtyName: 'Nội tổng quát',
+    visitDate: '2026-11-15',
+    summary: 'Huyết áp ổn định, tiếp tục duy trì chế độ ăn nhạt và tập thể dục nhẹ.',
+    diagnosis: 'Tăng huyết áp độ 1 (kiểm soát tốt)',
+    status: 'PUBLISHED',
+    publishedAt: '2026-11-15T11:20:00.000Z',
+  },
+  {
+    id: 'a0000000-0000-4000-8000-000000000099',
+    patientId: OTHER_PATIENT_ID,
+    doctorName: 'ThS. BS Trần Thu Hà',
+    specialtyName: 'Tim mạch',
+    visitDate: '2026-11-10',
+    summary: 'Hồ sơ bệnh nhân khác (không được lộ).',
+    diagnosis: 'Bảo mật',
+    status: 'PUBLISHED',
+    publishedAt: '2026-11-10T11:20:00.000Z',
+  },
+];
