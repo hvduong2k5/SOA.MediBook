@@ -6,5 +6,6 @@ import { ReservationsService } from './reservations.service';
 @Module({
   controllers: [ReservationsController],
   providers: [ReservationsService, ReservationExpiryJob],
+  exports: [ReservationsService],
 })
 export class ReservationsModule {}
