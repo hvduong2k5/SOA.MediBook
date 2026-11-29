@@ -110,10 +110,31 @@ export async function slotCounts(db: DatabaseService, slotId: string) {
 
 export const idemKey = (): string => `test-${randomUUID()}`;
 
-/** ISO time `days` days from today (UTC) at 01:00 UTC plus `minutes`. */
+/**
+ * ISO time `days` days from today at 08:00 plus `minutes`, both in the app's timezone (TIMEZONE or config.json).
+ * The booking window counts local dates; a UTC calendar date is a day behind it from 17:00 UTC in Asia/Ho_Chi_Minh.
+ */
 export function daysFromNow(days: number, minutes = 0): string {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + days, 1, minutes)).toISOString();
+  const timeZone = loadConfigOrExit().timezone;
+  const wallClock = (t: number): number => {
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat('en-US', {
+        timeZone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: 'numeric',
+      })
+        .formatToParts(new Date(t))
+        .map((x) => [x.type, Number(x.value)]),
+    );
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+  };
+  const today = new Date(wallClock(Date.now()));
+  const target = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + days, 8, minutes);
+  return new Date(target - (wallClock(target) - target)).toISOString();
 }
 
 export interface BookingPolicyFixture {
