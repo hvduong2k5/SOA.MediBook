@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { contract, operations } from "../dist/contract.js";
 import { resources } from "../dist/resources.js";
-import { ApiError } from "../dist/http.js";
+import { ApiError, ApiErrorFilter } from "../dist/http.js";
 import { ProviderService, extractResourceId } from "../dist/provider.service.js";
 
 function makeRequest({
@@ -436,5 +436,48 @@ describe("Background idempotency_records cleanup", () => {
 
     provider.onModuleInit();
     provider.onApplicationShutdown();
+  });
+});
+
+describe("Web error envelope compatibility (ApiErrorFilter)", () => {
+  it("includes both message and detail in error payload", () => {
+    let sentStatus;
+    let sentBody;
+    const response = {
+      getHeader: () => "corr-err-1",
+      status(code) {
+        sentStatus = code;
+        return this;
+      },
+      json(body) {
+        sentBody = body;
+        return this;
+      },
+    };
+    const request = {
+      path: "/api/v1/provider/hospitals",
+      header: () => "corr-err-1",
+    };
+    const host = {
+      switchToHttp: () => ({
+        getResponse: () => response,
+        getRequest: () => request,
+      }),
+    };
+
+    new ApiErrorFilter().catch(
+      new ApiError(409, "RESOURCE_CONFLICT", "Duplicate hospital code"),
+      host,
+    );
+
+    assert.equal(sentStatus, 409);
+    assert.deepEqual(sentBody, {
+      error: {
+        code: "RESOURCE_CONFLICT",
+        message: "Duplicate hospital code",
+        detail: "Duplicate hospital code",
+        requestId: "corr-err-1",
+      },
+    });
   });
 });

@@ -56,6 +56,8 @@ export class ApiErrorFilter implements ExceptionFilter {
         : error instanceof HttpException
           ? error.message
           : "Request failed";
-    response.status(status).json({ error: { code, message, requestId } });
+    response
+      .status(status)
+      .json({ error: { code, message, detail: message, requestId } });
   }
 }
