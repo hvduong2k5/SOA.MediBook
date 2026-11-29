@@ -14,6 +14,13 @@ import {
   mockProviderAvailability,
   mockSpecialties,
 } from '@/mocks/fixtures/catalog';
+import {
+  mockAppointments,
+  mockNotifications,
+  mockPatientProfiles,
+  mockPublishedEncounters,
+  mockQueueTickets,
+} from '@/mocks/fixtures/patientDashboard';
 
 const base = env.VITE_API_BASE_URL;
 
@@ -268,6 +275,96 @@ export const handlers = [
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
       },
+    });
+  }),
+
+  http.get(`${base}/api/v1/patients/me`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const profile = mockPatientProfiles.find(
+      (p) => p.userId === user.id || p.id === user.patientId,
+    );
+    if (!profile) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy hồ sơ bệnh nhân.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({ data: profile, requestId: 'mock-req-patient-me' });
+  }),
+
+  http.get(`${base}/api/v1/appointments`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const items = user.roles.includes('PATIENT')
+      ? mockAppointments.filter((a) => a.patientId === user.patientId)
+      : mockAppointments;
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 20,
+      total: items.length,
+    });
+  }),
+
+  http.get(`${base}/api/v1/queue-tickets/me`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const items = mockQueueTickets.filter((t) => t.patientId === user.patientId);
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 20,
+      total: items.length,
+    });
+  }),
+
+  http.get(`${base}/api/v1/notifications`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const items = mockNotifications.filter((n) => n.recipientUserId === user.id);
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 20,
+      total: items.length,
+    });
+  }),
+
+  http.get(`${base}/api/v1/clinical/encounters/me`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const items = mockPublishedEncounters.filter((e) => e.patientId === user.patientId);
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 20,
+      total: items.length,
     });
   }),
 ];

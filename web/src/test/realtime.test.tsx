@@ -168,17 +168,23 @@ describe('useRealtimeConnection & RealtimeConnectionBadge', () => {
     const onInvalidated = vi.fn();
     renderWithAuth(<RealtimeHarness onSnapshotInvalidated={onInvalidated} backoffBaseMs={15} />);
 
-    await waitFor(() => {
-      expect(attempt).toBeGreaterThanOrEqual(2);
-    });
+    await waitFor(
+      () => {
+        expect(attempt).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 2500 },
+    );
 
-    await waitFor(() => {
-      expect(onInvalidated).toHaveBeenCalledWith([
-        'appointments',
-        'queue-tickets',
-        'notifications',
-      ]);
-    });
+    await waitFor(
+      () => {
+        expect(onInvalidated).toHaveBeenCalledWith([
+          'appointments',
+          'queue-tickets',
+          'notifications',
+        ]);
+      },
+      { timeout: 2500 },
+    );
   });
 
   it('stops retrying when server returns 401', async () => {

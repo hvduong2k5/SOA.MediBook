@@ -8,6 +8,7 @@ import { DoctorDetailPage } from '@/pages/public/DoctorDetailPage';
 import { LoginPage } from '@/pages/auth/LoginPage';
 import { RegisterPage } from '@/pages/auth/RegisterPage';
 import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage';
+import { PatientDashboardPage } from '@/pages/patient/PatientDashboardPage';
 import { RoleLandingPage } from '@/pages/RoleLandingPage';
 
 /**
@@ -33,11 +34,7 @@ const router = createBrowserRouter([
     path: '/patient/dashboard',
     element: (
       <RouteGuard roles={['PATIENT']}>
-        <RoleLandingPage
-          shell="patient"
-          title="Dashboard bệnh nhân"
-          subtitle="Quản lý lịch hẹn, số thứ tự và kết quả khám"
-        />
+        <PatientDashboardPage />
       </RouteGuard>
     ),
   },

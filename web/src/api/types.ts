@@ -105,3 +105,82 @@ export interface ProviderAvailabilitySlot {
   totalSlots: number;
   status: 'OPEN' | 'FULL' | 'CLOSED';
 }
+
+export interface PatientProfile {
+  id: string;
+  userId: string;
+  patientCode: string;
+  fullName: string;
+  dateOfBirth?: string;
+  gender?: 'MALE' | 'FEMALE' | 'OTHER';
+  phone?: string;
+  address?: string;
+}
+
+export type AppointmentStatus =
+  | 'PENDING'
+  | 'CONFIRMED'
+  | 'CHECKED_IN'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'CANCELLED'
+  | 'NO_SHOW';
+
+export interface Appointment {
+  id: string;
+  patientId: string;
+  doctorId: string;
+  doctorName?: string;
+  specialtyName?: string;
+  branchId: string;
+  branchName?: string;
+  scheduledDate: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  reason?: string;
+  status: AppointmentStatus;
+}
+
+export type QueueTicketStatus =
+  | 'WAITING'
+  | 'CALLED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+  | 'NO_SHOW'
+  | 'CANCELLED';
+
+export interface QueueTicket {
+  queueTicketId: string;
+  patientId: string;
+  ticketCode: string;
+  ticketNumber: number;
+  priorityScore?: number;
+  roomName?: string;
+  doctorName?: string;
+  status: QueueTicketStatus;
+  position: number | null;
+  estimatedWaitMinutes: number | null;
+  checkedInAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  recipientUserId: string;
+  title: string;
+  message: string;
+  type: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface PublishedEncounter {
+  id: string;
+  patientId: string;
+  doctorName: string;
+  specialtyName?: string;
+  visitDate: string; // YYYY-MM-DD
+  summary?: string;
+  diagnosis?: string;
+  status: 'PUBLISHED';
+  publishedAt: string;
+}
