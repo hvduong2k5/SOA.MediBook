@@ -130,3 +130,5 @@ npm run build && npm run start:prod
 SCHEDULING_DB_URL=<db test> JWT_SIGNING_KEY=<key bất kỳ> npm run test:e2e   # Jest: unit config + e2e API
 psql "<db test>" -X -v ON_ERROR_STOP=1 -v doctor_id_1=<uuid> -v doctor_id_2=<uuid> -v branch_id=<uuid> -f tests/scheduling_queue_test.sql   # chạy từ thư mục tests/
 ```
+
+CI: [`scheduling-ci.yml`](../../.github/workflows/scheduling-ci.yml) chạy build, Jest và test SQL trên `postgres:17` cho mọi PR đổi `service/scheduling-service/**`.
