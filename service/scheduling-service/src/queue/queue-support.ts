@@ -223,6 +223,26 @@ export async function pickDoctor(
   return r.rows[0]?.doctor_id;
 }
 
+/**
+ * The specialty of the doctor's slots today at the branch, when they all share one (null otherwise). A walk-in
+ * without a requested specialty takes it, so walk-in.registered carries specialtyId as the contract example does.
+ */
+export async function doctorSpecialtyToday(
+  db: Queryable,
+  doctorId: string,
+  branchId: string,
+  timezone: string,
+): Promise<string | null> {
+  const r = await db.query<{ specialty_id: string }>(
+    `SELECT DISTINCT specialty_id FROM slots
+     WHERE doctor_id = $1 AND branch_id = $2 AND specialty_id IS NOT NULL AND slot_status <> 'CANCELLED'
+       AND (starts_at AT TIME ZONE $3)::date = ${today('$3')}
+     LIMIT 2`,
+    [doctorId, branchId, timezone],
+  );
+  return r.rows.length === 1 ? r.rows[0].specialty_id : null;
+}
+
 /** Room recorded in the doctor's operational status, if any. */
 export async function doctorRoom(db: Queryable, doctorId: string): Promise<string | null> {
   const r = await db.query<{ room_id: string | null }>(`SELECT room_id FROM doctor_operational_status WHERE doctor_id = $1`, [
@@ -291,7 +311,10 @@ export async function releaseDoctor(
   return changed(r);
 }
 
-/** DoctorOperationalStatusChanged (the contract example has no data; no free-text note is published). */
+/**
+ * DoctorOperationalStatusChanged (the contract example has no data). Named `status` as in realtime-contract.md
+ * (doctor.status.updated); the REST resource keeps `state`. No free-text note is published.
+ */
 export async function emitDoctorStatus(
   outbox: OutboxService,
   client: PoolClient,
@@ -306,8 +329,8 @@ export async function emitDoctorStatus(
       doctorId: change.doctor_id,
       branchId: change.branch_id,
       roomId: change.room_id,
-      state: change.state,
-      previousState: change.previous_state,
+      status: change.state,
+      previousStatus: change.previous_state,
       currentQueueTicketId: change.current_queue_ticket_id,
       changedAt: change.updated_at.toISOString(),
     },

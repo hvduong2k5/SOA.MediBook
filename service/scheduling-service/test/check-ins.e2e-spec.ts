@@ -290,10 +290,11 @@ describe('Check-in and walk-in API (#30)', () => {
 
     it('picks the active doctor with the fewest waiting tickets, or the one matching the specialty', async () => {
       const res = await walkIn({ patientId: randomUUID(), branchId }, desk([branchId])).expect(201);
+      // No specialty requested: the chosen doctor's only specialty today is used (#125).
       expect(res.body.data).toMatchObject({
         branchId,
         requestedDoctorId: null,
-        specialtyId: null,
+        specialtyId: specialtyB,
       });
       expect(res.body.data.queueTicket).toMatchObject({
         doctorId: freeDoctor,
@@ -308,6 +309,21 @@ describe('Check-in and walk-in API (#30)', () => {
       expect(bySpecialty.body.data.queueTicket.position).toBe(3);
       const appointments = await ctx.db.query(`SELECT count(*)::int AS n FROM appointments WHERE branch_id = $1`, [branchId]);
       expect(appointments.rows[0].n).toBe(0);
+    });
+
+    it('leaves the specialty empty when the doctor works in more than one specialty today (#125)', async () => {
+      const other = randomUUID();
+      const twoSpecialties = randomUUID();
+      for (const [specialtyId, minutes] of [
+        [specialtyA, 100],
+        [specialtyB, 110],
+      ] as const) {
+        await insertSlot(ctx.db, { branchId: other, doctorId: twoSpecialties, specialtyId, startsAt: minutesFromNow(minutes) });
+      }
+      const res = await walkIn({ patientId: randomUUID(), branchId: other, requestedDoctorId: twoSpecialties }, desk([other])).expect(
+        201,
+      );
+      expect(res.body.data.specialtyId).toBeNull();
     });
 
     it('rejects an offline or unscheduled doctor, an empty branch and other branches', async () => {

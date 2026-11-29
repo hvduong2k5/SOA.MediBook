@@ -12,6 +12,7 @@ import { OutboxService, ROUTING } from '../events/outbox.service';
 import { CheckInDto, CreateWalkInDto } from './queue.dto';
 import {
   doctorRoom,
+  doctorSpecialtyToday,
   emitAppointmentExpired,
   emitTicketEvent,
   forbidden,
@@ -154,6 +155,7 @@ export class CheckInsService {
             ]);
           }
         }
+        const specialtyId = dto.specialtyId ?? (await doctorSpecialtyToday(client, doctorId, dto.branchId, tz));
         const rules = await loadQueuePolicy(client);
         const ticketId = await issueTicket(client, {
           appointmentId: null,
@@ -177,7 +179,7 @@ export class CheckInsService {
             ticketId,
             dto.patientId,
             dto.branchId,
-            dto.specialtyId ?? null,
+            specialtyId,
             dto.requestedDoctorId ?? null,
             dto.reason ?? null,
             principal.userId,
@@ -192,7 +194,7 @@ export class CheckInsService {
           queueTicketId: ticketId,
           patientId: ticket.patient_id,
           doctorId: ticket.doctor_id,
-          specialtyId: dto.specialtyId ?? null,
+          specialtyId,
           branchId: ticket.branch_id,
           ticketNumber: ticket.ticket_code,
           queueDate: day.rows[0].queue_date,
