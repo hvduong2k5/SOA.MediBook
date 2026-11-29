@@ -180,6 +180,16 @@ BEGIN
 END
 $$;
 
+-- ---------- idempotency key length and appointment code sequence (#28) ----------
+DO $$
+BEGIN
+    INSERT INTO idempotency_records (principal_key, operation_scope, idempotency_key, request_hash)
+    VALUES ('user:x', 'createSlotReservation', repeat('k', 128), repeat('b', 64));
+    ASSERT nextval('appointment_code_seq') > 0, 'appointment_code_seq must exist';
+    RAISE NOTICE 'ok  128-char idempotency key and appointment_code_seq';
+END
+$$;
+
 -- ---------- scheduling_audit_logs ----------
 SELECT pg_temp.expect_sqlstate(
     'INSERT INTO scheduling_audit_logs (resource_type) VALUES (''QUEUE_POLICY'')', '23502');

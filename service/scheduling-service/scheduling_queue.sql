@@ -303,7 +303,7 @@ CREATE TABLE IF NOT EXISTS idempotency_records (
     idempotency_record_id   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     principal_key           VARCHAR(200) NOT NULL, -- user:<uuid> or service:<client-id>; public routes use a stable client identity.
     operation_scope         VARCHAR(180) NOT NULL, -- Versioned operationId or HTTP method + normalized path.
-    idempotency_key         VARCHAR(120) NOT NULL,
+    idempotency_key         VARCHAR(128) NOT NULL, -- Contract IdempotencyKey: minLength 8, maxLength 128.
     request_hash            CHAR(64) NOT NULL,     -- SHA-256 hex digest of the canonical request payload.
     state                   VARCHAR(16) NOT NULL DEFAULT 'IN_PROGRESS' CHECK (state IN ('IN_PROGRESS', 'COMPLETED')),
     response_status         SMALLINT,
@@ -323,6 +323,9 @@ CREATE TABLE IF NOT EXISTS idempotency_records (
 );
 
 CREATE INDEX IF NOT EXISTS ix_idempotency_expires ON idempotency_records (expires_at);
+
+-- Appointment codes APT-YYYYMMDD-NNNNNN (date of the visit + global sequence).
+CREATE SEQUENCE IF NOT EXISTS appointment_code_seq;
 
 -- Operational audit trail (F111, GET /admin/scheduling-audit-logs): policy changes, dispatch, transfers.
 -- detail holds before/after values and reason codes only; never PHI.

@@ -9,6 +9,10 @@ export interface Principal {
   userId: string;
   roles: string[];
   permissions: string[];
+  /** SELF scope: the patient linked to this account (claim `patientId`). */
+  patientId?: string;
+  /** BRANCH scope: branches granted to this account (claim `branchIds`). */
+  branchIds: string[];
 }
 
 export interface AuthenticatedRequest {
@@ -60,6 +64,11 @@ export class JwtAuthGuard implements CanActivate {
       userId: payload.sub,
       roles: Array.isArray(payload.roles) ? payload.roles.map(String) : [],
       permissions: Array.isArray(payload.permissions) ? payload.permissions.map(String) : [],
+      patientId:
+        typeof payload.patientId === 'string' && UUID_PATTERN.test(payload.patientId) ? payload.patientId : undefined,
+      branchIds: Array.isArray(payload.branchIds)
+        ? payload.branchIds.filter((b): b is string => typeof b === 'string' && UUID_PATTERN.test(b))
+        : [],
     };
     return true;
   }

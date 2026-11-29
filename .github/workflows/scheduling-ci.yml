@@ -58,11 +58,13 @@ jobs:
           cache: npm
           cache-dependency-path: service/scheduling-service/package-lock.json
 
-      - name: Generate a throwaway JWT signing key
+      - name: Generate throwaway JWT and idempotency keys
         run: |
-          key="$(openssl rand -base64 32)"
-          echo "::add-mask::$key"
-          echo "JWT_SIGNING_KEY=$key" >> "$GITHUB_ENV"
+          for name in JWT_SIGNING_KEY IDEMPOTENCY_ENCRYPTION_KEY; do
+            key="$(openssl rand -base64 32)"
+            echo "::add-mask::$key"
+            echo "$name=$key" >> "$GITHUB_ENV"
+          done
 
       - name: Install dependencies
         run: npm ci

@@ -11,6 +11,9 @@ export interface AppConfig {
   jwt: { issuer: string; audience: string; signingKey: string };
   rateLimit: { max: number; windowMs: number };
   pagination: { defaultSize: number; maxSize: number };
+  timezone: string; // IANA zone of the clinic; groups slot availability by local date.
+  reservation: { holdTtlSeconds: number; expiryJobIntervalMs: number; expiryBatchSize: number };
+  idempotency: { keyVersion: string; encryptionKey: Buffer }; // AES-256-GCM key for stored responses.
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -35,9 +38,27 @@ const FILE_KEYS: FileKey[] = [
   { path: 'rateLimit.windowMs', env: 'RATE_LIMIT_WINDOW_MS', kind: 'int' },
   { path: 'pagination.defaultSize', env: 'PAGINATION_DEFAULT_SIZE', kind: 'int' },
   { path: 'pagination.maxSize', env: 'PAGINATION_MAX_SIZE', kind: 'int' },
+  { path: 'timezone', env: 'TIMEZONE', kind: 'string' },
+  { path: 'reservation.holdTtlSeconds', env: 'RESERVATION_HOLD_TTL_SECONDS', kind: 'int' },
+  { path: 'reservation.expiryJobIntervalMs', env: 'RESERVATION_EXPIRY_INTERVAL_MS', kind: 'int' },
+  { path: 'reservation.expiryBatchSize', env: 'RESERVATION_EXPIRY_BATCH_SIZE', kind: 'int' },
+  { path: 'idempotency.keyVersion', env: 'IDEMPOTENCY_KEY_VERSION', kind: 'string' },
 ];
 
-const SECRET_KEYS: SecretKey[] = [{ env: 'SCHEDULING_DB_URL' }, { env: 'JWT_SIGNING_KEY' }];
+const SECRET_KEYS: SecretKey[] = [
+  { env: 'SCHEDULING_DB_URL' },
+  { env: 'JWT_SIGNING_KEY' },
+  { env: 'IDEMPOTENCY_ENCRYPTION_KEY' },
+];
+
+function isValidTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export type ConfigResult = { ok: true; config: AppConfig } | { ok: false; problems: string[] };
 
@@ -87,6 +108,17 @@ export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResu
     values[key.env] = raw;
   }
 
+  if (typeof values['timezone'] === 'string' && !isValidTimeZone(values['timezone'])) {
+    problems.push(`Invalid config key "timezone": "${values['timezone']}" is not an IANA time zone.`);
+  }
+  let encryptionKey: Buffer | undefined;
+  if (typeof values['IDEMPOTENCY_ENCRYPTION_KEY'] === 'string') {
+    encryptionKey = Buffer.from(values['IDEMPOTENCY_ENCRYPTION_KEY'], 'base64');
+    if (encryptionKey.length !== 32) {
+      problems.push('Invalid secret "IDEMPOTENCY_ENCRYPTION_KEY": must be base64 of exactly 32 bytes (openssl rand -base64 32).');
+    }
+  }
+
   if (problems.length > 0) return { ok: false, problems };
 
   return {
@@ -106,6 +138,16 @@ export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResu
       pagination: {
         defaultSize: values['pagination.defaultSize'] as number,
         maxSize: values['pagination.maxSize'] as number,
+      },
+      timezone: values['timezone'] as string,
+      reservation: {
+        holdTtlSeconds: values['reservation.holdTtlSeconds'] as number,
+        expiryJobIntervalMs: values['reservation.expiryJobIntervalMs'] as number,
+        expiryBatchSize: values['reservation.expiryBatchSize'] as number,
+      },
+      idempotency: {
+        keyVersion: values['idempotency.keyVersion'] as string,
+        encryptionKey: encryptionKey as Buffer,
       },
     },
   };
