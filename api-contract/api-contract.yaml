@@ -5434,6 +5434,8 @@ components:
         - noShowThresholdMinutes
         - allowOnlineCancellation
         - allowOnlineReschedule
+        - defaultSlotDurationMinutes
+        - defaultSlotCapacity
       properties:
         policyId:
           type: string
@@ -5472,6 +5474,16 @@ components:
         allowOnlineReschedule:
           type: boolean
           example: true
+        defaultSlotDurationMinutes:
+          type: integer
+          minimum: 1
+          description: Thời lượng slot mặc định khi lịch Provider không ghi rõ (ADR-002).
+          example: 15
+        defaultSlotCapacity:
+          type: integer
+          minimum: 1
+          description: Capacity slot mặc định khi lịch Provider không ghi rõ.
+          example: 1
         createdAt:
           type: string
           format: date-time
@@ -5825,6 +5837,8 @@ components:
         - noShowThresholdMinutes
         - allowOnlineCancellation
         - allowOnlineReschedule
+        - defaultSlotDurationMinutes
+        - defaultSlotCapacity
       properties:
         maxAdvanceBookingDays:
           type: integer
@@ -5845,6 +5859,12 @@ components:
           type: boolean
         allowOnlineReschedule:
           type: boolean
+        defaultSlotDurationMinutes:
+          type: integer
+          minimum: 1
+        defaultSlotCapacity:
+          type: integer
+          minimum: 1
     UpdateQueuePolicyRequest:
       type: object
       required:
