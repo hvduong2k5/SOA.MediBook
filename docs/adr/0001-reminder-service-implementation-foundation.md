@@ -46,18 +46,22 @@ Group 2 local implementation note: JWT được xác minh trong service bằng J
 
 ### Group 3 — Reminder Events (#47)
 
-- [ ] Đồng bộ tên và payload của toàn bộ 16 event với `event-api.yaml`, `event-matrix.md` và service readmes; không consume `provider.doctor.schedule.changed.v1`.
-- [ ] Tạo durable consumer queues đúng contract, validate payload và dedupe bằng `processed_events` trước ACK.
-- [ ] Commit dữ liệu cục bộ trước ACK; retry theo 5s/30s/5m rồi DLQ; xử lý poison message không lặp vô hạn.
-- [ ] Lập/hủy reminder idempotent; reschedule/cancel hủy job cũ; kiểm tra appointment qua Scheduling trước lúc gửi.
-- [ ] Tra contact qua Consumer API được xác thực; không log PII/PHI; email/SMS chỉ dùng sandbox hoặc disabled.
+- [x] Đồng bộ queue cho event expired giữa `event-api.yaml` và `event-matrix.md`; consumer bind 16 event, không consume `provider.doctor.schedule.changed.v1`.
+- [x] Tạo durable consumer queues, kiểm tra envelope/payload cần thiết và dedupe bằng `processed_events` trước ACK.
+- [x] Commit thay đổi cục bộ trước ACK; retry theo 5s/30s/5m rồi DLQ; lỗi contract được đưa vào DLQ, không loop.
+- [x] Lập/hủy reminder idempotent; event cũ bị loại theo `aggregateVersion`; reschedule/cancel/expired hủy job chưa gửi.
+- [ ] Bật kiểm tra trạng thái appointment qua Scheduling API bằng service URL/token; fallback từ event snapshot nếu dependency timeout.
+- [ ] Contact lookup cần service-token/endpoint contract từ Consumer Service; không log PII/PHI; email/SMS không gọi provider thật.
+- [ ] Chạy RabbitMQ/PostgreSQL integration cases cho duplicate, retry, poison/DLQ, out-of-order, cancel/reschedule và due reminder.
+- [ ] Đồng bộ payload/recipient contract cho `queue.ticket.completed.v1`; hiện chưa có recipient Receptionist nên event chưa thể gửi notification cá nhân.
 
 ### Group 4 — SSE Realtime (#48)
 
-- [ ] Cài authenticated stream, permission + data-scope filtering phía server, payload whitelist và heartbeat 20–30 giây.
-- [ ] Phát projection qua `clinic.realtime`; queue riêng mỗi instance; giới hạn kết nối và rate limit.
-- [ ] Đóng stream khi token hết hạn/revoked; cấu hình Gateway `X-Accel-Buffering: no`.
-- [ ] Không triển khai replay `Last-Event-ID` cho MVP; yêu cầu REST snapshot sau reconnect.
+- [x] Cài authenticated stream, permission + data-scope filtering phía server, payload whitelist và heartbeat 25 giây.
+- [x] Phát projection qua `clinic.realtime`; queue exclusive/auto-delete riêng mỗi instance; giới hạn kết nối và rate limit.
+- [x] Đóng stream khi token hết hạn; response đặt `X-Accel-Buffering: no`.
+- [x] Không triển khai replay `Last-Event-ID` cho MVP; yêu cầu REST snapshot sau reconnect.
+- [ ] Đóng stream tức thì khi token bị thu hồi; chờ Identity Service công bố revocation/introspection contract.
 - [ ] Kiểm thử hai instance, isolation Patient/Doctor/Receptionist, heartbeat, reconnect, 401/403/429.
 
 ### Group 5 — Integration + E2E (#49)
