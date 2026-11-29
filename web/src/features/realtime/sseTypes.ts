@@ -23,7 +23,8 @@ export interface SseFrame {
 export type SnapshotTopic =
   | 'appointments'
   | 'queue-tickets'
-  | 'notifications';
+  | 'notifications'
+  | 'encounters';
 
 /** Callback fired when a snapshot should be refetched. */
 export type OnSnapshotInvalidated = (topics: SnapshotTopic[]) => void;
@@ -35,7 +36,7 @@ export const EVENT_TOPIC_MAP: Record<SseEventType, SnapshotTopic[]> = {
   'queue.ticket.called': ['queue-tickets'],
   'queue.board.updated': ['queue-tickets'],
   'doctor.status.updated': [],
-  'medical-record.published': [],
+  'medical-record.published': ['encounters'],
   'notification.created': ['notifications'],
 };
 
