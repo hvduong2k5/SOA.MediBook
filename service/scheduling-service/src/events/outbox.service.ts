@@ -59,7 +59,8 @@ export class OutboxService {
       correlationId,
       aggregateId: e.aggregateId,
       aggregateVersion,
-      data: e.data,
+      // Optional values that are not known are left out rather than sent as null, as Provider does.
+      data: Object.fromEntries(Object.entries(e.data).filter(([, value]) => value !== null)),
     };
     const headers = { 'x-event-id': eventId, 'x-correlation-id': correlationId, 'content-type': 'application/json' };
     await client.query(

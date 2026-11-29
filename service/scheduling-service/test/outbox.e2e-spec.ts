@@ -148,6 +148,26 @@ describe('Outbox events (#32)', () => {
     expect(row.headers['x-correlation-id']).toBe(res.headers['x-trace-id']);
   });
 
+  it.each([
+    ['a valid x-correlation-id is kept, apart from x-trace-id', 'corr-7f3a.flow_1', 'corr-7f3a.flow_1'],
+    ['an invalid x-correlation-id falls back to x-trace-id', 'bad id with spaces', 'trace-of-request'],
+  ])('%s and echoed (#125, as Clinical/Consumer/Provider)', async (_name, sent, expected) => {
+    const slotId = await futureSlot();
+    const res = await http()
+      .post('/api/v1/appointments')
+      .set('Authorization', desk())
+      .set('Idempotency-Key', idemKey())
+      .set('x-trace-id', 'trace-of-request')
+      .set('x-correlation-id', sent)
+      .send({ slotId, patientId: randomUUID() })
+      .expect(201);
+    expect(res.headers['x-trace-id']).toBe('trace-of-request');
+    expect(res.headers['x-correlation-id']).toBe(expected);
+    const [row] = await outboxFor(ctx.db, res.body.data.appointmentId);
+    expect(row.payload.correlationId).toBe(expected);
+    expect(row.headers['x-correlation-id']).toBe(expected);
+  });
+
   it('converting a HELD reservation also writes AppointmentCreated (bookingSource ONLINE)', async () => {
     const slotId = await futureSlot();
     const patientId = randomUUID();
@@ -249,30 +269,29 @@ describe('Outbox events (#32)', () => {
       source: 'APPOINTMENT',
       ticketNumber: t.ticketCode,
     });
+    // Unknown optional values (no room here) are left out, not sent as null (#125).
     expect(rows[1].payload.data).toEqual({
       ...base,
-      roomId: null,
       ticketNumber: t.ticketCode,
       calledAt: expect.any(String),
       callSequence: 1,
     });
     expect(rows[2].payload.data).toMatchObject({ callSequence: 2 });
-    expect(rows[3].payload.data).toEqual({ ...base, roomId: null, startedAt: expect.any(String) });
+    expect(rows[3].payload.data).toEqual({ ...base, startedAt: expect.any(String) });
     expect(rows[4].payload.data).toEqual({ ...base, completedAt: expect.any(String), completionCode: 'NORMAL' });
 
     // BUSY on call, nothing on recall/start (still BUSY), AVAILABLE on complete.
     const status = await outboxFor(ctx.db, doc);
-    expect(status.map((r) => [r.aggregate_type, r.routing_key, r.payload.data.previousState, r.payload.data.state])).toEqual([
-      ['DOCTOR_OPERATIONAL_STATUS', 'queue.doctor.operational-status.changed.v1', null, 'BUSY'],
+    expect(status.map((r) => [r.aggregate_type, r.routing_key, r.payload.data.previousStatus, r.payload.data.status])).toEqual([
+      ['DOCTOR_OPERATIONAL_STATUS', 'queue.doctor.operational-status.changed.v1', undefined, 'BUSY'],
       ['DOCTOR_OPERATIONAL_STATUS', 'queue.doctor.operational-status.changed.v1', 'BUSY', 'AVAILABLE'],
     ]);
+    // `status` as in realtime-contract.md (#125); no room and no current ticket are left out.
     expect(status[1].payload.data).toEqual({
       doctorId: doc,
       branchId,
-      roomId: null,
-      state: 'AVAILABLE',
-      previousState: 'BUSY',
-      currentQueueTicketId: null,
+      status: 'AVAILABLE',
+      previousStatus: 'BUSY',
       changedAt: expect.any(String),
     });
 
@@ -282,7 +301,7 @@ describe('Outbox events (#32)', () => {
     await put('AVAILABLE').expect(200);
     await put('ON_BREAK').expect(200);
     const after = await outboxFor(ctx.db, doc);
-    expect(after.map((r) => r.payload.data.state)).toEqual(['BUSY', 'AVAILABLE', 'ON_BREAK']);
+    expect(after.map((r) => r.payload.data.status)).toEqual(['BUSY', 'AVAILABLE', 'ON_BREAK']);
     expect(JSON.stringify(after)).not.toMatch(/secret/);
   });
 
