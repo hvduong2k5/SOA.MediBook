@@ -1,8 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import amqp, { ConfirmChannel, ConsumeMessage } from 'amqplib';
 import { DomainEvent, REMINDER_EVENT_QUEUES, validateDomainEvent } from './domain-event';
 import { ReminderEventHandler } from './reminder-event.handler';
+import { RealtimeBroker } from '../realtime/realtime-broker';
 
 const EVENT_EXCHANGE = 'clinic.events';
 const RETURN_EXCHANGE = 'reminder.retry.return';
@@ -21,7 +22,9 @@ export class ReminderEventsConsumer implements OnModuleInit, OnModuleDestroy {
   private reconnectTimer?: NodeJS.Timeout;
   private stopping = false;
 
-  constructor(private readonly config: ConfigService, private readonly handler: ReminderEventHandler) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService,
+    @Inject(ReminderEventHandler) private readonly handler: ReminderEventHandler,
+    @Inject(RealtimeBroker) private readonly realtime: RealtimeBroker) {}
 
   onModuleInit(): void {
     if (this.config.get<string>('REMINDER_RABBITMQ_ENABLED') === 'false') return;
@@ -106,9 +109,10 @@ export class ReminderEventsConsumer implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      const outcome = await this.handler.handle(event);
+      const result = await this.handler.handle(event);
+      await this.realtime.publishDomainEvent(event, result.notifications);
       channel.ack(message);
-      if (outcome === 'duplicate') this.logger.debug(`Duplicate event acknowledged: ${event.eventId}`);
+      if (result.outcome === 'duplicate') this.logger.debug(`Duplicate event acknowledged: ${event.eventId}`);
     } catch {
       this.logger.error(`Event processing failed for ${routingKey}; payload omitted from logs.`);
       await this.retryOrDeadLetter(queue, routingKey, message);

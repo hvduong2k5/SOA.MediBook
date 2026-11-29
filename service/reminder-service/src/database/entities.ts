@@ -67,7 +67,7 @@ export const reminderEntities = [
     status: { type: 'enum', enum: ['PROCESSING', 'SUCCESS', 'IGNORED', 'FAILED'], enumName: 'processed_event_status', default: 'PROCESSING' }, error_message: { type: 'text', nullable: true },
   } }),
   model({ name: 'ReminderEventAggregateVersion', tableName: 'reminder_event_aggregate_versions', columns: {
-    aggregate_id: { type: 'uuid', primary: true }, event_type: { type: 'varchar', length: 160 },
+    aggregate_id: { type: 'uuid', primary: true }, event_type: { type: 'varchar', length: 160, primary: true },
     aggregate_version: { type: 'bigint' }, updated_at: ts(),
   } }),
   model({ name: 'IdempotencyRecord', tableName: 'idempotency_records', columns: {
