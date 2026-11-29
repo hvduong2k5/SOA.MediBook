@@ -1,6 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { DomainEvent } from './domain-event';
+import { RealtimeNotification } from '../realtime/realtime-projection';
+
+export interface EventHandlingResult {
+  outcome: 'processed' | 'duplicate';
+  notifications: RealtimeNotification[];
+}
 
 type Notice = { userId: string; type: string; appointmentId?: string; queueTicketId?: string; encounterId?: string };
 type ReminderTarget = { type: 'APPOINTMENT' | 'FOLLOW_UP'; id: string; userId: string; startsAt: string; timezone: string; appointmentStatus?: string };
@@ -25,7 +31,7 @@ const NOTICE_TEXT: Record<string, [string, string]> = {
 export class ReminderEventHandler {
   constructor(private readonly dataSource: DataSource) {}
 
-  async handle(event: DomainEvent): Promise<'processed' | 'duplicate'> {
+  async handle(event: DomainEvent): Promise<EventHandlingResult> {
     return this.dataSource.transaction(async (manager) => {
       const inserted = await manager.query(
         `INSERT INTO processed_events (consumer_name, event_id, event_type, status)
@@ -33,7 +39,16 @@ export class ReminderEventHandler {
          ON CONFLICT (consumer_name, event_id) DO NOTHING RETURNING event_id`,
         [event.eventId, event.eventType],
       ) as Array<{ event_id: string }>;
-      if (!inserted.length) return 'duplicate';
+      if (!inserted.length) {
+        const existing = await manager.query(
+          `SELECT notification_id, recipient_user_id, notification_type, created_at
+           FROM notifications WHERE source_event_id = $1`, [event.eventId],
+        ) as Array<{ notification_id: string; recipient_user_id: string; notification_type: string; created_at: Date | string }>;
+        return { outcome: 'duplicate', notifications: existing.map((row) => ({
+          notificationId: row.notification_id, userId: row.recipient_user_id,
+          notificationType: row.notification_type, createdAt: new Date(row.created_at).toISOString(),
+        })) };
+      }
       const latest = await manager.query(
         `INSERT INTO reminder_event_aggregate_versions (aggregate_id, event_type, aggregate_version)
          VALUES ($1, $2, $3)
@@ -49,7 +64,7 @@ export class ReminderEventHandler {
            WHERE consumer_name = 'reminder-service' AND event_id = $1`,
           [event.eventId],
         );
-        return 'processed';
+        return { outcome: 'processed', notifications: [] };
       }
 
       const d = event.data;
@@ -115,26 +130,30 @@ export class ReminderEventHandler {
           throw new Error('unsupported_event');
       }
 
-      for (const notice of notices) await this.insertNotification(manager, notice, event);
+      const realtimeNotifications: RealtimeNotification[] = [];
+      for (const notice of notices) {
+        const notification = await this.insertNotification(manager, notice, event);
+        if (notification) realtimeNotifications.push(notification);
+      }
       for (const reminder of reminders) await this.createReminderJobs(manager, reminder, event.eventId);
       await manager.query(
         `UPDATE processed_events SET status = $2, processed_at = now(), error_message = NULL
          WHERE consumer_name = 'reminder-service' AND event_id = $1`,
         [event.eventId, notices.length || reminders.length ? 'SUCCESS' : 'IGNORED'],
       );
-      return 'processed';
+      return { outcome: 'processed', notifications: realtimeNotifications };
     });
   }
 
-  private async insertNotification(manager: EntityManager, notice: Notice, event: DomainEvent): Promise<void> {
+  private async insertNotification(manager: EntityManager, notice: Notice, event: DomainEvent): Promise<RealtimeNotification | undefined> {
     const channel = await manager.query(`SELECT channel_id FROM notification_channels WHERE channel_code = 'IN_APP' AND is_active = TRUE`) as Array<{ channel_id: string }>;
-    if (!channel.length) return;
+    if (!channel.length) return undefined;
     const enabled = await manager.query(
       `SELECT COALESCE((SELECT is_enabled FROM notification_preferences WHERE user_id = $1 AND channel_id = $2), TRUE) AS enabled,
               EXISTS(SELECT 1 FROM opt_outs WHERE user_id = $1 AND channel_id = $2) AS opted_out`,
       [notice.userId, channel[0].channel_id],
     ) as Array<{ enabled: boolean; opted_out: boolean }>;
-    if (!enabled[0]?.enabled || enabled[0]?.opted_out) return;
+    if (!enabled[0]?.enabled || enabled[0]?.opted_out) return undefined;
     const template = await manager.query(
       `SELECT subject_template, body_template FROM notification_templates
        WHERE channel_id = $1 AND template_code = $2 AND is_active = TRUE
@@ -151,9 +170,13 @@ export class ReminderEventHandler {
     await manager.query(
       `INSERT INTO notifications (recipient_user_id, notification_type, title, body, payload, source_event_id, status, sent_at)
        VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'SENT', now())
-       ON CONFLICT (source_event_id, recipient_user_id, notification_type) WHERE source_event_id IS NOT NULL DO NOTHING`,
+       ON CONFLICT (source_event_id, recipient_user_id, notification_type) WHERE source_event_id IS NOT NULL DO NOTHING
+       RETURNING notification_id, recipient_user_id, notification_type, created_at`,
       [notice.userId, notice.type, title, body, JSON.stringify(payload), event.eventId],
-    );
+    ) as Array<{ notification_id: string; recipient_user_id: string; notification_type: string; created_at: Date | string }>;
+    if (!rows[0]) return undefined;
+    return { notificationId: rows[0].notification_id, userId: rows[0].recipient_user_id,
+      notificationType: rows[0].notification_type, createdAt: new Date(rows[0].created_at).toISOString() };
   }
 
   private async createReminderJobs(manager: EntityManager, reminder: ReminderTarget, sourceEventId: string): Promise<void> {

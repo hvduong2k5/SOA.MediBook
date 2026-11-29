@@ -57,10 +57,11 @@ Group 2 local implementation note: JWT được xác minh trong service bằng J
 
 ### Group 4 — SSE Realtime (#48)
 
-- [ ] Cài authenticated stream, permission + data-scope filtering phía server, payload whitelist và heartbeat 20–30 giây.
-- [ ] Phát projection qua `clinic.realtime`; queue riêng mỗi instance; giới hạn kết nối và rate limit.
-- [ ] Đóng stream khi token hết hạn/revoked; cấu hình Gateway `X-Accel-Buffering: no`.
-- [ ] Không triển khai replay `Last-Event-ID` cho MVP; yêu cầu REST snapshot sau reconnect.
+- [x] Cài authenticated stream, permission + data-scope filtering phía server, payload whitelist và heartbeat 25 giây.
+- [x] Phát projection qua `clinic.realtime`; queue exclusive/auto-delete riêng mỗi instance; giới hạn kết nối và rate limit.
+- [x] Đóng stream khi token hết hạn; response đặt `X-Accel-Buffering: no`.
+- [x] Không triển khai replay `Last-Event-ID` cho MVP; yêu cầu REST snapshot sau reconnect.
+- [ ] Đóng stream tức thì khi token bị thu hồi; chờ Identity Service công bố revocation/introspection contract.
 - [ ] Kiểm thử hai instance, isolation Patient/Doctor/Receptionist, heartbeat, reconnect, 401/403/429.
 
 ### Group 5 — Integration + E2E (#49)

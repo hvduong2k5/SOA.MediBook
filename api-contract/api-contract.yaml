@@ -446,13 +446,14 @@ paths:
       summary: Mở SSE stream theo principal và data scope
       description: >-
         Gọi bằng fetch() + ReadableStream với Bearer token; không truyền token hoặc actor ID trong query.
-        Server chỉ stream event whitelist cho permission và scope của principal. Thành công trả text/event-stream;
+        Server chỉ stream event whitelist cho permission và scope của principal. Identity token phải có exp; các claim patientId,
+        doctorId và branchIds xác định phạm vi được cấp. Thành công trả text/event-stream;
         gửi retry: 5000 và heartbeat comment : ping mỗi 20–30 giây. Sau reconnect client bắt buộc lấy REST snapshot;
         MVP không hỗ trợ replay Last-Event-ID. Gateway phải tắt response buffering.
       tags: [Notifications & reminders]
       x-owner-service: Reminder & Notification Service
       x-required-permissions: [realtime.*.subscribe]
-      x-sse-source-permissions: [notification.read.self, queue.read.self, queue.read.assigned, queue.read.all, medical_record.read.self]
+      x-sse-source-permissions: [notification.read.self, scheduling.read, appointment.read.self, queue.read.self, queue.read.assigned, queue.read.all, medical_record.read.self]
       x-data-scope: REQUIRED
       x-idempotency-required: false
       x-sse-events:

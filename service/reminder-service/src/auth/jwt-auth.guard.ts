@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { Request } from 'express';
 import type { Principal } from './auth.types';
 
-type Claims = { sub?: unknown; permissions?: unknown; dataScopes?: unknown; scope?: unknown };
+type Claims = { sub?: unknown; permissions?: unknown; dataScopes?: unknown; scope?: unknown; patientId?: unknown; doctorId?: unknown; branchIds?: unknown; exp?: unknown };
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -43,11 +43,15 @@ export class JwtAuthGuard implements CanActivate {
       const { payload } = await jwtVerify(token, key, { issuer, audience, algorithms });
       const claims = payload as Claims;
       const userId = typeof claims.sub === 'string' ? claims.sub : '';
-      if (!isUuid(userId)) throw new Error('sub claim missing or invalid');
+      if (!isUuid(userId) || typeof claims.exp !== 'number') throw new Error('sub or exp claim missing or invalid');
       const permissions = stringArray(claims.permissions);
       const dataScopes = Array.isArray(claims.dataScopes) ? stringArray(claims.dataScopes)
         : typeof claims.scope === 'string' ? claims.scope.split(/\s+/).filter(Boolean) : [];
-      request.user = { userId, permissions, dataScopes };
+      request.user = {
+        userId, permissions, dataScopes,
+        patientId: optionalUuid(claims.patientId), doctorId: optionalUuid(claims.doctorId),
+        branchIds: uuidArray(claims.branchIds), expiresAt: claims.exp * 1000,
+      };
       return true;
     } catch {
       throw new UnauthorizedException({ code: 'INVALID_TOKEN', message: 'Bearer token is invalid or expired.' });
@@ -66,4 +70,12 @@ function stringArray(value: unknown): string[] {
 
 function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function optionalUuid(value: unknown): string | undefined {
+  return typeof value === 'string' && isUuid(value) ? value : undefined;
+}
+
+function uuidArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string' && isUuid(entry)) : [];
 }

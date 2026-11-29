@@ -1,6 +1,6 @@
 # Reminder & Notification Service
 
-> Trạng thái: Group 1 (#43 Contract + #44 Database) và Group 2 (#45 Inbox/Preferences + #46 Admin Channels/Templates) đã implement local; chưa commit/push. Consumers và SSE runtime thuộc Group 3–4.
+> Trạng thái: Contract/database, notification APIs, RabbitMQ consumers, reminder worker và SSE runtime đã được triển khai trên các feature branch; RabbitMQ/PostgreSQL integration và E2E còn chờ kiểm chứng.
 > Stack: NestJS 11, TypeScript, PostgreSQL 16, TypeORM 0.3; RabbitMQ 4 cho môi trường phát triển.
 
 ## Trách nhiệm
@@ -42,7 +42,7 @@ npm run migration:show
 npm run migration:run
 ```
 
-Để gọi API protected, cấu hình `REMINDER_JWT_ISSUER`, `REMINDER_JWT_AUDIENCE` và một trong `REMINDER_JWKS_URL` (JWKS RS256/ES256) hoặc `REMINDER_JWT_HS256_SECRET` (chỉ local/test; base64url, tối thiểu 32 byte). Token phải có `sub` là UUID, `permissions` là mảng permission code và `dataScopes` là mảng scope. Admin channel/template cần scope `GLOBAL` hoặc `REQUIRED`; self API luôn dùng `sub` làm owner. Khi Identity Service công bố JWKS/claim contract, cập nhật các giá trị này theo issuer thực tế.
+Để gọi API protected, cấu hình `REMINDER_JWT_ISSUER`, `REMINDER_JWT_AUDIENCE` và một trong `REMINDER_JWKS_URL` (JWKS RS256/ES256) hoặc `REMINDER_JWT_HS256_SECRET` (chỉ local/test; base64url, tối thiểu 32 byte). Token phải có `sub` là UUID, `exp`, `permissions` là mảng permission code và `dataScopes` là mảng scope. Realtime cần thêm claim actor `patientId`, `doctorId` hoặc `branchIds` tương ứng với scope; Identity chưa công bố claim contract/JWKS tích hợp nên cần xác nhận khi nối môi trường thật. Admin channel/template cần scope `GLOBAL` hoặc `REQUIRED`; self API luôn dùng `sub` làm owner.
 
 Protected operations: inbox GET/list/read/read-all, preference GET/replace, channel GET/list/create/update và template GET/list/create/update. Create channel/template yêu cầu `Idempotency-Key`. Template mới tạo version kế tiếp và vô hiệu hóa version đang active; nội dung cũ vẫn giữ nguyên. Placeholder cho phép: `appointmentDate`, `appointmentTime`, `clinicName`, `doctorDisplayName`, `patientDisplayName`, `deepLink`. `notification_channels.secret_reference` chỉ lưu URI tham chiếu secret manager; API chỉ trả `secretConfigured`. Config JSONB từ API từ chối key có tên gợi ý secret/password/token/credential/private key.
 
@@ -73,6 +73,11 @@ npm run test:integration
 | `REMINDER_RABBITMQ_URL` | `amqp://guest:guest@localhost:5673` | Broker local cho Group 3/4 |
 | `REMINDER_RABBITMQ_ENABLED` | `true` | Tắt consumer bằng `false` trong môi trường chỉ cần REST API |
 | `REMINDER_RABBITMQ_PREFETCH` | `1` | Số delivery chưa ACK trên mỗi channel |
+| `REMINDER_SSE_MAX_CONNECTIONS` | `500` | Giới hạn stream đồng thời trên mỗi instance |
+| `REMINDER_SSE_MAX_PER_USER` | `3` | Giới hạn stream đồng thời cho một principal trên mỗi instance |
+| `REMINDER_SSE_MAX_PER_IP` | `20` | Giới hạn stream đồng thời từ một địa chỉ IP trên mỗi instance |
+| `REMINDER_SSE_RATE_LIMIT_PER_MINUTE` | `10` | Số lần mở stream tối đa mỗi phút theo principal |
+| `REMINDER_SSE_MAX_EVENT_BYTES` | `16384` | Kích thước tối đa của projection SSE |
 | `REMINDER_WORKER_ENABLED` | `true` | Tắt due-reminder worker bằng `false` |
 | `REMINDER_WORKER_POLL_MS` | `1000` | Chu kỳ claim job đến hạn |
 | `REMINDER_SCHEDULING_API_URL` | — | Base URL service nội bộ; worker gọi `GET /v1/appointments/{appointmentId}` trước khi gửi reminder |
@@ -88,11 +93,21 @@ npm run test:integration
 - Hoàn thiện `components.messages`/`components.schemas` cho hai event Clinical còn thiếu; các schema còn lại dựa trên payload examples đã công bố. Consumer Service/Scheduling Service chưa có service-token contract đã chốt; cấu hình token/endpoint thật khi các service công bố cách xác thực.
 - `queue.ticket.completed.v1` chưa thể gửi riêng cho Receptionist: payload hiện không có `receptionistUserId`/recipient list và chưa có API tra recipient theo branch. Event được dedupe và đánh dấu `IGNORED` thay vì đoán người nhận. Broker integration/retry/reorder tests chưa chạy trong bước này.
 
+## SSE realtime
+
+- `GET /api/v1/realtime/stream` xác thực Bearer JWT ở Reminder Service; token phải có `exp`. Stream không nhận query parameters, không hỗ trợ replay `Last-Event-ID`, gửi `retry: 5000` và heartbeat `: ping` mỗi 25 giây.
+- Subscription yêu cầu permission `realtime.*.subscribe`, permission đọc nguồn và `dataScopes` phù hợp. Patient tự khớp `patientId` claim; doctor khớp `doctorId`; Receptionist khớp `branchIds`; Admin cần `GLOBAL`. Projection được tạo bằng field allowlist trước khi publish.
+- Mỗi instance tạo queue RabbitMQ riêng, exclusive và auto-delete, bind vào exchange fanout `clinic.realtime`; vì vậy một projection được chuyển tới mọi instance đang giữ stream. Event domain chỉ ACK sau khi publish được broker confirm.
+- Hạn mức connection/rate được áp dụng riêng trên từng instance. Token hết hạn sẽ đóng stream. Identity chưa công bố cơ chế thu hồi JWT/introspection, nên việc đóng stream ngay khi token bị thu hồi còn chờ contract đó.
+- Response SSE đặt `X-Accel-Buffering: no`; deployment Gateway/reverse proxy vẫn cần giữ header này và tắt buffering cho endpoint.
+- Khi reconnect, client phải tải REST snapshot; stream không lưu lịch sử. RabbitMQ topology hai instance và permission-isolation chưa được kiểm thử tích hợp.
+
 ## Việc còn lại
 
 - [x] Chạy lint OpenAPI và xác nhận toàn bộ `$ref`.
 - [x] Chạy migration từ PostgreSQL rỗng, rollback, kiểm tra entity/schema parity và unique constraints.
 - [x] Group 2: implement notification/preferences/admin APIs; kiểm chứng typecheck/build và HTTP auth/ownership/validation tests.
-- [ ] Group 3: consume RabbitMQ domain events và tạo reminders.
-- [ ] Group 4: triển khai SSE fan-out và authorization runtime.
+- [x] Group 3: consume RabbitMQ domain events và tạo reminders (integration chưa chạy).
+- [x] Group 4: triển khai SSE fan-out, authorization runtime, giới hạn connection và payload allowlist.
+- [ ] Group 4: đóng stream khi JWT bị thu hồi; chờ Identity Service công bố introspection/revocation contract.
 - [ ] Group 5: integration/E2E tests với PostgreSQL và RabbitMQ thật.
