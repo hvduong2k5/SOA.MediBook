@@ -5,31 +5,58 @@ export interface TokenPairState {
 
 type SessionExpiredListener = () => void;
 
+const REFRESH_TOKEN_STORAGE_KEY = 'medibook.rt';
+
 /**
- * In-memory token store.
- * Security rule: NEVER persist access/refresh tokens or PII in localStorage/sessionStorage.
+ * Token store (see docs/adr/ADR-001-web-token-storage.md):
+ * - Access token is kept strictly in memory.
+ * - Refresh token is kept in memory + sessionStorage (never localStorage)
+ *   until Gateway/Identity enables httpOnly cookie refresh.
  */
-let currentTokens: TokenPairState | null = null;
+let currentAccessToken: string | null = null;
+let currentRefreshToken: string | null = null;
 const sessionExpiredListeners = new Set<SessionExpiredListener>();
+
+function readSessionRefreshToken(): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.sessionStorage.getItem(REFRESH_TOKEN_STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionRefreshToken(token: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (token) {
+      window.sessionStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(REFRESH_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
 
 export const tokenStore = {
   getAccessToken(): string | null {
-    return currentTokens?.accessToken ?? null;
+    return currentAccessToken;
   },
 
   getRefreshToken(): string | null {
-    return currentTokens?.refreshToken ?? null;
+    return currentRefreshToken ?? readSessionRefreshToken();
   },
 
   setTokens(tokens: TokenPairState): void {
-    currentTokens = {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-    };
+    currentAccessToken = tokens.accessToken;
+    currentRefreshToken = tokens.refreshToken;
+    writeSessionRefreshToken(tokens.refreshToken);
   },
 
   clear(): void {
-    currentTokens = null;
+    currentAccessToken = null;
+    currentRefreshToken = null;
+    writeSessionRefreshToken(null);
   },
 
   onSessionExpired(listener: SessionExpiredListener): () => void {
@@ -40,7 +67,7 @@ export const tokenStore = {
   },
 
   notifySessionExpired(): void {
-    currentTokens = null;
+    this.clear();
     for (const listener of sessionExpiredListeners) {
       listener();
     }

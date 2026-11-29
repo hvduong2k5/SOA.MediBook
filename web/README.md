@@ -74,6 +74,7 @@ export function ExampleAction() {
 ```
 
 ## 3. Quy ước bắt buộc
+- **CSS tách file:** không dùng inline `style={{ ... }}` trong JSX; khai báo class trong file `.css` riêng cạnh component/page (chỉ trừ giá trị động tính toán runtime như `width`/`height` của `Skeleton`).
 - **Single source of truth:** trạng thái nghiệp vụ lấy từ REST; SSE chỉ báo hiệu thay đổi để refetch snapshot.
 - **Bảo mật:** không lưu access/refresh token hoặc PII vào `localStorage`/`sessionStorage`; không log token/PHI.
 - **Lỗi API:** map thông báo theo `code` trong Problem Details (`application/problem+json`), không so sánh chuỗi message.
