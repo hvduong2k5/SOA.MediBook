@@ -21,6 +21,7 @@ interface AuthContextValue {
   user: CurrentUser | null;
   isAuthenticated: boolean;
   isInitializing: boolean;
+  getAccessToken: () => Promise<string | null>;
   login: (payload: LoginRequest) => Promise<string>;
   register: (payload: RegisterRequest) => Promise<string>;
   logout: () => Promise<void>;
@@ -159,16 +160,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionExpiredOpen(false);
   };
 
+  const getAccessToken = useCallback(async (): Promise<string | null> => {
+    const existing = tokenStore.getAccessToken();
+    if (existing) return existing;
+    const refreshToken = tokenStore.getRefreshToken();
+    if (!refreshToken) return null;
+    try {
+      const refreshed = await authApi.refresh(refreshToken);
+      tokenStore.setTokens({
+        accessToken: refreshed.data.accessToken,
+        refreshToken: refreshed.data.refreshToken,
+      });
+      return refreshed.data.accessToken;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       isAuthenticated: Boolean(user),
       isInitializing,
+      getAccessToken,
       login,
       register,
       logout,
     }),
-    [user, isInitializing, login, register, logout],
+    [user, isInitializing, getAccessToken, login, register, logout],
   );
 
   return (
