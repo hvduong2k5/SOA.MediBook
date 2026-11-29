@@ -1,6 +1,9 @@
 import type {
   AppNotification,
   Appointment,
+  EmergencyContact,
+  PatientAddress,
+  PatientContact,
   PatientProfile,
   PublishedEncounter,
   QueueTicket,
@@ -21,6 +24,7 @@ export const mockPatientProfiles: PatientProfile[] = [
     gender: 'MALE',
     phone: '0901234567',
     address: '120 Nguyễn Đình Chiểu, Quận 1, TP. HCM',
+    status: 'ACTIVE',
   },
   {
     id: OTHER_PATIENT_ID,
@@ -30,6 +34,49 @@ export const mockPatientProfiles: PatientProfile[] = [
     dateOfBirth: '1988-08-20',
     gender: 'FEMALE',
     phone: '0999888777',
+    status: 'ACTIVE',
+  },
+];
+
+export const mockPatientContacts: PatientContact[] = [
+  {
+    id: 'c0000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    type: 'PHONE',
+    value: '0901234567',
+    label: 'Di động chính',
+    isPrimary: true,
+  },
+  {
+    id: 'c0000000-0000-4000-8000-000000000002',
+    patientId: DEMO_PATIENT_ID,
+    type: 'EMAIL',
+    value: 'patient.demo@medibook.local',
+    label: 'Email cá nhân',
+    isPrimary: true,
+  },
+];
+
+export const mockPatientAddresses: PatientAddress[] = [
+  {
+    id: 'd0000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    line1: '120 Nguyễn Đình Chiểu',
+    ward: 'Phường Võ Thị Sáu',
+    district: 'Quận 3',
+    city: 'TP. Hồ Chí Minh',
+    isPrimary: true,
+  },
+];
+
+export const mockEmergencyContacts: EmergencyContact[] = [
+  {
+    id: 'e0000000-0000-4000-8000-000000000001',
+    patientId: DEMO_PATIENT_ID,
+    fullName: 'Nguyễn Thị Bình',
+    relationship: 'Vợ/Chồng',
+    phone: '0912345678',
+    isPrimary: true,
   },
 ];
 

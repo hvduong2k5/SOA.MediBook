@@ -1,6 +1,14 @@
 import { http, HttpResponse } from 'msw';
 import { env } from '@/lib/env';
-import type { LoginRequest, RefreshRequest, RegisterRequest } from '@/api/types';
+import type {
+  LoginRequest,
+  RefreshRequest,
+  RegisterRequest,
+  UpdatePatientRequest,
+  UpsertEmergencyContactRequest,
+  UpsertPatientAddressRequest,
+  UpsertPatientContactRequest,
+} from '@/api/types';
 import {
   makeMockTokensForEmail,
   mockCurrentUser,
@@ -16,7 +24,10 @@ import {
 } from '@/mocks/fixtures/catalog';
 import {
   mockAppointments,
+  mockEmergencyContacts,
   mockNotifications,
+  mockPatientAddresses,
+  mockPatientContacts,
   mockPatientProfiles,
   mockPublishedEncounters,
   mockQueueTickets,
@@ -32,6 +43,27 @@ function resolveUserFromToken(authHeader: string | null) {
     return mockUsersByEmail[email] ?? mockCurrentUser;
   }
   return mockCurrentUser;
+}
+
+function requireSelfOrStaffPatient(authHeader: string | null, patientId: string) {
+  const user = resolveUserFromToken(authHeader);
+  if (!user) {
+    return {
+      error: HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    };
+  }
+  if (user.roles.includes('PATIENT') && user.patientId !== patientId) {
+    return {
+      error: HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền truy cập hồ sơ bệnh nhân khác.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      ),
+    };
+  }
+  return { user };
 }
 
 /**
@@ -297,6 +329,272 @@ export const handlers = [
     }
     return HttpResponse.json({ data: profile, requestId: 'mock-req-patient-me' });
   }),
+
+  http.get(`${base}/api/v1/patients/:patientId`, ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const profile = mockPatientProfiles.find((p) => p.id === patientId);
+    if (!profile) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy bệnh nhân.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({ data: profile, requestId: 'mock-req-patient-get' });
+  }),
+
+  http.patch(`${base}/api/v1/patients/:patientId`, async ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const body = (await request.json()) as UpdatePatientRequest;
+    const profile = mockPatientProfiles.find((p) => p.id === patientId);
+    if (!profile) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy bệnh nhân.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (body.fullName !== undefined && !body.fullName.trim()) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Họ tên không được để trống.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    Object.assign(profile, body);
+    return HttpResponse.json({ data: profile, requestId: 'mock-req-patient-patch' });
+  }),
+
+  http.get(`${base}/api/v1/patients/:patientId/contacts`, ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const items = mockPatientContacts.filter((c) => c.patientId === patientId);
+    return HttpResponse.json({ items, page: 1, pageSize: 20, total: items.length });
+  }),
+
+  http.post(`${base}/api/v1/patients/:patientId/contacts`, async ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const body = (await request.json()) as UpsertPatientContactRequest;
+    const dup = mockPatientContacts.find(
+      (c) => c.patientId === patientId && c.type === body.type && c.value === body.value,
+    );
+    if (dup) {
+      return HttpResponse.json(
+        { status: 409, code: 'DUPLICATE_CONTACT', detail: 'Thông tin liên hệ đã tồn tại.' },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (body.isPrimary) {
+      for (const c of mockPatientContacts) {
+        if (c.patientId === patientId && c.type === body.type) c.isPrimary = false;
+      }
+    }
+    const created = {
+      id: `c-${Date.now()}`,
+      patientId,
+      type: body.type,
+      value: body.value,
+      label: body.label,
+      isPrimary: Boolean(body.isPrimary),
+    };
+    mockPatientContacts.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-contact-create' }, { status: 201 });
+  }),
+
+  http.patch(
+    `${base}/api/v1/patients/:patientId/contacts/:contactId`,
+    async ({ request, params }) => {
+      const patientId = String(params.patientId);
+      const contactId = String(params.contactId);
+      const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+      if (guard.error) return guard.error;
+
+      const body = (await request.json()) as Partial<UpsertPatientContactRequest>;
+      const target = mockPatientContacts.find(
+        (c) => c.id === contactId && c.patientId === patientId,
+      );
+      if (!target) {
+        return HttpResponse.json(
+          { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy liên hệ.' },
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (body.isPrimary) {
+        for (const c of mockPatientContacts) {
+          if (c.patientId === patientId && c.type === target.type) c.isPrimary = false;
+        }
+      }
+      Object.assign(target, body);
+      return HttpResponse.json({ data: target, requestId: 'mock-req-contact-patch' });
+    },
+  ),
+
+  http.delete(`${base}/api/v1/patients/:patientId/contacts/:contactId`, ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const contactId = String(params.contactId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const idx = mockPatientContacts.findIndex(
+      (c) => c.id === contactId && c.patientId === patientId,
+    );
+    if (idx >= 0) mockPatientContacts.splice(idx, 1);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.get(`${base}/api/v1/patients/:patientId/addresses`, ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const items = mockPatientAddresses.filter((a) => a.patientId === patientId);
+    return HttpResponse.json({ items, page: 1, pageSize: 20, total: items.length });
+  }),
+
+  http.post(`${base}/api/v1/patients/:patientId/addresses`, async ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const body = (await request.json()) as UpsertPatientAddressRequest;
+    if (body.isPrimary) {
+      for (const a of mockPatientAddresses) {
+        if (a.patientId === patientId) a.isPrimary = false;
+      }
+    }
+    const created = {
+      id: `d-${Date.now()}`,
+      patientId,
+      line1: body.line1,
+      ward: body.ward,
+      district: body.district,
+      city: body.city,
+      isPrimary: Boolean(body.isPrimary),
+    };
+    mockPatientAddresses.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-address-create' }, { status: 201 });
+  }),
+
+  http.patch(
+    `${base}/api/v1/patients/:patientId/addresses/:addressId`,
+    async ({ request, params }) => {
+      const patientId = String(params.patientId);
+      const addressId = String(params.addressId);
+      const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+      if (guard.error) return guard.error;
+
+      const body = (await request.json()) as Partial<UpsertPatientAddressRequest>;
+      const target = mockPatientAddresses.find(
+        (a) => a.id === addressId && a.patientId === patientId,
+      );
+      if (!target) {
+        return HttpResponse.json(
+          { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy địa chỉ.' },
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (body.isPrimary) {
+        for (const a of mockPatientAddresses) {
+          if (a.patientId === patientId) a.isPrimary = false;
+        }
+      }
+      Object.assign(target, body);
+      return HttpResponse.json({ data: target, requestId: 'mock-req-address-patch' });
+    },
+  ),
+
+  http.delete(`${base}/api/v1/patients/:patientId/addresses/:addressId`, ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const addressId = String(params.addressId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const idx = mockPatientAddresses.findIndex(
+      (a) => a.id === addressId && a.patientId === patientId,
+    );
+    if (idx >= 0) mockPatientAddresses.splice(idx, 1);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.get(`${base}/api/v1/patients/:patientId/emergency-contacts`, ({ request, params }) => {
+    const patientId = String(params.patientId);
+    const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+    if (guard.error) return guard.error;
+
+    const items = mockEmergencyContacts.filter((e) => e.patientId === patientId);
+    return HttpResponse.json({ items, page: 1, pageSize: 20, total: items.length });
+  }),
+
+  http.post(
+    `${base}/api/v1/patients/:patientId/emergency-contacts`,
+    async ({ request, params }) => {
+      const patientId = String(params.patientId);
+      const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+      if (guard.error) return guard.error;
+
+      const body = (await request.json()) as UpsertEmergencyContactRequest;
+      const created = {
+        id: `e-${Date.now()}`,
+        patientId,
+        fullName: body.fullName,
+        relationship: body.relationship,
+        phone: body.phone,
+        isPrimary: Boolean(body.isPrimary),
+      };
+      mockEmergencyContacts.push(created);
+      return HttpResponse.json(
+        { data: created, requestId: 'mock-req-emergency-create' },
+        { status: 201 },
+      );
+    },
+  ),
+
+  http.patch(
+    `${base}/api/v1/patients/:patientId/emergency-contacts/:emergencyContactId`,
+    async ({ request, params }) => {
+      const patientId = String(params.patientId);
+      const emergencyContactId = String(params.emergencyContactId);
+      const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+      if (guard.error) return guard.error;
+
+      const body = (await request.json()) as Partial<UpsertEmergencyContactRequest>;
+      const target = mockEmergencyContacts.find(
+        (e) => e.id === emergencyContactId && e.patientId === patientId,
+      );
+      if (!target) {
+        return HttpResponse.json(
+          { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy liên hệ khẩn cấp.' },
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      Object.assign(target, body);
+      return HttpResponse.json({ data: target, requestId: 'mock-req-emergency-patch' });
+    },
+  ),
+
+  http.delete(
+    `${base}/api/v1/patients/:patientId/emergency-contacts/:emergencyContactId`,
+    ({ request, params }) => {
+      const patientId = String(params.patientId);
+      const emergencyContactId = String(params.emergencyContactId);
+      const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
+      if (guard.error) return guard.error;
+
+      const idx = mockEmergencyContacts.findIndex(
+        (e) => e.id === emergencyContactId && e.patientId === patientId,
+      );
+      if (idx >= 0) mockEmergencyContacts.splice(idx, 1);
+      return new HttpResponse(null, { status: 204 });
+    },
+  ),
 
   http.get(`${base}/api/v1/appointments`, ({ request }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
