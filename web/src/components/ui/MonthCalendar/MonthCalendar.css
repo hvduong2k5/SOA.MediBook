@@ -1,0 +1,108 @@
+.ui-calendar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ui-calendar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ui-calendar__month {
+  font-weight: 700;
+  color: var(--color-navy);
+  font-size: var(--text-sm);
+}
+
+.ui-calendar__nav {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ui-calendar__nav:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.ui-calendar__weekdays,
+.ui-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.ui-calendar__weekdays {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  text-align: center;
+  font-weight: 600;
+}
+
+.ui-calendar__day {
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.ui-calendar__day:hover:not(:disabled):not(.ui-calendar__day--selected) {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+.ui-calendar__day--selected {
+  background: var(--color-primary);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 4px 12px -2px rgba(29, 78, 216, 0.45);
+}
+
+.ui-calendar__day:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+}
+
+.ui-calendar__legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.ui-calendar__legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-calendar__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  display: inline-block;
+}
+
+.ui-calendar__dot--selected {
+  background: var(--color-primary);
+}
+
+.ui-calendar__dot--available {
+  background: var(--color-success);
+}

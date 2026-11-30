@@ -682,11 +682,173 @@
   margin: 4px 0;
 }
 
+.booking-timer-box__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.booking-timer-box__hint {
+  margin: 4px 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-warning);
+  line-height: 1.45;
+}
+
 .booking-security-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font-size: 0.6875rem;
   color: var(--color-text-muted);
   text-align: center;
   margin: 0;
+}
+
+/* Step 3: calendar + slot picker */
+.booking-context-bar__active {
+  color: var(--color-primary);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.booking-picker {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-5);
+}
+
+@media (min-width: 900px) {
+  .booking-picker {
+    grid-template-columns: minmax(260px, 320px) 1fr;
+  }
+}
+
+.booking-picker__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.booking-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.booking-picker__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-navy);
+}
+
+.booking-picker__hint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.booking-picker__room {
+  margin: 0;
+}
+
+.booking-back-action {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.booking-back-action .ui-btn {
+  padding-left: 0;
+}
+
+/* Booking summary aside */
+.booking-summary-card__doctor {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.booking-summary-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.booking-summary-card__chips em {
+  font-style: normal;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  padding: 3px 8px;
+}
+
+.booking-summary-block__value--lg {
+  font-size: var(--text-lg);
+}
+
+.booking-summary-card__time {
+  font-size: var(--text-sm);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.booking-summary-card__address {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.booking-summary-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary-soft);
+  border: 1px solid #bfdbfe;
+  color: var(--color-primary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.booking-summary-slot__icon {
+  font-size: var(--text-xs);
+}
+
+.booking-summary-price {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.booking-summary-price strong {
+  font-size: var(--text-base);
+  color: var(--color-navy);
+}
+
+.booking-summary-card__cta {
+  width: 100%;
 }
 
 .notifications-layout {
