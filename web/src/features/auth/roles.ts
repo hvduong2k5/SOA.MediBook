@@ -55,6 +55,7 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
 
   return [
     { label: 'Tổng quan', href: '/patient/dashboard', active: active('/patient/dashboard') },
+    { label: 'Đặt lịch khám', href: '/patient/book', active: active('/patient/book') },
     { label: 'Hồ sơ cá nhân', href: '/patient/profile', active: active('/patient/profile') },
     { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
   ];

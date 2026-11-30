@@ -1,6 +1,14 @@
 import { apiClient } from '@/api/client';
-import type { PaginatedResponse } from '@/types/common';
-import type { Appointment } from '@/api/types';
+import { generateUuid } from '@/lib/correlation';
+import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import type {
+  Appointment,
+  ConvertSlotReservationRequest,
+  CreateAppointmentRequest,
+  CreateSlotReservationRequest,
+  SlotAvailabilityItem,
+  SlotReservation,
+} from '@/api/types';
 
 export const appointmentsApi = {
   listAppointments(params?: {
@@ -16,5 +24,51 @@ export const appointmentsApi = {
     return apiClient.get<PaginatedResponse<Appointment>>(
       `/api/v1/appointments${qs ? `?${qs}` : ''}`,
     );
+  },
+
+  getSlotAvailability(params: {
+    doctorId: string;
+    date: string;
+    branchId?: string;
+  }): Promise<PaginatedResponse<SlotAvailabilityItem>> {
+    const search = new URLSearchParams({
+      doctorId: params.doctorId,
+      date: params.date,
+    });
+    if (params.branchId) search.set('branchId', params.branchId);
+    return apiClient.get<PaginatedResponse<SlotAvailabilityItem>>(
+      `/api/v1/slots/availability?${search.toString()}`,
+      { skipAuth: true },
+    );
+  },
+
+  createSlotReservation(
+    payload: CreateSlotReservationRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<DataEnvelope<SlotReservation>> {
+    return apiClient.post<DataEnvelope<SlotReservation>>('/api/v1/slot-reservations', payload, {
+      idempotencyKey,
+    });
+  },
+
+  convertSlotReservation(
+    reservationId: string,
+    payload: ConvertSlotReservationRequest = {},
+    idempotencyKey = generateUuid(),
+  ): Promise<DataEnvelope<Appointment>> {
+    return apiClient.post<DataEnvelope<Appointment>>(
+      `/api/v1/slot-reservations/${encodeURIComponent(reservationId)}/convert`,
+      payload,
+      { idempotencyKey },
+    );
+  },
+
+  createAppointment(
+    payload: CreateAppointmentRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<DataEnvelope<Appointment>> {
+    return apiClient.post<DataEnvelope<Appointment>>('/api/v1/appointments', payload, {
+      idempotencyKey,
+    });
   },
 };

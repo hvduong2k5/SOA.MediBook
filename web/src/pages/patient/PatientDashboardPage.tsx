@@ -170,8 +170,13 @@ export function PatientDashboardPage() {
       </section>
 
       <div className="patient-quick-actions" aria-label="Thao tác nhanh">
+        <Link to="/patient/book">
+          <Button size="sm">Đặt lịch khám ngay</Button>
+        </Link>
         <Link to="/doctors">
-          <Button size="sm">Tìm bác sĩ & Đặt lịch</Button>
+          <Button variant="outline" size="sm">
+            Tìm bác sĩ
+          </Button>
         </Link>
         <Link to="/specialties">
           <Button variant="outline" size="sm">

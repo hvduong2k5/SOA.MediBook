@@ -1,9 +1,15 @@
 import { http, HttpResponse } from 'msw';
 import { env } from '@/lib/env';
 import type {
+  Appointment,
+  ConvertSlotReservationRequest,
+  CreateAppointmentRequest,
+  CreateSlotReservationRequest,
   LoginRequest,
   RefreshRequest,
   RegisterRequest,
+  SlotAvailabilityItem,
+  SlotReservation,
   UpdatePatientRequest,
   UpsertEmergencyContactRequest,
   UpsertPatientAddressRequest,
@@ -64,6 +70,49 @@ function requireSelfOrStaffPatient(authHeader: string | null, patientId: string)
     };
   }
   return { user };
+}
+
+const mockSlotReservations: SlotReservation[] = [];
+const mockIdempotencyCache = new Map<string, Appointment | SlotReservation>();
+
+function buildMockSlots(doctorId: string, date: string): SlotAvailabilityItem[] {
+  const doc = mockDoctors.find((d) => d.id === doctorId) ?? mockDoctors[0]!;
+  const branchId = doc.branchIds[0] ?? '20000000-0000-4000-8000-000000000001';
+  return [
+    {
+      slotId: `slot-${doctorId}-${date}-0800`,
+      doctorId,
+      branchId,
+      date,
+      startTime: '08:00',
+      endTime: '08:30',
+      remaining: 2,
+      status: 'AVAILABLE',
+      priceVnd: 250000,
+    },
+    {
+      slotId: `slot-${doctorId}-${date}-0830`,
+      doctorId,
+      branchId,
+      date,
+      startTime: '08:30',
+      endTime: '09:00',
+      remaining: 1,
+      status: 'AVAILABLE',
+      priceVnd: 250000,
+    },
+    {
+      slotId: `slot-${doctorId}-${date}-0900`,
+      doctorId,
+      branchId,
+      date,
+      startTime: '09:00',
+      endTime: '09:30',
+      remaining: 0,
+      status: 'BOOKED',
+      priceVnd: 250000,
+    },
+  ];
 }
 
 /**
@@ -664,5 +713,154 @@ export const handlers = [
       pageSize: 20,
       total: items.length,
     });
+  }),
+
+  http.get(`${base}/api/v1/slots/availability`, ({ request }) => {
+    const url = new URL(request.url);
+    const doctorId = url.searchParams.get('doctorId') ?? '40000000-0000-4000-8000-000000000001';
+    const date = url.searchParams.get('date') ?? new Date().toISOString().slice(0, 10);
+    const items = buildMockSlots(doctorId, date);
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 50,
+      total: items.length,
+    });
+  }),
+
+  http.post(`${base}/api/v1/slot-reservations`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const idemKey = request.headers.get('idempotency-key');
+    if (idemKey && mockIdempotencyCache.has(`res:${idemKey}`)) {
+      return HttpResponse.json(
+        { data: mockIdempotencyCache.get(`res:${idemKey}`), requestId: 'mock-req-res-idem' },
+        { status: 201 },
+      );
+    }
+
+    const body = (await request.json()) as CreateSlotReservationRequest;
+    const slots = buildMockSlots(body.doctorId, body.date);
+    const slot = slots.find((s) => s.slotId === body.slotId);
+    if (!slot || slot.status !== 'AVAILABLE' || slot.remaining <= 0) {
+      return HttpResponse.json(
+        {
+          status: 409,
+          code: 'SLOT_ALREADY_BOOKED',
+          detail: 'Khung giờ này vừa được đặt bởi người khác.',
+        },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const reservation: SlotReservation = {
+      reservationId: `res-${Date.now()}`,
+      slotId: body.slotId,
+      doctorId: body.doctorId,
+      date: body.date,
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+      expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+      status: 'HELD',
+    };
+    mockSlotReservations.push(reservation);
+    if (idemKey) mockIdempotencyCache.set(`res:${idemKey}`, reservation);
+
+    return HttpResponse.json(
+      { data: reservation, requestId: 'mock-req-reservation-create' },
+      { status: 201 },
+    );
+  }),
+
+  http.post(
+    `${base}/api/v1/slot-reservations/:reservationId/convert`,
+    async ({ request, params }) => {
+      const user = resolveUserFromToken(request.headers.get('authorization'));
+      if (!user) {
+        return HttpResponse.json(
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+          { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+
+      const idemKey = request.headers.get('idempotency-key');
+      if (idemKey && mockIdempotencyCache.has(`conv:${idemKey}`)) {
+        return HttpResponse.json(
+          { data: mockIdempotencyCache.get(`conv:${idemKey}`), requestId: 'mock-req-conv-idem' },
+          { status: 201 },
+        );
+      }
+
+      const reservationId = String(params.reservationId);
+      const reservation = mockSlotReservations.find((r) => r.reservationId === reservationId);
+      if (!reservation) {
+        return HttpResponse.json(
+          { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy giữ chỗ.' },
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (new Date(reservation.expiresAt).getTime() <= Date.now()) {
+        return HttpResponse.json(
+          { status: 409, code: 'RESERVATION_EXPIRED', detail: 'Giữ chỗ đã hết hạn.' },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+
+      const body = (await request.json().catch(() => ({}))) as ConvertSlotReservationRequest;
+      const doc = mockDoctors.find((d) => d.id === reservation.doctorId);
+      const appointment: Appointment = {
+        id: `apt-${Date.now()}`,
+        patientId: user.patientId ?? '00000000-0000-4000-8000-000000000201',
+        doctorId: reservation.doctorId,
+        doctorName: doc?.fullName ?? 'Bác sĩ',
+        branchId: doc?.branchIds[0] ?? '20000000-0000-4000-8000-000000000001',
+        scheduledDate: reservation.date,
+        startTime: reservation.startTime,
+        endTime: reservation.endTime,
+        reason: body.reason,
+        status: 'CONFIRMED',
+      };
+      reservation.status = 'CONVERTED';
+      mockAppointments.push(appointment);
+      if (idemKey) mockIdempotencyCache.set(`conv:${idemKey}`, appointment);
+
+      return HttpResponse.json(
+        { data: appointment, requestId: 'mock-req-reservation-convert' },
+        { status: 201 },
+      );
+    },
+  ),
+
+  http.post(`${base}/api/v1/appointments`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const body = (await request.json()) as CreateAppointmentRequest;
+    const doc = mockDoctors.find((d) => d.id === body.doctorId);
+    const appointment: Appointment = {
+      id: `apt-${Date.now()}`,
+      patientId: user.patientId ?? '00000000-0000-4000-8000-000000000201',
+      doctorId: body.doctorId,
+      doctorName: doc?.fullName ?? 'Bác sĩ',
+      branchId: body.branchId,
+      scheduledDate: body.scheduledDate,
+      startTime: body.startTime,
+      endTime: body.endTime,
+      reason: body.reason,
+      status: 'CONFIRMED',
+    };
+    mockAppointments.push(appointment);
+    return HttpResponse.json({ data: appointment, requestId: 'mock-req-apt-create' }, { status: 201 });
   }),
 ];
