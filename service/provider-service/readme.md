@@ -50,6 +50,10 @@ JWT chứa `sub`, `iss`, `aud`, `iat`, `exp`, `jti`, `tokenUse` và `grants`, he
 
 Mỗi grant gắn permission với scope, ví dụ `{ "permission": "doctor.schedule.manage.self", "scope": "SELF" }` hoặc `{ "permission": "doctor.assignment.manage", "scope": "BRANCH", "branchIds": ["UUID-v4"] }`. `ASSIGNED` dùng `doctorIds`. Quyền toàn hệ thống cần `GLOBAL` trên permission tương ứng.
 
+Khi thay đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng hoặc hủy lịch làm việc, gửi `reason`. Mutation thành công ghi actor, lý do, dữ liệu trước và sau vào audit. Bệnh viện và cơ sở còn phòng `ACTIVE` hoặc lịch tương lai đã công bố không thể chuyển sang `INACTIVE`.
+
+Để tránh ghi đè bản cập nhật mới, gửi `X-Expected-Updated-At` bằng `updatedAt` đọc từ API khi cập nhật danh mục hoặc `X-Expected-Schedule-Version` bằng `scheduleVersion` đã đọc khi cập nhật, publish, hủy lịch. Giá trị cũ trả `409 STALE_RESOURCE_VERSION`. Thiếu header giữ hành vi cập nhật trực tiếp.
+
 Adapter IAM gọi `GET /api/v1/identity/internal/users/{userId}` với service Bearer token, timeout 2 giây mỗi lần gọi và tối đa hai lần thử, nhận `{ data: { userId, status } }`. User phải tồn tại và `ACTIVE`. Đây là interface cần đội IAM cung cấp khi tích hợp.
 
 ## Worker và RabbitMQ

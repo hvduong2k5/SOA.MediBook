@@ -19,6 +19,15 @@ const operations = Object.entries(contract.paths)
   );
 assert.equal(operations.length, 67);
 assert.equal(new Set(operations.map((op) => op.operationId)).size, 67);
+const matrix = readFileSync(
+  new URL("../../../api-contract/matrix-api.md", import.meta.url),
+  "utf8",
+);
+const providerRows = [...matrix.matchAll(/^\| `([A-Z]+) (\/api\/v1\/provider\/[^`]+)`<br>`([^`]+)`/gm)];
+assert.deepEqual(
+  providerRows.map(([, method, path, id]) => `${method} ${path} ${id}`).sort(),
+  operations.map(({ method, path, operationId }) => `${method.toUpperCase()} ${path} ${operationId}`).sort(),
+);
 const files = ["catalog", "doctors", "schedules"]
   .map((name) =>
     readFileSync(
