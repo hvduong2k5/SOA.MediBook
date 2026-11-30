@@ -25,7 +25,9 @@ BEGIN
       AND room.room_code = 'DEMO_ROOM'
       AND shift.shift_code = 'DEMO_MORNING'
       AND assignment.valid_from <= (schedule.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
-      AND schedule.status = 'PUBLISHED';
+      AND schedule.status = 'PUBLISHED'
+    ORDER BY schedule.starts_at DESC
+    LIMIT 1;
 
     BEGIN
         INSERT INTO doctor_schedules (doctor_id, specialty_id, branch_id, starts_at, ends_at, status)
