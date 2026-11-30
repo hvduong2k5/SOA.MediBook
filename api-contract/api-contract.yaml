@@ -18821,6 +18821,22 @@ components:
       - roomName
       - status
       x-db-table: rooms
+    Credential:
+      type: object
+      additionalProperties: false
+      description: Chứng chỉ hành nghề lưu nội bộ tại Provider. Danh mục công khai không trả thông tin này.
+      required: [credentialId, doctorId, credentialType, credentialNumber, issuer, issuedAt, verificationStatus]
+      properties:
+        credentialId: { type: string, format: uuid }
+        doctorId: { type: string, format: uuid }
+        credentialType: { type: string, maxLength: 80 }
+        credentialNumber: { type: string, maxLength: 100 }
+        issuer: { type: string, maxLength: 200 }
+        issuedAt: { type: string, format: date }
+        expiresAt: { type: string, format: date }
+        verificationStatus: { type: string, enum: [PENDING, VERIFIED, REJECTED] }
+        verifiedByUserId: { type: string, format: uuid }
+        verifiedAt: { type: string, format: date-time }
     Doctors:
       type: object
       additionalProperties: false

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -237,6 +237,45 @@ after(async () => {
   } finally {
     await adminPool.end();
   }
+});
+
+test("demo seed fills the catalog and 14 future days after two runs", async () => {
+  const { rows: [counts] } = await pool.query(`SELECT
+    (SELECT count(*)::int FROM hospitals) AS hospitals,
+    (SELECT count(*)::int FROM branches) AS branches,
+    (SELECT count(*)::int FROM specialties) AS specialties,
+    (SELECT count(*)::int FROM rooms) AS rooms,
+    (SELECT count(*)::int FROM doctors) AS doctors,
+    (SELECT count(*)::int FROM doctor_assignments) AS assignments,
+    (SELECT count(*)::int FROM doctor_specialties) AS doctor_specialties,
+    (SELECT count(*)::int FROM medical_services WHERE service_code LIKE 'DEMO_SERVICE_%') AS services,
+    (SELECT count(*)::int FROM service_prices JOIN medical_services USING (medical_service_id)
+      WHERE service_code LIKE 'DEMO_SERVICE_%') AS prices,
+    (SELECT count(*)::int FROM holidays) AS holidays`);
+  assert.deepEqual(counts, {
+    hospitals: 1, branches: 2, specialties: 6, rooms: 10, doctors: 8,
+    assignments: 8, doctor_specialties: 8, services: 5, prices: 5, holidays: 2,
+  });
+  const { rows: published } = await pool.query(`SELECT
+    (starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+    count(DISTINCT doctor_id)::int AS doctors
+    FROM doctor_schedules WHERE status='PUBLISHED' GROUP BY 1 ORDER BY 1`);
+  assert.deepEqual(published, Array.from({ length: 14 }, (_, i) => ({ day: i + 1, doctors: 4 })));
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM doctor_schedules")).rows[0].n, 56);
+});
+
+test("credentials require consistent verification and remain internal", async () => {
+  const { rows: [doctor] } = await pool.query("SELECT doctor_id FROM doctors WHERE doctor_code='DEMO_DOCTOR'");
+  const { rows: [credential] } = await pool.query(`INSERT INTO credentials
+    (doctor_id, credential_type, credential_number, issuer, issued_at)
+    VALUES ($1, 'LICENSE', 'DEMO-LICENSE', 'Demo issuer', DATE '2025-01-01')
+    RETURNING credential_id, verification_status`, [doctor.doctor_id]);
+  assert.equal(credential.verification_status, "PENDING");
+  await assert.rejects(pool.query("UPDATE credentials SET verification_status='VERIFIED' WHERE credential_id=$1", [credential.credential_id]), { code: "23514" });
+  await pool.query("UPDATE credentials SET verification_status='VERIFIED', verified_at=now(), verified_by_user_id=$2 WHERE credential_id=$1", [credential.credential_id, userId]);
+  const { data } = await call("getDoctor", undefined, { params: { doctorId: doctor.doctor_id }, token: null });
+  assert.ok(!JSON.stringify(data).includes("DEMO-LICENSE"));
+  assert.equal(data.credentials, undefined);
 });
 
 test("catalog, doctor, assignment, shift CRUD cover their contract operations", async () => {
@@ -597,6 +636,53 @@ test("idempotency handles concurrent retries and payload conflicts atomically", 
     "SELECT count(*)::int AS n FROM specialties WHERE specialty_code='IDEMPOTENT'",
   );
   assert.equal(count.rows[0].n, 1);
+});
+
+test("idempotency can replay before 48 hours and replaces expired results", async () => {
+  const key = randomUUID();
+  const options = { headers: { "Idempotency-Key": key } };
+  const body = { specialtyCode: "TTL_ORIGINAL", specialtyName: "Original TTL" };
+  const original = await call("createSpecialty", body, options);
+  const expiry = () => pool.query(`SELECT extract(epoch FROM (expires_at-now()))::int AS seconds
+    FROM idempotency_records WHERE idempotency_key=$1`, [key]);
+  assert.ok((await expiry()).rows[0].seconds >= 172790);
+  await pool.query("UPDATE idempotency_records SET expires_at=now()+interval '1 hour' WHERE idempotency_key=$1", [key]);
+  assert.deepEqual(await call("createSpecialty", body, options), original);
+  await pool.query("UPDATE idempotency_records SET expires_at=now()-interval '1 second' WHERE idempotency_key=$1", [key]);
+  const replacement = await call("createSpecialty", { ...body, specialtyCode: "TTL_REPLACEMENT" }, options);
+  assert.notEqual(replacement.data.specialtyId, original.data.specialtyId);
+  assert.ok((await expiry()).rows[0].seconds >= 172790);
+});
+
+test("TTL migration extends only replay records still active on upgrade", async () => {
+  const upgradeDatabase = database + "_ttl";
+  const upgradeUrl = new URL(url);
+  upgradeUrl.pathname = "/" + upgradeDatabase;
+  await adminPool.query("CREATE DATABASE " + upgradeDatabase);
+  const upgradePool = new Pool({ connectionString: upgradeUrl.toString() });
+  try {
+    await upgradePool.query(await readFile(new URL("../provider_resource.sql", import.meta.url), "utf8"));
+    const baseline = "001_provider_runtime.sql";
+    const sql = await readFile(new URL(`../migrations/${baseline}`, import.meta.url), "utf8");
+    await upgradePool.query(sql);
+    await upgradePool.query(`CREATE TABLE schema_migrations (
+      version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+    await upgradePool.query("INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)", [baseline, createHash("sha256").update(sql).digest("hex")]);
+    await upgradePool.query(`INSERT INTO idempotency_records
+      (principal_key, operation_id, idempotency_key, payload_hash, response_status, expires_at)
+      VALUES ('p', 'create', 'active', 'hash', 201, now()+interval '1 hour'),
+             ('p', 'create', 'expired', 'hash', 201, now()-interval '1 hour')`);
+    const { migrate } = await import("../dist/database/migrate.js");
+    await migrate(upgradePool);
+    await migrate(upgradePool);
+    const { rows } = await upgradePool.query(`SELECT idempotency_key AS key,
+      round(extract(epoch FROM (expires_at-now())) / 3600)::int AS hours
+      FROM idempotency_records ORDER BY idempotency_key`);
+    assert.deepEqual(rows, [{ key: "active", hours: 25 }, { key: "expired", hours: -1 }]);
+  } finally {
+    await upgradePool.end();
+    await adminPool.query("DROP DATABASE " + upgradeDatabase);
+  }
 });
 
 test("Identity failure rolls back creation and the same idempotency key succeeds on recovery", async () => {

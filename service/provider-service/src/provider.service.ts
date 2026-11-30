@@ -268,7 +268,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           SET payload_hash=EXCLUDED.payload_hash,
               response_status=EXCLUDED.response_status,
               response_body=EXCLUDED.response_body,
-              expires_at=now() + INTERVAL '24 hours'
+              expires_at=EXCLUDED.expires_at
           WHERE idempotency_records.expires_at <= now()`,
           [principal!.sub, operationId, key, hash, status, response],
         );

@@ -18,7 +18,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U provider -d provider_db 
 npm start
 ```
 
-Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm các cột/bảng mới và giữ dữ liệu. Lịch seed tạo cho ngày sau ngày nạp đầu tiên, theo `Asia/Ho_Chi_Minh`. Seed có thể chạy lại. Sau khi ngày mẫu đã qua, tạo lịch mới qua API cho lần demo tiếp theo.
+Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm bảng `credentials`, giữ dữ liệu và nâng TTL idempotency lên 48 giờ. Lần nâng cấp gia hạn 24 giờ cho các bản ghi còn hiệu lực. Seed tạo danh mục mẫu và lịch `PUBLISHED` cho 14 ngày tiếp theo theo `Asia/Ho_Chi_Minh`. Chạy lại để bổ sung các ngày còn thiếu trong cửa sổ demo.
 
 Migration `003_effective_periods.sql` kiểm tra dữ liệu cũ trước khi thêm ràng buộc phân công và giá. Nếu có xung đột, migration rollback và báo ID của cặp bản ghi đầu tiên trong trường `DETAIL` của PostgreSQL. Đối soát các khoảng hiệu lực với dữ liệu nghiệp vụ rồi chạy lại migration. Migration khóa ghi và đọc hai bảng trong lúc đối soát và tạo ràng buộc, nên lên lịch chạy phù hợp với thời gian bảo trì của DB.
 
