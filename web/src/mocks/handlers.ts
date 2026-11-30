@@ -840,6 +840,32 @@ export const handlers = [
     });
   }),
 
+  http.get(`${base}/api/v1/queue-tickets/:queueTicketId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const ticket = mockQueueTickets.find(
+      (t) => t.queueTicketId === String(params.queueTicketId),
+    );
+    if (!ticket) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy số thứ tự.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (user.roles.includes('PATIENT') && ticket.patientId !== user.patientId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem phiếu hàng đợi này.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-get' });
+  }),
+
   http.get(`${base}/api/v1/notifications`, ({ request }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) {
