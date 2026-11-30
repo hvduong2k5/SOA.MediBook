@@ -16,5 +16,7 @@ export default defineConfig({
     css: true,
     clearMocks: true,
     testTimeout: 15000,
+    minWorkers: 1,
+    maxWorkers: 2,
   },
 });
