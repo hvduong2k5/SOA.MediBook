@@ -243,3 +243,46 @@ export interface PublishedEncounter {
   status: 'PUBLISHED';
   publishedAt: string;
 }
+
+export interface SlotAvailabilityItem {
+  slotId: string;
+  doctorId: string;
+  branchId: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  remaining: number;
+  status: 'AVAILABLE' | 'HELD' | 'BOOKED' | 'UNAVAILABLE';
+  priceVnd?: number;
+}
+
+export interface SlotReservation {
+  reservationId: string;
+  slotId: string;
+  doctorId: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  expiresAt: string; // ISO timestamp
+  status: 'HELD' | 'CONVERTED' | 'EXPIRED';
+}
+
+export interface CreateSlotReservationRequest {
+  slotId: string;
+  doctorId: string;
+  date: string;
+}
+
+export interface ConvertSlotReservationRequest {
+  reason?: string;
+}
+
+export interface CreateAppointmentRequest {
+  doctorId: string;
+  branchId: string;
+  specialtyId?: string;
+  scheduledDate: string;
+  startTime: string;
+  endTime: string;
+  reason?: string;
+}

@@ -188,7 +188,10 @@ export function DoctorDetailPage() {
                         }
                         tone={slot.status === 'OPEN' ? 'success' : 'neutral'}
                       />
-                      <Link to="/login" className="public-section__link">
+                      <Link
+                        to={`/patient/book?doctorId=${encodeURIComponent(doctor.id)}&date=${encodeURIComponent(slot.date)}`}
+                        className="public-section__link"
+                      >
                         Đặt lịch →
                       </Link>
                     </div>
