@@ -1,0 +1,95 @@
+-- Seed the canonical role and permission catalog; no user accounts or credentials are created.
+BEGIN;
+INSERT INTO roles(role_code, role_name, description, is_system) VALUES
+    ('PATIENT', 'Patient', 'System role', TRUE),
+    ('DOCTOR', 'Doctor', 'System role', TRUE),
+    ('RECEPTIONIST', 'Receptionist', 'System role', TRUE),
+    ('ADMIN', 'Administrator', 'System role', TRUE)
+ON CONFLICT (role_code) DO UPDATE SET role_name=EXCLUDED.role_name, is_system=TRUE;
+
+INSERT INTO permissions(permission_code, permission_name) VALUES
+    ('account.manage', 'Account Manage'),
+    ('account.self.read', 'Account Self Read'),
+    ('account.self.update', 'Account Self Update'),
+    ('appointment.cancel.self', 'Appointment Cancel Self'),
+    ('appointment.create.on', 'Appointment Create On'),
+    ('appointment.create.self', 'Appointment Create Self'),
+    ('appointment.manage', 'Appointment Manage'),
+    ('appointment.read.all', 'Appointment Read All'),
+    ('appointment.read.assigned', 'Appointment Read Assigned'),
+    ('appointment.read.self', 'Appointment Read Self'),
+    ('appointment.update.self', 'Appointment Update Self'),
+    ('audit.identity.read', 'Audit Identity Read'),
+    ('catalog.manage', 'Catalog Manage'),
+    ('channel.manage', 'Channel Manage'),
+    ('clinical.audit.read', 'Clinical Audit Read'),
+    ('contract.yaml', 'Contract Yaml'),
+    ('data.items', 'Data Items'),
+    ('diagnosis.manage', 'Diagnosis Manage'),
+    ('diagnostic.manage', 'Diagnostic Manage'),
+    ('doctor.assignment.manage', 'Doctor Assignment Manage'),
+    ('doctor.leave.create.self', 'Doctor Leave Create Self'),
+    ('doctor.leave.review', 'Doctor Leave Review'),
+    ('doctor.manage', 'Doctor Manage'),
+    ('doctor.profile.read.self', 'Doctor Profile Read Self'),
+    ('doctor.profile.update.self', 'Doctor Profile Update Self'),
+    ('doctor.read.assigned', 'Doctor Read Assigned'),
+    ('doctor.schedule.manage.all', 'Doctor Schedule Manage All'),
+    ('doctor.schedule.manage.self', 'Doctor Schedule Manage Self'),
+    ('doctor.schedule.read', 'Doctor Schedule Read'),
+    ('doctor.status.manage.all', 'Doctor Status Manage All'),
+    ('doctor.status.manage.self', 'Doctor Status Manage Self'),
+    ('encounter.create', 'Encounter Create'),
+    ('encounter.publish', 'Encounter Publish'),
+    ('encounter.read.assigned', 'Encounter Read Assigned'),
+    ('encounter.read.self', 'Encounter Read Self'),
+    ('encounter.statistics.read', 'Encounter Statistics Read'),
+    ('encounter.update.assigned', 'Encounter Update Assigned'),
+    ('jwks.json', 'Jwks Json'),
+    ('meta.total', 'Meta Total'),
+    ('notification.preference.manage.self', 'Notification Preference Manage Self'),
+    ('notification.read.self', 'Notification Read Self'),
+    ('patient.address.manage.all', 'Patient Address Manage All'),
+    ('patient.address.manage.self', 'Patient Address Manage Self'),
+    ('patient.audit.read', 'Patient Audit Read'),
+    ('patient.contact.manage.all', 'Patient Contact Manage All'),
+    ('patient.contact.manage.self', 'Patient Contact Manage Self'),
+    ('patient.create', 'Patient Create'),
+    ('patient.emergency.manage.all', 'Patient Emergency Manage All'),
+    ('patient.emergency.manage.self', 'Patient Emergency Manage Self'),
+    ('patient.read.all', 'Patient Read All'),
+    ('patient.read.assigned', 'Patient Read Assigned'),
+    ('patient.read.self', 'Patient Read Self'),
+    ('patient.statistics.read', 'Patient Statistics Read'),
+    ('patient.update.all', 'Patient Update All'),
+    ('patient.update.self', 'Patient Update Self'),
+    ('permission.read', 'Permission Read'),
+    ('prescription.manage', 'Prescription Manage'),
+    ('provider.audit.read', 'Provider Audit Read'),
+    ('queue.call', 'Queue Call'),
+    ('queue.checkin', 'Queue Checkin'),
+    ('queue.complete', 'Queue Complete'),
+    ('queue.dispatch', 'Queue Dispatch'),
+    ('queue.policy.manage', 'Queue Policy Manage'),
+    ('queue.read.all', 'Queue Read All'),
+    ('queue.read.assigned', 'Queue Read Assigned'),
+    ('queue.read.self', 'Queue Read Self'),
+    ('queue.reprioritize', 'Queue Reprioritize'),
+    ('queue.start', 'Queue Start'),
+    ('queue.statistics.read', 'Queue Statistics Read'),
+    ('queue.transfer', 'Queue Transfer'),
+    ('queue.walkin.create', 'Queue Walkin Create'),
+    ('role.manage', 'Role Manage'),
+    ('scheduling.audit.read', 'Scheduling Audit Read'),
+    ('slot.manage', 'Slot Manage'),
+    ('template.manage', 'Template Manage')
+ON CONFLICT (permission_code) DO UPDATE SET permission_name=EXCLUDED.permission_name;
+
+-- All account types can read their own identity and manage their own auth session.
+INSERT INTO role_permissions(role_id, permission_id)
+SELECT r.role_id, p.permission_id
+FROM roles r CROSS JOIN permissions p
+WHERE r.role_code IN ('PATIENT', 'DOCTOR', 'RECEPTIONIST', 'ADMIN')
+  AND p.permission_code IN ('account.self.read', 'account.self.update')
+ON CONFLICT (role_id, permission_id) DO NOTHING;
+COMMIT;
