@@ -4,6 +4,7 @@ import './PublicShell.css';
 
 export interface PublicShellProps {
   brandName?: string;
+  brandSubtitle?: string;
   navItems?: NavItem[];
   headerActions?: ReactNode;
   footer?: ReactNode;
@@ -12,6 +13,7 @@ export interface PublicShellProps {
 
 export function PublicShell({
   brandName = 'MediBook',
+  brandSubtitle = 'Hệ thống Y tế Thông minh',
   navItems = [],
   headerActions,
   footer,
@@ -22,7 +24,13 @@ export function PublicShell({
       <header className="shell-public__header">
         <div className="shell-public__header-inner">
           <a href="/" className="shell-public__brand">
-            {brandName}
+            <span className="shell-public__brand-mark" aria-hidden="true">
+              +
+            </span>
+            <span className="shell-public__brand-text">
+              <span className="shell-public__brand-title">{brandName}</span>
+              <span className="shell-public__brand-sub">{brandSubtitle}</span>
+            </span>
           </a>
           {navItems.length > 0 && (
             <nav aria-label="Điều hướng chính" className="shell-public__nav">

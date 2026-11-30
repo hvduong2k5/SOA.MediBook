@@ -446,6 +446,24 @@ export function PatientProfilePage() {
     setConfirmDelete(null);
   };
 
+  const handleResetProfile = () => {
+    if (!profile) return;
+    setFullName(profile.fullName ?? '');
+    setDateOfBirth(profile.dateOfBirth ?? '');
+    setGender(profile.gender ?? 'MALE');
+    setPhone(profile.phone ?? '');
+    setFeedback(null);
+  };
+
+  const initials = (profile?.fullName ?? user.fullName)
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(-2)
+    .map((p) => p[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const primaryEmergency = emergencyQuery.data?.items?.[0];
+
   const headerRight = (
     <div className="patient-header-actions">
       <StatusBadge
@@ -464,6 +482,10 @@ export function PatientProfilePage() {
       <PageHeader
         title="Hồ sơ cá nhân"
         subtitle="Quản lý thông tin hành chính, liên hệ, địa chỉ và người liên hệ khẩn cấp"
+        breadcrumbs={[
+          { label: 'Tài khoản bệnh nhân', href: '/patient/dashboard' },
+          { label: 'Hồ sơ' },
+        ]}
       />
 
       {feedback && (
@@ -472,115 +494,161 @@ export function PatientProfilePage() {
         </div>
       )}
 
-      <div className="patient-tabs" role="tablist" aria-label="Phân mục hồ sơ">
-        <Button
-          role="tab"
-          aria-selected={activeTab === 'profile'}
-          size="sm"
-          variant={activeTab === 'profile' ? 'primary' : 'outline'}
-          onClick={() => setActiveTab('profile')}
-        >
-          Hồ sơ hành chính
-        </Button>
-        <Button
-          role="tab"
-          aria-selected={activeTab === 'contacts'}
-          size="sm"
-          variant={activeTab === 'contacts' ? 'primary' : 'outline'}
-          onClick={() => setActiveTab('contacts')}
-        >
-          Thông tin liên hệ
-        </Button>
-        <Button
-          role="tab"
-          aria-selected={activeTab === 'addresses'}
-          size="sm"
-          variant={activeTab === 'addresses' ? 'primary' : 'outline'}
-          onClick={() => setActiveTab('addresses')}
-        >
-          Địa chỉ
-        </Button>
-        <Button
-          role="tab"
-          aria-selected={activeTab === 'emergency'}
-          size="sm"
-          variant={activeTab === 'emergency' ? 'primary' : 'outline'}
-          onClick={() => setActiveTab('emergency')}
-        >
-          Liên hệ khẩn cấp
-        </Button>
-      </div>
+      <div className="profile-layout">
+        <aside className="profile-sidebar">
+          <div className="profile-overview-card">
+            <span className="profile-avatar" aria-hidden="true">
+              {initials || 'BN'}
+            </span>
+            <h2 className="profile-overview-card__name">
+              {profile?.fullName ?? user.fullName}
+            </h2>
+            <StatusBadge label="Bệnh nhân" tone="info" />
 
-      {activeTab === 'profile' && (
-        <section className="patient-panel" role="tabpanel" aria-label="Hồ sơ hành chính">
-          {meQuery.isLoading && <Skeleton height="160px" />}
-          {meQuery.isError && (
-            <ErrorState
-              title="Không thể tải hồ sơ cá nhân"
-              onRetry={() => void meQuery.refetch()}
-            />
+            <div className="profile-vertical-tabs" role="tablist" aria-label="Phân mục hồ sơ">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'profile'}
+                className={`profile-vertical-tab ${activeTab === 'profile' ? 'profile-vertical-tab--active' : ''}`.trim()}
+                onClick={() => setActiveTab('profile')}
+              >
+                Hồ sơ hành chính
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'contacts'}
+                className={`profile-vertical-tab ${activeTab === 'contacts' ? 'profile-vertical-tab--active' : ''}`.trim()}
+                onClick={() => setActiveTab('contacts')}
+              >
+                Thông tin liên hệ
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'addresses'}
+                className={`profile-vertical-tab ${activeTab === 'addresses' ? 'profile-vertical-tab--active' : ''}`.trim()}
+                onClick={() => setActiveTab('addresses')}
+              >
+                Địa chỉ
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'emergency'}
+                className={`profile-vertical-tab ${activeTab === 'emergency' ? 'profile-vertical-tab--active' : ''}`.trim()}
+                onClick={() => setActiveTab('emergency')}
+              >
+                Liên hệ khẩn cấp
+              </button>
+            </div>
+          </div>
+
+          <div className="profile-security-card">
+            <span className="profile-security-card__title">Tiêu chuẩn bảo mật y tế</span>
+            Dữ liệu cá nhân và liên hệ được bảo vệ theo phạm vi quyền SELF, chỉ bạn và nhân sự
+            được phân công mới có quyền truy cập.
+          </div>
+        </aside>
+
+        <div>
+          {activeTab === 'profile' && (
+            <section className="patient-panel" role="tabpanel" aria-label="Hồ sơ hành chính">
+              {meQuery.isLoading && <Skeleton height="160px" />}
+              {meQuery.isError && (
+                <ErrorState
+                  title="Không thể tải hồ sơ cá nhân"
+                  onRetry={() => void meQuery.refetch()}
+                />
+              )}
+              {profile && (
+                <form className="auth-form" onSubmit={handleProfileSubmit} noValidate>
+                  <div className="patient-profile-readonly">
+                    <span>
+                      Mã bệnh nhân: <strong>{profile.patientCode}</strong>
+                    </span>
+                    <span>
+                      Trạng thái:{' '}
+                      <StatusBadge
+                        label={profile.status === 'INACTIVE' ? 'Ngừng hoạt động' : 'Đang hoạt động'}
+                        tone={profile.status === 'INACTIVE' ? 'neutral' : 'success'}
+                      />
+                    </span>
+                  </div>
+
+                  <div className="profile-form-grid">
+                    <FormField id="profile-fullName" label="Họ và tên" required>
+                      <Input
+                        id="profile-fullName"
+                        value={fullName}
+                        onChange={(e) => setFullName(e.target.value)}
+                      />
+                    </FormField>
+
+                    <FormField id="profile-dob" label="Ngày sinh">
+                      <DatePicker
+                        id="profile-dob"
+                        value={dateOfBirth}
+                        onChange={(e) => setDateOfBirth(e.target.value)}
+                      />
+                    </FormField>
+
+                    <FormField id="profile-gender" label="Giới tính">
+                      <Select
+                        id="profile-gender"
+                        value={gender}
+                        onChange={(e) => setGender(e.target.value as 'MALE' | 'FEMALE' | 'OTHER')}
+                        options={[
+                          { value: 'MALE', label: 'Nam' },
+                          { value: 'FEMALE', label: 'Nữ' },
+                          { value: 'OTHER', label: 'Khác' },
+                        ]}
+                      />
+                    </FormField>
+
+                    <FormField id="profile-phone" label="Số điện thoại chính">
+                      <Input
+                        id="profile-phone"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                      />
+                    </FormField>
+                  </div>
+
+                  {primaryEmergency && (
+                    <div className="profile-emergency-preview">
+                      <div>
+                        <span className="patient-list-item__title">
+                          Người liên hệ khẩn cấp: {primaryEmergency.fullName}
+                        </span>
+                        <p className="patient-list-item__meta">
+                          {primaryEmergency.relationship} · {primaryEmergency.phone}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setActiveTab('emergency')}
+                      >
+                        Thay đổi
+                      </Button>
+                    </div>
+                  )}
+
+                  <div className="profile-form-footer">
+                    <Button type="button" variant="outline" onClick={handleResetProfile}>
+                      Hủy thay đổi
+                    </Button>
+                    <Button type="submit" loading={updateProfileMutation.isPending}>
+                      Lưu hồ sơ
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </section>
           )}
-          {profile && (
-            <form className="patient-profile-form" onSubmit={handleProfileSubmit} noValidate>
-              <div className="patient-profile-readonly">
-                <span>
-                  Mã bệnh nhân: <strong>{profile.patientCode}</strong>
-                </span>
-                <span>
-                  Trạng thái:{' '}
-                  <StatusBadge
-                    label={profile.status === 'INACTIVE' ? 'Ngừng hoạt động' : 'Đang hoạt động'}
-                    tone={profile.status === 'INACTIVE' ? 'neutral' : 'success'}
-                  />
-                </span>
-              </div>
-
-              <FormField id="profile-fullName" label="Họ và tên" required>
-                <Input
-                  id="profile-fullName"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                />
-              </FormField>
-
-              <FormField id="profile-dob" label="Ngày sinh">
-                <DatePicker
-                  id="profile-dob"
-                  value={dateOfBirth}
-                  onChange={(e) => setDateOfBirth(e.target.value)}
-                />
-              </FormField>
-
-              <FormField id="profile-gender" label="Giới tính">
-                <Select
-                  id="profile-gender"
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value as 'MALE' | 'FEMALE' | 'OTHER')}
-                  options={[
-                    { value: 'MALE', label: 'Nam' },
-                    { value: 'FEMALE', label: 'Nữ' },
-                    { value: 'OTHER', label: 'Khác' },
-                  ]}
-                />
-              </FormField>
-
-              <FormField id="profile-phone" label="Số điện thoại chính">
-                <Input
-                  id="profile-phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-              </FormField>
-
-              <div>
-                <Button type="submit" loading={updateProfileMutation.isPending}>
-                  Lưu hồ sơ
-                </Button>
-              </div>
-            </form>
-          )}
-        </section>
-      )}
 
       {activeTab === 'contacts' && (
         <section className="patient-panel" role="tabpanel" aria-label="Thông tin liên hệ">
@@ -839,6 +907,8 @@ export function PatientProfilePage() {
           )}
         </section>
       )}
+        </div>
+      </div>
 
       <Modal
         open={Boolean(confirmDelete)}

@@ -5,8 +5,12 @@
 }
 
 .shell-patient__header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   background: var(--color-surface);
   border-bottom: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
   padding: var(--space-3) var(--space-4);
 }
 
@@ -21,15 +25,49 @@
 }
 
 .shell-patient__brand {
-  font-weight: 700;
-  font-size: var(--text-lg);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
   text-decoration: none;
   color: var(--color-navy);
 }
 
+.shell-patient__brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--color-primary);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1.2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shell-patient__brand-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-patient__brand-title {
+  font-weight: 700;
+  font-size: var(--text-base);
+  line-height: 1.15;
+  color: var(--color-navy);
+}
+
+.shell-patient__brand-sub {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
 .shell-patient__nav {
   display: flex;
-  gap: var(--space-4);
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
@@ -37,12 +75,21 @@
   text-decoration: none;
   font-size: var(--text-sm);
   font-weight: 500;
-  color: var(--color-text);
+  color: var(--color-text-muted);
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.shell-patient__nav-link:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-primary);
 }
 
 .shell-patient__nav-link--active {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-primary);
+  background: var(--color-primary-soft);
 }
 
 .shell-patient__right {
@@ -57,6 +104,19 @@
   max-width: var(--patient-max-width);
   margin: 0 auto;
   padding: var(--space-6) var(--space-4);
+}
+
+.shell-patient__footer {
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.shell-patient__footer-inner {
+  max-width: var(--patient-max-width);
+  margin: 0 auto;
 }
 
 .shell-patient__mobile-nav {

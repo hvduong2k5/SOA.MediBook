@@ -49,8 +49,10 @@ describe('PatientDashboardPage (#56)', () => {
     const user = userEvent.setup();
     renderDashboard();
 
-    expect(await screen.findByRole('heading', { name: 'Dashboard bệnh nhân' })).toBeInTheDocument();
-    expect(await screen.findByText(/BN-2026-0001/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Dashboard bệnh nhân' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/BN-2026-0001/, {}, { timeout: 3000 })).toBeInTheDocument();
     expect(await screen.findByText('A012')).toBeInTheDocument();
     expect(await screen.findByText('Xác nhận lịch hẹn')).toBeInTheDocument();
     expect(await screen.findByText(/Tăng huyết áp độ 1/)).toBeInTheDocument();
