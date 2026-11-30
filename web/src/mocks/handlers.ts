@@ -36,13 +36,20 @@ import {
   mockAppointmentHistory,
   mockAppointments,
   mockEmergencyContacts,
+  mockEncounterDiagnoses,
+  mockFollowUpRecommendations,
   mockNotificationPreferences,
   mockNotifications,
   mockPatientAddresses,
   mockPatientContacts,
   mockPatientProfiles,
+  mockPrescriptionItems,
+  mockPrescriptions,
   mockPublishedEncounters,
   mockQueueTickets,
+  mockTestOrderItems,
+  mockTestOrders,
+  mockTestResults,
 } from '@/mocks/fixtures/patientDashboard';
 
 const base = env.VITE_API_BASE_URL;
@@ -1003,13 +1010,196 @@ export const handlers = [
         { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    const items = mockPublishedEncounters.filter((e) => e.patientId === user.patientId);
+    const items = mockPublishedEncounters.filter(
+      (e) => e.patientId === user.patientId && e.status === 'PUBLISHED',
+    );
     return HttpResponse.json({
       items,
       page: 1,
       pageSize: 20,
       total: items.length,
     });
+  }),
+
+  http.get(`${base}/api/v1/clinical/encounters/:encounterId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (!enc) {
+      return HttpResponse.json(
+        { status: 404, code: 'ENCOUNTER_NOT_FOUND', detail: 'Không tìm thấy hồ sơ khám.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (enc.patientId !== user.patientId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem hồ sơ này.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(enc);
+  }),
+
+  http.get(`${base}/api/v1/clinical/encounters/:encounterId/diagnoses`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(mockEncounterDiagnoses.filter((d) => d.encounterId === enc.id));
+  }),
+
+  http.get(`${base}/api/v1/clinical/encounters/:encounterId/test-orders`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(mockTestOrders.filter((o) => o.encounterId === enc.id));
+  }),
+
+  http.get(`${base}/api/v1/clinical/test-orders/:testOrderId/items`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const order = mockTestOrders.find((o) => o.testOrderId === params.testOrderId);
+    const enc = order ? mockPublishedEncounters.find((e) => e.id === order.encounterId) : null;
+    if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(mockTestOrderItems.filter((i) => i.testOrderId === order?.testOrderId));
+  }),
+
+  http.get(`${base}/api/v1/clinical/test-order-items/:itemId/results`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const item = mockTestOrderItems.find((i) => i.testOrderItemId === params.itemId);
+    const order = item ? mockTestOrders.find((o) => o.testOrderId === item.testOrderId) : null;
+    const enc = order ? mockPublishedEncounters.find((e) => e.id === order.encounterId) : null;
+    if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(mockTestResults.filter((r) => r.testOrderItemId === item?.testOrderItemId));
+  }),
+
+  http.get(`${base}/api/v1/clinical/encounters/:encounterId/prescriptions`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(mockPrescriptions.filter((p) => p.encounterId === enc.id));
+  }),
+
+  http.get(`${base}/api/v1/clinical/prescriptions/:prescriptionId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId);
+    const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(rx);
+  }),
+
+  http.get(`${base}/api/v1/clinical/prescriptions/:prescriptionId/items`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId);
+    const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(
+      mockPrescriptionItems.filter((i) => i.prescriptionId === rx?.prescriptionId),
+    );
+  }),
+
+  http.get(`${base}/api/v1/clinical/encounters/:encounterId/follow-ups`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
+      return HttpResponse.json(
+        { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json(mockFollowUpRecommendations.filter((f) => f.encounterId === enc.id));
   }),
 
   http.get(`${base}/api/v1/slots/availability`, ({ request }) => {

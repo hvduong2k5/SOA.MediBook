@@ -285,8 +285,86 @@ export interface PublishedEncounter {
   visitDate: string; // YYYY-MM-DD
   summary?: string;
   diagnosis?: string;
-  status: 'PUBLISHED';
+  status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS';
   publishedAt: string;
+}
+
+export interface EncounterDiagnosis {
+  diagnosisId: string;
+  encounterId: string;
+  diagnosisCode?: string;
+  diagnosisName: string;
+  diagnosisKind: 'PRIMARY' | 'SECONDARY';
+  notes?: string;
+  diagnosedAt: string;
+}
+
+export interface TestOrder {
+  testOrderId: string;
+  encounterId: string;
+  orderCode: string;
+  status: 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  clinicalIndication?: string;
+  orderedAt: string;
+  completedAt?: string;
+}
+
+export interface TestOrderItem {
+  testOrderItemId: string;
+  testOrderId: string;
+  testCodeSnapshot?: string;
+  testNameSnapshot: string;
+  status: 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  createdAt?: string;
+}
+
+export interface TestResult {
+  testResultId: string;
+  testOrderItemId: string;
+  resultStatus: 'PENDING' | 'PRELIMINARY' | 'FINAL' | 'AMENDED';
+  resultSummary?: string;
+  resultData: {
+    value?: string | number;
+    unit?: string;
+    referenceRange?: string;
+    flag?: 'NORMAL' | 'HIGH' | 'LOW';
+    [key: string]: unknown;
+  };
+  performedAt?: string;
+  verifiedAt?: string;
+  sourceSystem: string;
+}
+
+export interface Prescription {
+  prescriptionId: string;
+  encounterId: string;
+  prescriptionCode?: string;
+  status: 'DRAFT' | 'ISSUED' | 'CANCELLED';
+  instructions?: string;
+  issuedAt?: string;
+}
+
+export interface PrescriptionItem {
+  prescriptionItemId: string;
+  prescriptionId: string;
+  medicationCode?: string;
+  medicationName: string;
+  strength?: string;
+  dosage?: string;
+  route?: string;
+  frequency?: string;
+  durationDays?: number;
+  quantity?: number;
+  usageInstruction?: string;
+}
+
+export interface FollowUpRecommendation {
+  followUpId: string;
+  encounterId: string;
+  recommendedDate?: string;
+  recommendedAfterDays?: number;
+  instructions?: string;
+  createdAt?: string;
 }
 
 export interface SlotAvailabilityItem {
