@@ -188,16 +188,41 @@ export type AppointmentStatus =
 export interface Appointment {
   id: string;
   patientId: string;
+  patientName?: string;
   doctorId: string;
   doctorName?: string;
   specialtyName?: string;
   branchId: string;
   branchName?: string;
+  roomName?: string;
   scheduledDate: string; // YYYY-MM-DD
   startTime: string; // HH:mm
   endTime: string; // HH:mm
   reason?: string;
   status: AppointmentStatus;
+}
+
+export interface AppointmentHistoryEntry {
+  id: string;
+  appointmentId: string;
+  eventType: string;
+  fromStatus?: string | null;
+  toStatus: string;
+  actorRole?: string;
+  reason?: string;
+  occurredAt: string;
+}
+
+export interface RescheduleAppointmentRequest {
+  slotId: string;
+  scheduledDate: string;
+  startTime: string;
+  endTime: string;
+  reason?: string;
+}
+
+export interface CancelAppointmentRequest {
+  reason: string;
 }
 
 export type QueueTicketStatus =
