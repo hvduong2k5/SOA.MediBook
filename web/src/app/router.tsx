@@ -15,6 +15,7 @@ import { NotificationsPage } from '@/pages/patient/NotificationsPage';
 import { AppointmentsPage } from '@/pages/patient/AppointmentsPage';
 import { QueueTrackerPage } from '@/pages/patient/QueueTrackerPage';
 import { MedicalHistoryPage } from '@/pages/patient/MedicalHistoryPage';
+import { ReceptionPatientsPage } from '@/pages/reception/ReceptionPatientsPage';
 import { RoleLandingPage } from '@/pages/RoleLandingPage';
 
 /**
@@ -121,6 +122,14 @@ const router = createBrowserRouter([
           title="Bảng điều phối quầy tiếp nhận"
           subtitle="Check-in, tiếp nhận walk-in và điều phối hàng đợi"
         />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/reception/patients',
+    element: (
+      <RouteGuard roles={['RECEPTIONIST']}>
+        <ReceptionPatientsPage />
       </RouteGuard>
     ),
   },

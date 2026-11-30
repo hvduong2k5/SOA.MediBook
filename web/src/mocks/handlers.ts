@@ -5,9 +5,11 @@ import type {
   CancelAppointmentRequest,
   ConvertSlotReservationRequest,
   CreateAppointmentRequest,
+  CreatePatientRequest,
   CreateSlotReservationRequest,
   CurrentUser,
   LoginRequest,
+  PatientProfile,
   RefreshRequest,
   RegisterRequest,
   RescheduleAppointmentRequest,
@@ -82,6 +84,17 @@ function requireSelfOrStaffPatient(authHeader: string | null, patientId: string)
       ),
     };
   }
+  if (user.roles.includes('RECEPTIONIST') && user.branchId) {
+    const profile = mockPatientProfiles.find((p) => p.id === patientId);
+    if (profile?.branchId && profile.branchId !== user.branchId) {
+      return {
+        error: HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Hồ sơ ngoài phạm vi cơ sở được phân công.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      };
+    }
+  }
   return { user };
 }
 
@@ -93,7 +106,7 @@ function canAccessAppointment(user: CurrentUser, apt: Appointment): boolean {
 }
 
 const mockSlotReservations: SlotReservation[] = [];
-const mockIdempotencyCache = new Map<string, Appointment | SlotReservation>();
+const mockIdempotencyCache = new Map<string, Appointment | SlotReservation | PatientProfile>();
 
 function buildMockSlots(doctorId: string, date: string): SlotAvailabilityItem[] {
   const doc = mockDoctors.find((d) => d.id === doctorId) ?? mockDoctors[0]!;
@@ -377,6 +390,91 @@ export const handlers = [
         'Cache-Control': 'no-cache, no-transform',
       },
     });
+  }),
+
+  http.get(`${base}/api/v1/patients`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!user.roles.some((r) => r === 'RECEPTIONIST' || r === 'DOCTOR' || r === 'ADMIN')) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền tra cứu danh sách bệnh nhân.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const url = new URL(request.url);
+    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+    let items = mockPatientProfiles.slice();
+    if (user.roles.includes('RECEPTIONIST') && user.branchId) {
+      items = items.filter((p) => !p.branchId || p.branchId === user.branchId);
+    }
+    if (q) {
+      items = items.filter(
+        (p) =>
+          p.fullName.toLowerCase().includes(q) ||
+          p.patientCode.toLowerCase().includes(q) ||
+          (p.phone ?? '').toLowerCase().includes(q),
+      );
+    }
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 20,
+      total: items.length,
+    });
+  }),
+
+  http.post(`${base}/api/v1/patients`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!user.roles.some((r) => r === 'RECEPTIONIST' || r === 'ADMIN')) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền tạo hồ sơ bệnh nhân.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const idempKey = request.headers.get('idempotency-key');
+    if (idempKey && mockIdempotencyCache.has(`patient:${idempKey}`)) {
+      const existing = mockIdempotencyCache.get(`patient:${idempKey}`) as PatientProfile;
+      return HttpResponse.json({ data: existing, requestId: 'mock-req-patient-create-idemp' }, { status: 201 });
+    }
+
+    const body = (await request.json()) as CreatePatientRequest;
+    if (!body.fullName?.trim() || !body.phone?.trim() || !body.dateOfBirth?.trim()) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Vui lòng nhập đầy đủ họ tên, ngày sinh và số điện thoại.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const branchId = user.branchId ?? body.branchId ?? '20000000-0000-4000-8000-000000000001';
+    const nextNum = mockPatientProfiles.length + 105;
+    const created: PatientProfile = {
+      id: `00000000-0000-4000-8000-000000000${nextNum}`,
+      userId: null,
+      branchId,
+      patientCode: `PAT-000${nextNum}`,
+      fullName: body.fullName.trim(),
+      dateOfBirth: body.dateOfBirth,
+      gender: body.gender ?? 'OTHER',
+      phone: body.phone.trim(),
+      address: body.address?.trim() || undefined,
+      status: 'ACTIVE',
+    };
+    mockPatientProfiles.unshift(created);
+    if (idempKey) {
+      mockIdempotencyCache.set(`patient:${idempKey}`, created);
+    }
+    return HttpResponse.json({ data: created, requestId: 'mock-req-patient-create' }, { status: 201 });
   }),
 
   http.get(`${base}/api/v1/patients/me`, ({ request }) => {
