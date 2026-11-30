@@ -1,6 +1,6 @@
 # consumer-service
 
-> Trạng thái: 🚧 Khung - chưa triển khai
+> Trạng thái: registration endpoint đang được triển khai trong integration issue #8.
 > Vai trò: hồ sơ người bệnh/người dùng cuối
 > API prefix: `/v1/consumers`
 
@@ -58,6 +58,12 @@ Xem contract tag `Consumers` và ma trận mục 6.
 - Chỉ chủ tài khoản (hoặc staff có quyền) được đọc/sửa hồ sơ.
 - Không trả hồ sơ người khác qua endpoint `/me`.
 - Log phải mask email, số điện thoại, địa chỉ.
+
+## Identity registration integration
+
+`POST /api/v1/patients` accepts service-to-service requests from Identity only. It requires a shared bearer credential with at least 32 characters, an `Idempotency-Key`, and a correlation ID. The unique `patients.user_id` key makes retries safe; a retry with matching profile data returns the existing patient, while a conflicting profile returns `409`.
+
+Configure `CONSUMER_DB_URL` and `IDENTITY_CONSUMER_SERVICE_TOKEN` from `.env.example`, apply `consumer.sql`, then run `npm install` and `npm run start:dev` in this directory.
 - Không dùng dữ liệu bệnh nhân thật trong mock/test.
 
 ## 8. Cấu hình

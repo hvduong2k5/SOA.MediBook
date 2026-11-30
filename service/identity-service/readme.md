@@ -33,6 +33,7 @@
 Public auth operations use `/api/v1/auth`; admin operations use `/api/v1/admin`. The identity API includes register, login, refresh, logout, current account, password change, account and role administration, permission listing, session administration, and identity audit search. Reset-password operations remain documented but deferred for the demo.
 
 - JWKS: `GET /.well-known/jwks.json` (public; `kid`-based keys with cache and rotation support).
+- Internal Gateway session check: `POST /api/v1/internal/auth/introspect` (requires bearer access token and service credential; keep private to the service network).
 
 ## 5. Event
 
@@ -67,8 +68,12 @@ Event phải có `eventId`, `occurredAt`, `correlationId`, `version`; publish qu
 | `JWT_ISSUER` | Giá trị `iss` |
 | `JWT_AUDIENCE` | Giá trị `aud` |
 | `JWT_ACCESS_TOKEN_TTL` | Mặc định `15m` |
-| `JWT_REFRESH_TOKEN_TTL` | Mặc định `7d` |
-| `JWT_SIGNING_KEY` | Khoá ký (local); production dùng secret manager |
+| `JWT_REFRESH_TOKEN_TTL` | Default `30d` |
+| `JWT_SIGNING_PRIVATE_KEY` / `JWT_SIGNING_PUBLIC_KEY` | RS256 PEM key pair; private key stays in a secret manager outside local development |
+| `JWT_KEY_ID` / `JWT_PREVIOUS_PUBLIC_KEYS_JSON` | Active `kid` and public keys retained during rotation |
+| `IDENTITY_CONSUMER_SERVICE_TOKEN` | Shared service credential for Consumer profile creation |
+| `IDENTITY_INTROSPECTION_TOKEN` | Shared service credential for Gateway session introspection |
+| `IDEMPOTENCY_ENCRYPTION_KEY` | Base64 encoding of a random 32-byte AES-256-GCM key |
 | `LOG_LEVEL` | Mức log |
 
 ## 9. Hợp đồng & kiểm thử
@@ -84,8 +89,9 @@ Event phải có `eventId`, `occurredAt`, `correlationId`, `version`; publish qu
 
 - Fresh database: apply [`identity_access.sql`](./identity_access.sql).
 - Existing seven-table database: apply [`migrations/001_complete_identity_schema.sql`](./migrations/001_complete_identity_schema.sql); it is repeatable and migrates refresh tokens into sessions.
+- Then apply [`migrations/002_assigned_scope_ids.sql`](./migrations/002_assigned_scope_ids.sql) to support Provider-owned doctor IDs in ASSIGNED scope grants. Existing ASSIGNED grants without an ID remain fail-closed until replaced with a real doctor ID.
 - Seed catalog: apply [`seeds/identity_roles_permissions.sql`](./seeds/identity_roles_permissions.sql).
-- Demo scope assignments require real user IDs and a real Provider-owned branch ID; use [`seeds/demo_role_scopes.template.sql`](./seeds/demo_role_scopes.template.sql).
+- Demo scope assignments require real user IDs, a Provider-owned doctor ID, and a Provider-owned branch ID; use [`seeds/demo_role_scopes.template.sql`](./seeds/demo_role_scopes.template.sql).
 
 ## Auth service
 

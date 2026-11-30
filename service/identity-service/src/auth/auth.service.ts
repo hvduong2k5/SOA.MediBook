@@ -18,6 +18,7 @@ interface Grants {
   permissions: string[];
   dataScopes: string[];
   branchIds: string[];
+  scopedGrants: Array<{ permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>;
 }
 
 interface SessionRecord {
@@ -33,6 +34,8 @@ interface SessionRecord {
 @Injectable()
 export class AuthService {
   private dummyPasswordHash?: Promise<string>;
+  private consumerFailures = 0;
+  private consumerCircuitOpenUntil = 0;
 
   constructor(
     @Inject(IDENTITY_DB) private readonly db: Pool,
@@ -189,7 +192,7 @@ export class AuthService {
       const grants = await this.loadGrants(client, account.user_id);
       const accessToken = await this.jwt.issueAccessToken({
         userId: account.user_id, sessionId: session.session_id, roles: grants.roles,
-        permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds,
+        permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds, grants: grants.scopedGrants,
       });
       await client.query(
         `UPDATE user_sessions
@@ -258,7 +261,7 @@ export class AuthService {
     const refreshToken = randomBytes(32).toString('base64url');
     const accessToken = await this.jwt.issueAccessToken({
       userId: account.user_id, sessionId, roles: grants.roles,
-      permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds,
+      permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds, grants: grants.scopedGrants,
     });
     await client.query(
       `INSERT INTO user_sessions(session_id,user_id,refresh_token_hash,status,ip_address,user_agent,expires_at)
@@ -299,19 +302,35 @@ export class AuthService {
     const permissions = new Set<string>();
     const dataScopes = new Set<string>();
     const branchIds = new Set<string>();
+    const scopedGrants = new Map<string, { permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>();
     for (const row of result.rows) {
       roles.add(row.role_code);
       if (row.permission_code) permissions.add(row.permission_code);
       if (row.scope_type) dataScopes.add(row.scope_type);
       if (row.scope_type === 'BRANCH' && row.scope_id) branchIds.add(row.scope_id);
+      if (row.permission_code && row.scope_type) {
+        const key = `${row.permission_code}:${row.scope_type}`;
+        const grant = scopedGrants.get(key) ?? {
+          permission: row.permission_code,
+          scope: row.scope_type,
+          ...(row.scope_type === 'BRANCH' ? { branchIds: [] as string[] } : {}),
+          ...(row.scope_type === 'ASSIGNED' ? { doctorIds: [] as string[] } : {}),
+        };
+        if (row.scope_type === 'BRANCH' && row.scope_id) grant.branchIds?.push(row.scope_id);
+        if (row.scope_type === 'ASSIGNED' && row.scope_id) grant.doctorIds?.push(row.scope_id);
+        scopedGrants.set(key, grant);
+      }
     }
-    return { roles: [...roles], permissions: [...permissions], dataScopes: [...dataScopes], branchIds: [...branchIds] };
+    return { roles: [...roles], permissions: [...permissions], dataScopes: [...dataScopes], branchIds: [...branchIds], scopedGrants: [...scopedGrants.values()] };
   }
 
   private async createPatientProfile(userId: string, body: RegisterRequest, key: string, context: RequestContext): Promise<void> {
     const baseUrl = this.config.get<string>('CONSUMER_SERVICE_URL');
     const serviceToken = this.config.get<string>('IDENTITY_CONSUMER_SERVICE_TOKEN');
     if (!baseUrl || !serviceToken) throw this.http(503, 'CONSUMER_UNAVAILABLE', 'Patient profile service is not configured.');
+    if (Date.now() < this.consumerCircuitOpenUntil) {
+      throw new HttpException({ code: 'CONSUMER_CIRCUIT_OPEN', message: 'Patient profile service is temporarily unavailable.' }, 503);
+    }
     const url = new URL('/api/v1/patients', baseUrl);
     const payload = {
       userId,
@@ -336,7 +355,11 @@ export class AuthService {
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(2_000),
         });
-        if (response.ok) return;
+        if (response.ok) {
+          this.consumerFailures = 0;
+          this.consumerCircuitOpenUntil = 0;
+          return;
+        }
         if (response.status < 500) throw this.http(503, 'PATIENT_PROFILE_REJECTED', 'Patient profile could not be created.');
         lastError = new Error(`Consumer returned ${response.status}`);
       } catch (error) {
@@ -344,6 +367,8 @@ export class AuthService {
         if (error instanceof HttpException) break;
       }
     }
+    this.consumerFailures += 1;
+    if (this.consumerFailures >= 3) this.consumerCircuitOpenUntil = Date.now() + 15_000;
     await this.audit(this.db, null, userId, 'REGISTER_PROFILE_FAILURE', 'FAILURE', context, { dependency: 'consumer-service' });
     throw this.http(503, 'CONSUMER_UNAVAILABLE', 'Patient profile service is temporarily unavailable.');
   }

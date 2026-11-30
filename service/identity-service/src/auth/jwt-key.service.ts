@@ -16,6 +16,7 @@ export class JwtKeyService {
     permissions: string[];
     dataScopes: string[];
     branchIds: string[];
+    grants: Array<{ permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>;
   }): Promise<string> {
     const kid = this.config.get<string>('JWT_KEY_ID');
     const issuer = this.config.get<string>('JWT_ISSUER');
@@ -23,12 +24,19 @@ export class JwtKeyService {
     if (!kid || !issuer || !audience) throw this.configurationError();
     const claims = {
       sid: input.sessionId,
+      tokenUse: 'access',
+      patientId: input.roles.includes('PATIENT') && input.dataScopes.includes('SELF') ? input.userId : undefined,
+      doctorIds: [...new Set(input.grants.flatMap((grant) => grant.doctorIds ?? []))],
+      doctorId: input.grants.flatMap((grant) => grant.doctorIds ?? []).length === 1
+        ? input.grants.flatMap((grant) => grant.doctorIds ?? [])[0]
+        : undefined,
       roles: input.roles,
       perms: input.permissions,
       permissions: input.permissions,
       scopes: input.dataScopes,
       dataScopes: input.dataScopes,
       branchIds: input.branchIds,
+      grants: input.grants,
     };
     return new SignJWT(claims)
       .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' })
