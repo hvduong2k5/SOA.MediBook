@@ -9,7 +9,7 @@
 - Đăng ký, đăng nhập, đăng xuất, refresh token.
 - Quản lý tài khoản, trạng thái tài khoản, vai trò và quyền.
 - Phát hành access token (JWT) ngắn hạn và refresh token xoay vòng.
-- Cung cấp JWKS để API Gateway và các service xác thực token.
+- Publish JWKS at `/.well-known/jwks.json` for API Gateway and downstream token verification; support cache and key rotation.
 - Audit các sự kiện đăng nhập/đổi mật khẩu/khoá tài khoản.
 
 ## 2. Không thuộc trách nhiệm
@@ -28,17 +28,11 @@
 | `VerificationToken` | Token xác minh email/SMS | Một lần, có TTL |
 | `AuditEvent` | Sự kiện bảo mật | Không chứa token/password |
 
-## 4. API dự kiến
+## 4. API ownership
 
-Xem contract tag `Identity` và ma trận mục 5.
+Public auth operations use `/api/v1/auth`; admin operations use `/api/v1/admin`. The identity API includes register, login, refresh, logout, current account, password change, account and role administration, permission listing, session administration, and identity audit search. Reset-password operations remain documented but deferred for the demo.
 
-- `POST /v1/identity/register` - tạo tài khoản.
-- `POST /v1/identity/login` - trả access token + refresh token.
-- `POST /v1/identity/refresh` - xoay vòng token.
-- `POST /v1/identity/logout` - thu hồi session hiện tại.
-- `GET /v1/identity/me` - thông tin tài khoản và vai trò.
-- (TBD) `POST /v1/identity/password/forgot`, `POST /v1/identity/password/reset`.
-- (TBD) `POST /v1/identity/mfa/*`.
+- JWKS: `GET /.well-known/jwks.json` (public; `kid`-based keys with cache and rotation support).
 
 ## 5. Event
 
@@ -86,12 +80,18 @@ Event phải có `eventId`, `occurredAt`, `correlationId`, `version`; publish qu
 - Ma trận event: [`event-matrix.md`](../../api-contract/event-matrix.md), publisher identity-service chỉ khi có event nghiệp vụ riêng.
 - Phạm vi demo: [`demo-scope.md`](../../demo-scope.md), F002 Đăng nhập là MUST.
 
+## Database bootstrap and migrations
+
+- Fresh database: apply [`identity_access.sql`](./identity_access.sql).
+- Existing seven-table database: apply [`migrations/001_complete_identity_schema.sql`](./migrations/001_complete_identity_schema.sql); it is repeatable and migrates refresh tokens into sessions.
+- Seed catalog: apply [`seeds/identity_roles_permissions.sql`](./seeds/identity_roles_permissions.sql).
+- Demo scope assignments require real user IDs and a real Provider-owned branch ID; use [`seeds/demo_role_scopes.template.sql`](./seeds/demo_role_scopes.template.sql).
+
 ## 10. Việc cần làm
 
 - [ ] Chọn tech stack và scaffold.
-- [ ] Chốt cơ chế lưu JWKS và xoay khoá ký.
 - [ ] Chốt chính sách mật khẩu và MFA.
 - [ ] Chốt mô hình role/permission (RBAC hay RBAC + resource policy).
-- [ ] Viết migration database + seed role.
+- [x] Complete the repeatable database migration and role/permission seed.
 - [ ] Xác định feature mới thuộc mức MUST / SHOULD / OUT theo demo-scope.md.
-- [ ] Gán role và scope bằng `seeds/demo_role_scopes.template.sql` sau khi có user/ branch IDs.
+- [x] Add the demo scope template; provide real IDs when assigning scopes.
