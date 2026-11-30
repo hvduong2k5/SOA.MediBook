@@ -3,12 +3,19 @@ import type {
   Appointment,
   AppointmentHistoryEntry,
   EmergencyContact,
+  EncounterDiagnosis,
+  FollowUpRecommendation,
   NotificationPreferences,
   PatientAddress,
   PatientContact,
   PatientProfile,
+  Prescription,
+  PrescriptionItem,
   PublishedEncounter,
   QueueTicket,
+  TestOrder,
+  TestOrderItem,
+  TestResult,
 } from '@/api/types';
 
 export const DEMO_PATIENT_ID = '00000000-0000-4000-8000-000000000201';
@@ -237,6 +244,28 @@ export const mockPublishedEncounters: PublishedEncounter[] = [
     publishedAt: '2026-11-15T11:20:00.000Z',
   },
   {
+    id: 'a0000000-0000-4000-8000-000000000002',
+    patientId: DEMO_PATIENT_ID,
+    doctorName: 'BS. Trần Hoàng Nam',
+    specialtyName: 'Tim mạch',
+    visitDate: '2026-08-14',
+    summary: 'Nhịp tim đều, không có dấu hiệu thiếu máu cơ tim trên điện tâm đồ.',
+    diagnosis: 'Theo dõi rối loạn lipid máu',
+    status: 'PUBLISHED',
+    publishedAt: '2026-08-14T15:00:00.000Z',
+  },
+  {
+    id: 'a0000000-0000-4000-8000-000000000003',
+    patientId: DEMO_PATIENT_ID,
+    doctorName: 'BS. Lê Thị Thu Hà',
+    specialtyName: 'Nội tổng quát',
+    visitDate: '2026-11-28',
+    summary: 'Hồ sơ nháp chưa công bố.',
+    diagnosis: 'Chưa công bố',
+    status: 'DRAFT',
+    publishedAt: '',
+  },
+  {
     id: 'a0000000-0000-4000-8000-000000000099',
     patientId: OTHER_PATIENT_ID,
     doctorName: 'ThS. BS Trần Thu Hà',
@@ -246,5 +275,132 @@ export const mockPublishedEncounters: PublishedEncounter[] = [
     diagnosis: 'Bảo mật',
     status: 'PUBLISHED',
     publishedAt: '2026-11-10T11:20:00.000Z',
+  },
+];
+
+export const mockEncounterDiagnoses: EncounterDiagnosis[] = [
+  {
+    diagnosisId: 'd0000000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000001',
+    diagnosisCode: 'I10',
+    diagnosisName: 'Tăng huyết áp độ 1 (kiểm soát tốt)',
+    diagnosisKind: 'PRIMARY',
+    notes: 'Huyết áp đo tại phòng khám 125/80 mmHg.',
+    diagnosedAt: '2026-11-15T10:30:00.000Z',
+  },
+  {
+    diagnosisId: 'd0000000-0000-4000-8000-000000000002',
+    encounterId: 'a0000000-0000-4000-8000-000000000002',
+    diagnosisCode: 'E78.5',
+    diagnosisName: 'Theo dõi rối loạn lipid máu',
+    diagnosisKind: 'PRIMARY',
+    notes: 'LDL-C tăng nhẹ, điều chỉnh chế độ ăn.',
+    diagnosedAt: '2026-08-14T14:20:00.000Z',
+  },
+  {
+    diagnosisId: 'd0000000-0000-4000-8000-000000000099',
+    encounterId: 'a0000000-0000-4000-8000-000000000099',
+    diagnosisCode: 'Z00.0',
+    diagnosisName: 'Chẩn đoán riêng tư bệnh nhân khác',
+    diagnosisKind: 'PRIMARY',
+    diagnosedAt: '2026-11-10T10:30:00.000Z',
+  },
+];
+
+export const mockTestOrders: TestOrder[] = [
+  {
+    testOrderId: 'to000000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000001',
+    orderCode: 'XN-20261115-01',
+    status: 'COMPLETED',
+    clinicalIndication: 'Kiểm tra sinh hóa máu định kỳ',
+    orderedAt: '2026-11-15T09:15:00.000Z',
+    completedAt: '2026-11-15T10:45:00.000Z',
+  },
+];
+
+export const mockTestOrderItems: TestOrderItem[] = [
+  {
+    testOrderItemId: 'toi00000-0000-4000-8000-000000000001',
+    testOrderId: 'to000000-0000-4000-8000-000000000001',
+    testCodeSnapshot: 'GLU',
+    testNameSnapshot: 'Glucose máu lúc đói',
+    status: 'COMPLETED',
+  },
+  {
+    testOrderItemId: 'toi00000-0000-4000-8000-000000000002',
+    testOrderId: 'to000000-0000-4000-8000-000000000001',
+    testCodeSnapshot: 'CHOL',
+    testNameSnapshot: 'Cholesterol toàn phần',
+    status: 'COMPLETED',
+  },
+];
+
+export const mockTestResults: TestResult[] = [
+  {
+    testResultId: 'tr000000-0000-4000-8000-000000000001',
+    testOrderItemId: 'toi00000-0000-4000-8000-000000000001',
+    resultStatus: 'FINAL',
+    resultSummary: 'Trong giới hạn bình thường',
+    resultData: {
+      value: 5.1,
+      unit: 'mmol/L',
+      referenceRange: '3.9 - 6.1',
+      flag: 'NORMAL',
+    },
+    verifiedAt: '2026-11-15T10:40:00.000Z',
+    sourceSystem: 'LIS',
+  },
+  {
+    testResultId: 'tr000000-0000-4000-8000-000000000002',
+    testOrderItemId: 'toi00000-0000-4000-8000-000000000002',
+    resultStatus: 'FINAL',
+    resultSummary: 'Tăng nhẹ',
+    resultData: {
+      value: 5.4,
+      unit: 'mmol/L',
+      referenceRange: '< 5.2',
+      flag: 'HIGH',
+    },
+    verifiedAt: '2026-11-15T10:42:00.000Z',
+    sourceSystem: 'LIS',
+  },
+];
+
+export const mockPrescriptions: Prescription[] = [
+  {
+    prescriptionId: 'rx000000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000001',
+    prescriptionCode: 'RX-20261115-01',
+    status: 'ISSUED',
+    instructions: 'Uống đều đặn mỗi ngày, tái khám đúng hẹn.',
+    issuedAt: '2026-11-15T11:10:00.000Z',
+  },
+];
+
+export const mockPrescriptionItems: PrescriptionItem[] = [
+  {
+    prescriptionItemId: 'rxi00000-0000-4000-8000-000000000001',
+    prescriptionId: 'rx000000-0000-4000-8000-000000000001',
+    medicationCode: 'AML-5',
+    medicationName: 'Amlodipine',
+    strength: '5mg',
+    dosage: '1 viên',
+    route: 'Uống',
+    frequency: '1 lần/ngày (sáng)',
+    durationDays: 30,
+    quantity: 30,
+    usageInstruction: 'Uống sau ăn sáng.',
+  },
+];
+
+export const mockFollowUpRecommendations: FollowUpRecommendation[] = [
+  {
+    followUpId: 'fu000000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000001',
+    recommendedDate: '2026-12-15',
+    recommendedAfterDays: 30,
+    instructions: 'Tái khám kiểm tra huyết áp và xét nghiệm lại lipid máu.',
+    createdAt: '2026-11-15T11:15:00.000Z',
   },
 ];
