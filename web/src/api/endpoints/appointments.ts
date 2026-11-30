@@ -3,9 +3,12 @@ import { generateUuid } from '@/lib/correlation';
 import type { DataEnvelope, PaginatedResponse } from '@/types/common';
 import type {
   Appointment,
+  AppointmentHistoryEntry,
+  CancelAppointmentRequest,
   ConvertSlotReservationRequest,
   CreateAppointmentRequest,
   CreateSlotReservationRequest,
+  RescheduleAppointmentRequest,
   SlotAvailabilityItem,
   SlotReservation,
 } from '@/api/types';
@@ -15,14 +18,54 @@ export const appointmentsApi = {
     page?: number;
     pageSize?: number;
     status?: string;
+    date?: string;
   }): Promise<PaginatedResponse<Appointment>> {
     const search = new URLSearchParams();
     if (params?.page) search.set('page', String(params.page));
     if (params?.pageSize) search.set('pageSize', String(params.pageSize));
     if (params?.status) search.set('status', params.status);
+    if (params?.date) search.set('date', params.date);
     const qs = search.toString();
     return apiClient.get<PaginatedResponse<Appointment>>(
       `/api/v1/appointments${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getAppointment(appointmentId: string): Promise<DataEnvelope<Appointment>> {
+    return apiClient.get<DataEnvelope<Appointment>>(
+      `/api/v1/appointments/${encodeURIComponent(appointmentId)}`,
+    );
+  },
+
+  listAppointmentHistory(
+    appointmentId: string,
+  ): Promise<PaginatedResponse<AppointmentHistoryEntry>> {
+    return apiClient.get<PaginatedResponse<AppointmentHistoryEntry>>(
+      `/api/v1/appointments/${encodeURIComponent(appointmentId)}/history`,
+    );
+  },
+
+  rescheduleAppointment(
+    appointmentId: string,
+    payload: RescheduleAppointmentRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<DataEnvelope<Appointment>> {
+    return apiClient.post<DataEnvelope<Appointment>>(
+      `/api/v1/appointments/${encodeURIComponent(appointmentId)}/reschedule`,
+      payload,
+      { idempotencyKey },
+    );
+  },
+
+  cancelAppointment(
+    appointmentId: string,
+    payload: CancelAppointmentRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<DataEnvelope<Appointment>> {
+    return apiClient.post<DataEnvelope<Appointment>>(
+      `/api/v1/appointments/${encodeURIComponent(appointmentId)}/cancel`,
+      payload,
+      { idempotencyKey },
     );
   },
 

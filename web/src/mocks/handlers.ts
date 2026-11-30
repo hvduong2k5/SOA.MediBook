@@ -2,12 +2,15 @@ import { http, HttpResponse } from 'msw';
 import { env } from '@/lib/env';
 import type {
   Appointment,
+  CancelAppointmentRequest,
   ConvertSlotReservationRequest,
   CreateAppointmentRequest,
   CreateSlotReservationRequest,
+  CurrentUser,
   LoginRequest,
   RefreshRequest,
   RegisterRequest,
+  RescheduleAppointmentRequest,
   SlotAvailabilityItem,
   SlotReservation,
   UpdatePatientRequest,
@@ -29,6 +32,7 @@ import {
   mockSpecialties,
 } from '@/mocks/fixtures/catalog';
 import {
+  mockAppointmentHistory,
   mockAppointments,
   mockEmergencyContacts,
   mockNotifications,
@@ -70,6 +74,13 @@ function requireSelfOrStaffPatient(authHeader: string | null, patientId: string)
     };
   }
   return { user };
+}
+
+function canAccessAppointment(user: CurrentUser, apt: Appointment): boolean {
+  if (user.roles.includes('ADMIN')) return true;
+  if (user.roles.includes('RECEPTIONIST')) return apt.branchId === user.branchId;
+  if (user.roles.includes('DOCTOR')) return apt.doctorId === user.doctorId;
+  return apt.patientId === user.patientId;
 }
 
 const mockSlotReservations: SlotReservation[] = [];
@@ -653,15 +664,163 @@ export const handlers = [
         { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    const items = user.roles.includes('PATIENT')
-      ? mockAppointments.filter((a) => a.patientId === user.patientId)
-      : mockAppointments;
+    const url = new URL(request.url);
+    const status = url.searchParams.get('status');
+    const date = url.searchParams.get('date');
+    const page = Number(url.searchParams.get('page') ?? '1');
+    const pageSize = Number(url.searchParams.get('pageSize') ?? '20');
+
+    const filtered = mockAppointments.filter(
+      (a) =>
+        canAccessAppointment(user, a) &&
+        (!status || a.status === status) &&
+        (!date || a.scheduledDate === date),
+    );
+    const start = (Math.max(1, page) - 1) * pageSize;
+    const items = filtered.slice(start, start + pageSize);
+
     return HttpResponse.json({
       items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
+      page,
+      pageSize,
+      total: filtered.length,
     });
+  }),
+
+  http.get(`${base}/api/v1/appointments/:appointmentId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const apt = mockAppointments.find((a) => a.id === String(params.appointmentId));
+    if (!apt) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy lịch hẹn.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!canAccessAppointment(user, apt)) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem lịch hẹn này.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({ data: apt, requestId: 'mock-req-apt-get' });
+  }),
+
+  http.get(`${base}/api/v1/appointments/:appointmentId/history`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const appointmentId = String(params.appointmentId);
+    const apt = mockAppointments.find((a) => a.id === appointmentId);
+    if (!apt) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy lịch hẹn.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!canAccessAppointment(user, apt)) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem lịch sử.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const items = mockAppointmentHistory.filter((h) => h.appointmentId === appointmentId);
+    return HttpResponse.json({ items, page: 1, pageSize: 50, total: items.length });
+  }),
+
+  http.post(
+    `${base}/api/v1/appointments/:appointmentId/reschedule`,
+    async ({ request, params }) => {
+      const user = resolveUserFromToken(request.headers.get('authorization'));
+      if (!user) {
+        return HttpResponse.json(
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+          { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      const appointmentId = String(params.appointmentId);
+      const apt = mockAppointments.find((a) => a.id === appointmentId);
+      if (!apt) {
+        return HttpResponse.json(
+          { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy lịch hẹn.' },
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (!canAccessAppointment(user, apt)) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền đổi lịch.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      const body = (await request.json()) as RescheduleAppointmentRequest;
+      apt.scheduledDate = body.scheduledDate;
+      apt.startTime = body.startTime;
+      apt.endTime = body.endTime;
+      mockAppointmentHistory.push({
+        id: `hist-${Date.now()}`,
+        appointmentId,
+        eventType: 'RESCHEDULED',
+        fromStatus: apt.status,
+        toStatus: apt.status,
+        actorRole: user.roles[0],
+        reason: body.reason,
+        occurredAt: new Date().toISOString(),
+      });
+      return HttpResponse.json({ data: apt, requestId: 'mock-req-apt-reschedule' });
+    },
+  ),
+
+  http.post(`${base}/api/v1/appointments/:appointmentId/cancel`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const appointmentId = String(params.appointmentId);
+    const apt = mockAppointments.find((a) => a.id === appointmentId);
+    if (!apt) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy lịch hẹn.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!canAccessAppointment(user, apt)) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền hủy lịch.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as CancelAppointmentRequest;
+    if (!body.reason?.trim()) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Vui lòng nhập lý do hủy lịch.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const prevStatus = apt.status;
+    apt.status = 'CANCELLED';
+    mockAppointmentHistory.push({
+      id: `hist-${Date.now()}`,
+      appointmentId,
+      eventType: 'CANCELLED',
+      fromStatus: prevStatus,
+      toStatus: 'CANCELLED',
+      actorRole: user.roles[0],
+      reason: body.reason.trim(),
+      occurredAt: new Date().toISOString(),
+    });
+    return HttpResponse.json({ data: apt, requestId: 'mock-req-apt-cancel' });
   }),
 
   http.get(`${base}/api/v1/queue-tickets/me`, ({ request }) => {
