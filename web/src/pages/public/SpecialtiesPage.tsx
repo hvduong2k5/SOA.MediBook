@@ -85,9 +85,11 @@ export function SpecialtiesPage() {
         <div className="public-grid">
           {activeSpecialties.map((item) => (
             <article key={item.id} className="public-card">
-              <span className="public-card__code">{item.code}</span>
-              <h2 className="public-card__title">{item.name}</h2>
-              <p className="public-card__desc">{item.description}</p>
+              <div className="public-card__body">
+                <span className="public-card__code">{item.code}</span>
+                <h2 className="public-card__title">{item.name}</h2>
+                <p className="public-card__desc">{item.description}</p>
+              </div>
               <div className="public-card__actions">
                 <Link
                   to={`/doctors?specialtyId=${encodeURIComponent(item.id)}`}

@@ -54,6 +54,8 @@ export function HomePage() {
   );
   const activeBranches = (branchesQuery.data?.items ?? []).filter((b) => b.status === 'ACTIVE');
   const mainHospital = hospitalsQuery.data?.items?.[0];
+  const branchNameOf = (branchId?: string) =>
+    activeBranches.find((branch) => branch.id === branchId)?.name;
 
   return (
     <PublicLayout>
@@ -149,13 +151,15 @@ export function HomePage() {
           <div className="public-grid--4">
             {activeSpecialties.map((item) => (
               <article key={item.id} className="public-card">
-                <div className="public-card__head">
-                  <span className="public-card__initial" aria-hidden="true">
-                    {item.name.charAt(0).toUpperCase()}
-                  </span>
-                  <div>
-                    <h3 className="public-card__title">{item.name}</h3>
-                    <p className="public-card__desc">{item.description}</p>
+                <div className="public-card__body">
+                  <div className="public-card__head">
+                    <span className="public-card__initial" aria-hidden="true">
+                      {item.name.charAt(0).toUpperCase()}
+                    </span>
+                    <div className="public-card__heading-text">
+                      <h3 className="public-card__title">{item.name}</h3>
+                      <p className="public-card__desc">{item.description}</p>
+                    </div>
                   </div>
                 </div>
                 <div className="public-card__actions">
@@ -199,22 +203,32 @@ export function HomePage() {
           <div className="public-grid--3">
             {activeDoctors.map((doc) => (
               <article key={doc.id} className="public-card">
-                <div className="public-card__head">
-                  <span className="public-card__avatar" aria-hidden="true">
-                    BS
-                  </span>
-                  <div>
-                    <h3 className="public-card__title">{doc.fullName}</h3>
-                    <p className="public-card__code">{doc.title ?? 'Bác sĩ'}</p>
-                    <StatusBadge
-                      label={doc.operationalStatus === 'AVAILABLE' ? 'Sẵn sàng' : 'Đang khám'}
-                      tone={doc.operationalStatus === 'AVAILABLE' ? 'success' : 'warning'}
-                    />
+                <div className="public-card__body">
+                  <div className="public-card__head">
+                    <span className="public-card__avatar" aria-hidden="true">
+                      BS
+                    </span>
+                    <div className="public-card__heading-text">
+                      <h3 className="public-card__title">{doc.fullName}</h3>
+                      <p className="public-card__code">{doc.title ?? 'Bác sĩ'}</p>
+                      <StatusBadge
+                        label={doc.operationalStatus === 'AVAILABLE' ? 'Sẵn sàng' : 'Đang khám'}
+                        tone={doc.operationalStatus === 'AVAILABLE' ? 'success' : 'warning'}
+                      />
+                    </div>
                   </div>
+                  <p className="public-card__desc">
+                    {doc.bio ?? 'Khám và tư vấn chuyên khoa.'}
+                  </p>
+                  <p className="public-card__meta">
+                    {[
+                      doc.experienceYears ? `${doc.experienceYears} năm kinh nghiệm` : null,
+                      branchNameOf(doc.branchIds?.[0]),
+                    ]
+                      .filter(Boolean)
+                      .join(' • ') || 'Lịch khám cập nhật trực tuyến'}
+                  </p>
                 </div>
-                <p className="public-card__desc">
-                  {doc.bio ?? 'Khám và tư vấn chuyên khoa.'}
-                </p>
                 <div className="public-card__actions">
                   <Link to={`/doctors/${doc.id}`} className="public-section__link">
                     Xem lịch khám →
@@ -277,9 +291,14 @@ export function HomePage() {
           {branchesQuery.isSuccess && activeBranches.length > 0 && (
             <ul className="public-branches-dark__list">
               {activeBranches.map((branch) => (
-                <li key={branch.id}>
-                  <strong>{branch.name}</strong>: {branch.address}
-                  {branch.phone ? ` (Hotline: ${branch.phone})` : ''}
+                <li key={branch.id} className="public-branches-dark__item">
+                  <strong className="public-branches-dark__name">{branch.name}</strong>
+                  <span className="public-branches-dark__address">{branch.address}</span>
+                  {branch.phone && (
+                    <a className="public-branches-dark__phone" href={`tel:${branch.phone}`}>
+                      Hotline: {branch.phone}
+                    </a>
+                  )}
                 </li>
               ))}
             </ul>
