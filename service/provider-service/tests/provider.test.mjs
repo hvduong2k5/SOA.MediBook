@@ -121,7 +121,8 @@ before(async () => {
   const { migrate } = await import("../dist/database/migrate.js");
   const duplicate = await pool.query(`INSERT INTO doctor_assignments
     (doctor_id, specialty_id, branch_id, room_id, valid_from)
-    SELECT doctor_id, specialty_id, branch_id, room_id, valid_from FROM doctor_assignments
+    SELECT a.doctor_id, a.specialty_id, a.branch_id, a.room_id, a.valid_from
+    FROM doctor_assignments a JOIN doctors d USING (doctor_id) WHERE d.doctor_code='DEMO_DOCTOR'
     RETURNING assignment_id`);
   const assignmentId = duplicate.rows[0].assignment_id;
   await assert.rejects(migrate(pool), {
@@ -473,8 +474,9 @@ test("effective period constraints serialize conflicting writes on a fresh DB", 
       const writes = [
         (client, start) => client.query(`INSERT INTO doctor_assignments
           (doctor_id, specialty_id, branch_id, valid_from)
-          SELECT doctor_id, specialty_id, branch_id, $1::date
-          FROM doctor_assignments WHERE room_id IS NOT NULL`, [start]),
+          SELECT a.doctor_id, a.specialty_id, a.branch_id, $1::date
+          FROM doctor_assignments a JOIN doctors d USING (doctor_id)
+          WHERE a.room_id IS NOT NULL AND d.doctor_code='DEMO_DOCTOR'`, [start]),
         (client, start) => client.query(`INSERT INTO service_prices (medical_service_id, amount, effective_from)
           SELECT medical_service_id, 100, $1::date FROM medical_services WHERE service_code='CONCURRENT_TEST'`, [start]),
       ];
