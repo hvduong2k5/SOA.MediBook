@@ -10,6 +10,7 @@ import type {
   RegisterRequest,
   SlotAvailabilityItem,
   SlotReservation,
+  UpdateNotificationPreferencesRequest,
   UpdatePatientRequest,
   UpsertEmergencyContactRequest,
   UpsertPatientAddressRequest,
@@ -31,6 +32,7 @@ import {
 import {
   mockAppointments,
   mockEmergencyContacts,
+  mockNotificationPreferences,
   mockNotifications,
   mockPatientAddresses,
   mockPatientContacts,
@@ -689,12 +691,122 @@ export const handlers = [
         { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    const items = mockNotifications.filter((n) => n.recipientUserId === user.id);
+    const url = new URL(request.url);
+    const isReadParam = url.searchParams.get('isRead');
+    const items = mockNotifications.filter(
+      (n) =>
+        n.recipientUserId === user.id &&
+        (isReadParam === null || String(n.isRead) === isReadParam),
+    );
     return HttpResponse.json({
       items,
       page: 1,
       pageSize: 20,
       total: items.length,
+    });
+  }),
+
+  http.get(`${base}/api/v1/notifications/:notificationId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const notif = mockNotifications.find((n) => n.id === String(params.notificationId));
+    if (!notif) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy thông báo.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (notif.recipientUserId !== user.id) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem thông báo này.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({ data: notif, requestId: 'mock-req-notif-get' });
+  }),
+
+  http.post(`${base}/api/v1/notifications/:notificationId/read`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const notif = mockNotifications.find((n) => n.id === String(params.notificationId));
+    if (!notif) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy thông báo.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (notif.recipientUserId !== user.id) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền cập nhật thông báo này.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    notif.isRead = true;
+    return HttpResponse.json({ data: notif, requestId: 'mock-req-notif-read' });
+  }),
+
+  http.post(`${base}/api/v1/notifications/read-all`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    for (const n of mockNotifications) {
+      if (n.recipientUserId === user.id) n.isRead = true;
+    }
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.get(`${base}/api/v1/notification-preferences/me`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({
+      data: mockNotificationPreferences,
+      requestId: 'mock-req-notif-prefs-get',
+    });
+  }),
+
+  http.put(`${base}/api/v1/notification-preferences/me`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as UpdateNotificationPreferencesRequest;
+    const disabled = mockNotificationPreferences.disabledChannels ?? [];
+    if (
+      (disabled.includes('EMAIL') && body.emailEnabled) ||
+      (disabled.includes('SMS') && body.smsEnabled) ||
+      (disabled.includes('IN_APP') && body.inAppEnabled)
+    ) {
+      return HttpResponse.json(
+        { status: 422, code: 'CHANNEL_DISABLED', detail: 'Kênh nhận đã bị vô hiệu hóa bởi hệ thống.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    Object.assign(mockNotificationPreferences, body);
+    return HttpResponse.json({
+      data: mockNotificationPreferences,
+      requestId: 'mock-req-notif-prefs-put',
     });
   }),
 

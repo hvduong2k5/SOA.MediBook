@@ -11,6 +11,7 @@ import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage';
 import { PatientDashboardPage } from '@/pages/patient/PatientDashboardPage';
 import { PatientProfilePage } from '@/pages/patient/PatientProfilePage';
 import { BookAppointmentPage } from '@/pages/patient/BookAppointmentPage';
+import { NotificationsPage } from '@/pages/patient/NotificationsPage';
 import { RoleLandingPage } from '@/pages/RoleLandingPage';
 
 /**
@@ -53,6 +54,14 @@ const router = createBrowserRouter([
     element: (
       <RouteGuard roles={['PATIENT']}>
         <BookAppointmentPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/patient/notifications',
+    element: (
+      <RouteGuard roles={['PATIENT']}>
+        <NotificationsPage />
       </RouteGuard>
     ),
   },

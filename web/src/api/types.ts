@@ -232,6 +232,26 @@ export interface AppNotification {
   createdAt: string;
 }
 
+export interface NotificationPreferences {
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  inAppEnabled: boolean;
+  appointmentReminders: boolean;
+  queueUpdates: boolean;
+  clinicalResults: boolean;
+  /** Channels disabled by clinic policy (cannot be toggled on by user). */
+  disabledChannels?: ('EMAIL' | 'SMS' | 'IN_APP')[];
+}
+
+export interface UpdateNotificationPreferencesRequest {
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  inAppEnabled: boolean;
+  appointmentReminders: boolean;
+  queueUpdates: boolean;
+  clinicalResults: boolean;
+}
+
 export interface PublishedEncounter {
   id: string;
   patientId: string;

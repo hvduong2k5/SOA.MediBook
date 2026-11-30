@@ -2,6 +2,7 @@ import type {
   AppNotification,
   Appointment,
   EmergencyContact,
+  NotificationPreferences,
   PatientAddress,
   PatientContact,
   PatientProfile,
@@ -169,6 +170,16 @@ export const mockNotifications: AppNotification[] = [
     createdAt: new Date().toISOString(),
   },
 ];
+
+export const mockNotificationPreferences: NotificationPreferences = {
+  emailEnabled: true,
+  smsEnabled: true,
+  inAppEnabled: true,
+  appointmentReminders: true,
+  queueUpdates: true,
+  clinicalResults: true,
+  disabledChannels: [],
+};
 
 export const mockPublishedEncounters: PublishedEncounter[] = [
   {
