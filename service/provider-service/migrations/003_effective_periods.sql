@@ -1,3 +1,4 @@
+SELECT pg_advisory_xact_lock(hashtext('provider-write'));
 LOCK TABLE doctor_assignments, service_prices IN ACCESS EXCLUSIVE MODE;
 
 DO $$
