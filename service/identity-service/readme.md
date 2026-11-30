@@ -1,6 +1,6 @@
 # identity-service
 
-> Trạng thái: 🚧 Khung - chưa triển khai
+> Trạng thái: Auth core đang được triển khai trong PR của issue #6.
 > Vai trò: quản lý danh tính, xác thực và phân quyền
 > API prefix: `/api/v1/auth`; admin API prefix: `/api/v1/admin`
 
@@ -86,6 +86,14 @@ Event phải có `eventId`, `occurredAt`, `correlationId`, `version`; publish qu
 - Existing seven-table database: apply [`migrations/001_complete_identity_schema.sql`](./migrations/001_complete_identity_schema.sql); it is repeatable and migrates refresh tokens into sessions.
 - Seed catalog: apply [`seeds/identity_roles_permissions.sql`](./seeds/identity_roles_permissions.sql).
 - Demo scope assignments require real user IDs and a real Provider-owned branch ID; use [`seeds/demo_role_scopes.template.sql`](./seeds/demo_role_scopes.template.sql).
+
+## Auth service
+
+The NestJS service implements the six demo auth operations: patient registration, login, refresh rotation, logout, current account, and password change. It uses Argon2id for passwords, opaque random refresh tokens stored as SHA-256 hashes, RS256 access tokens, `kid`-based JWKS, and the `identity_audit_logs` table. Forgot/reset password and admin RBAC endpoints remain deferred.
+
+Run from this directory with `npm install`, then `npm run start:dev`. Copy `.env.example` to `.env`; configure a real RSA key pair, a 32-byte base64 `IDEMPOTENCY_ENCRYPTION_KEY`, a seeded Identity database, and the Consumer service token. Never commit populated secrets. Access tokens default to 15 minutes and refresh tokens to 30 days.
+
+Registration reserves the user as `PENDING`, assigns the seeded PATIENT role and SELF scope, then calls Consumer with the same `Idempotency-Key` and `X-Correlation-Id`. It activates the account and issues tokens only after Consumer confirms profile creation. A Consumer outage returns `503` with `Retry-After`; the same key can retry the pending registration.
 
 ## 10. Việc cần làm
 

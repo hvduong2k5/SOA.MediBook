@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { Request } from 'express';
 import type { Principal } from './auth.types';
 
-type Claims = { sub?: unknown; permissions?: unknown; dataScopes?: unknown; scope?: unknown; patientId?: unknown; doctorId?: unknown; branchIds?: unknown; exp?: unknown };
+type Claims = { sub?: unknown; permissions?: unknown; perms?: unknown; dataScopes?: unknown; scopes?: unknown; scope?: unknown; patientId?: unknown; doctorId?: unknown; branchIds?: unknown; exp?: unknown };
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -44,8 +44,8 @@ export class JwtAuthGuard implements CanActivate {
       const claims = payload as Claims;
       const userId = typeof claims.sub === 'string' ? claims.sub : '';
       if (!isUuid(userId) || typeof claims.exp !== 'number') throw new Error('sub or exp claim missing or invalid');
-      const permissions = stringArray(claims.permissions);
-      const dataScopes = Array.isArray(claims.dataScopes) ? stringArray(claims.dataScopes)
+      const permissions = stringArray(claims.permissions ?? claims.perms);
+      const dataScopes = Array.isArray(claims.dataScopes ?? claims.scopes) ? stringArray(claims.dataScopes ?? claims.scopes)
         : typeof claims.scope === 'string' ? claims.scope.split(/\s+/).filter(Boolean) : [];
       request.user = {
         userId, permissions, dataScopes,
