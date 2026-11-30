@@ -133,20 +133,33 @@ export function PatientDashboardPage() {
 
   return (
     <PatientShell navItems={navItems} headerRight={headerRight}>
-      <PageHeader
-        title="Dashboard bệnh nhân"
-        subtitle={`Xin chào ${displayName}${patientCode ? ` · Mã BN: ${patientCode}` : ''}`}
-      />
+      <div className="dashboard-hero">
+        <PageHeader
+          title="Dashboard bệnh nhân"
+          subtitle={`Xin chào, ${displayName}${patientCode ? ` · Mã BN: ${patientCode}` : ''} — tổng quan lịch khám và thông tin sức khỏe.`}
+        />
+        <div className="dashboard-hero__actions">
+          <Link to="/patient/book">
+            <Button>Đặt lịch khám</Button>
+          </Link>
+          <Link to="/patient/profile">
+            <Button variant="outline">Hồ sơ cá nhân</Button>
+          </Link>
+        </div>
+      </div>
 
       <section className="patient-summary-grid" aria-label="Tổng quan nhanh">
         <article className="patient-summary-card">
-          <span className="patient-summary-card__label">Lịch sắp tới</span>
+          <span className="patient-summary-card__label">Lịch hẹn sắp tới</span>
           <span className="patient-summary-card__value">
             {appointmentsQuery.isLoading ? '—' : upcomingAppointments.length}
           </span>
+          <span className="dashboard-summary-pill">
+            {upcomingAppointments.length > 0 ? 'Đã xác nhận lịch' : 'Chưa có lịch'}
+          </span>
         </article>
         <article className="patient-summary-card">
-          <span className="patient-summary-card__label">Vị trí hàng đợi</span>
+          <span className="patient-summary-card__label">Phiếu đang chờ</span>
           <span className="patient-summary-card__value">
             {queueQuery.isLoading
               ? '—'
@@ -154,49 +167,99 @@ export function PatientDashboardPage() {
                 ? `#${activeTicket.position}`
                 : 'Không có'}
           </span>
-        </article>
-        <article className="patient-summary-card">
-          <span className="patient-summary-card__label">Thông báo chưa đọc</span>
-          <span className="patient-summary-card__value">
-            {notificationsQuery.isLoading ? '—' : unreadCount}
+          <span className="dashboard-summary-pill dashboard-summary-pill--warning">
+            {activeTicket ? `Số ${activeTicket.ticketCode}` : 'Chưa check-in'}
           </span>
         </article>
         <article className="patient-summary-card">
-          <span className="patient-summary-card__label">Hồ sơ đã công bố</span>
+          <span className="patient-summary-card__label">Thông báo mới</span>
+          <span className="patient-summary-card__value">
+            {notificationsQuery.isLoading ? '—' : unreadCount}
+          </span>
+          <span className="dashboard-summary-pill dashboard-summary-pill--teal">
+            {unreadCount} chưa đọc
+          </span>
+        </article>
+        <article className="patient-summary-card">
+          <span className="patient-summary-card__label">Kết quả đã công bố</span>
           <span className="patient-summary-card__value">
             {encountersQuery.isLoading ? '—' : encounters.length}
+          </span>
+          <span className="dashboard-summary-pill dashboard-summary-pill--success">
+            Hồ sơ điện tử
           </span>
         </article>
       </section>
 
-      <div className="patient-quick-actions" aria-label="Thao tác nhanh">
-        <Link to="/patient/book">
-          <Button size="sm">Đặt lịch khám ngay</Button>
-        </Link>
-        <Link to="/doctors">
-          <Button variant="outline" size="sm">
-            Tìm bác sĩ
-          </Button>
-        </Link>
-        <Link to="/specialties">
-          <Button variant="outline" size="sm">
-            Tra cứu chuyên khoa
-          </Button>
-        </Link>
-        <Link to="/account/password">
-          <Button variant="outline" size="sm">
-            Đổi mật khẩu
-          </Button>
-        </Link>
-      </div>
+      <div className="dashboard-main-grid">
+        {/* Cột trái (8 cột): Lịch hẹn sắp tới */}
+        <section className="patient-panel" aria-labelledby="appointments-section-heading">
+          <div className="patient-panel__head">
+            <div>
+              <h2 id="appointments-section-heading" className="patient-panel__title">
+                Lịch hẹn sắp tới
+              </h2>
+              <p className="patient-list-item__meta">Thông tin đồng bộ từ hệ thống lịch hẹn</p>
+            </div>
+            <Link to="/patient/book">
+              <Button size="sm" variant="outline">
+                Đặt lịch mới
+              </Button>
+            </Link>
+          </div>
 
-      <div className="patient-dashboard-grid">
-        {/* 1. Queue ticket status */}
+          {appointmentsQuery.isLoading && <Skeleton height="120px" />}
+          {appointmentsQuery.isError && (
+            <ErrorState
+              title="Không thể tải danh sách lịch hẹn"
+              onRetry={() => void appointmentsQuery.refetch()}
+            />
+          )}
+          {appointmentsQuery.isSuccess && upcomingAppointments.length === 0 && (
+            <EmptyState
+              title="Chưa có lịch hẹn sắp tới"
+              description="Đặt lịch hẹn với bác sĩ phù hợp ngay."
+              actionLabel="Tìm bác sĩ"
+              onAction={() => navigate('/doctors')}
+            />
+          )}
+          {appointmentsQuery.isSuccess && upcomingAppointments.length > 0 && (
+            <ul className="patient-list">
+              {upcomingAppointments.map((apt) => {
+                const badge = APPOINTMENT_STATUS_LABEL[apt.status] ?? {
+                  label: apt.status,
+                  tone: 'neutral' as BadgeTone,
+                };
+                return (
+                  <li key={apt.id} className="patient-list-item">
+                    <div className="patient-list-item__row">
+                      <span className="patient-list-item__title">
+                        {apt.specialtyName ?? 'Khám bệnh'} — {apt.doctorName ?? 'Bác sĩ'}
+                      </span>
+                      <StatusBadge label={badge.label} tone={badge.tone} />
+                    </div>
+                    <p className="patient-list-item__meta">
+                      {apt.scheduledDate} · {apt.startTime} – {apt.endTime}
+                    </p>
+                    {apt.branchName && (
+                      <p className="patient-list-item__meta">{apt.branchName}</p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+
+        {/* Cột phải (4 cột): Theo dõi hàng đợi */}
         <section className="patient-panel" aria-labelledby="queue-section-heading">
           <div className="patient-panel__head">
-            <h2 id="queue-section-heading" className="patient-panel__title">
-              Số thứ tự hiện tại
-            </h2>
+            <div>
+              <h2 id="queue-section-heading" className="patient-panel__title">
+                Số thứ tự hiện tại
+              </h2>
+              <p className="patient-list-item__meta">Cập nhật gần realtime</p>
+            </div>
           </div>
 
           {queueQuery.isLoading && <Skeleton height="120px" />}
@@ -233,59 +296,10 @@ export function PatientDashboardPage() {
             </button>
           )}
         </section>
+      </div>
 
-        {/* 2. Upcoming appointments */}
-        <section className="patient-panel" aria-labelledby="appointments-section-heading">
-          <div className="patient-panel__head">
-            <h2 id="appointments-section-heading" className="patient-panel__title">
-              Lịch hẹn sắp tới
-            </h2>
-          </div>
-
-          {appointmentsQuery.isLoading && <Skeleton height="120px" />}
-          {appointmentsQuery.isError && (
-            <ErrorState
-              title="Không thể tải danh sách lịch hẹn"
-              onRetry={() => void appointmentsQuery.refetch()}
-            />
-          )}
-          {appointmentsQuery.isSuccess && upcomingAppointments.length === 0 && (
-            <EmptyState
-              title="Chưa có lịch hẹn sắp tới"
-              description="Đặt lịch hẹn với bác sĩ phù hợp ngay."
-              actionLabel="Tìm bác sĩ"
-              onAction={() => navigate('/doctors')}
-            />
-          )}
-          {appointmentsQuery.isSuccess && upcomingAppointments.length > 0 && (
-            <ul className="patient-list">
-              {upcomingAppointments.map((apt) => {
-                const badge = APPOINTMENT_STATUS_LABEL[apt.status] ?? {
-                  label: apt.status,
-                  tone: 'neutral' as BadgeTone,
-                };
-                return (
-                  <li key={apt.id} className="patient-list-item">
-                    <div className="patient-list-item__row">
-                      <span className="patient-list-item__title">
-                        {apt.doctorName ?? 'Bác sĩ'}
-                      </span>
-                      <StatusBadge label={badge.label} tone={badge.tone} />
-                    </div>
-                    <p className="patient-list-item__meta">
-                      {apt.scheduledDate} · {apt.startTime} – {apt.endTime}
-                    </p>
-                    {apt.branchName && (
-                      <p className="patient-list-item__meta">{apt.branchName}</p>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        {/* 3. Notifications */}
+      <div className="dashboard-secondary-grid">
+        {/* Thông báo gần đây */}
         <section className="patient-panel" aria-labelledby="notifications-section-heading">
           <div className="patient-panel__head">
             <h2 id="notifications-section-heading" className="patient-panel__title">
@@ -317,18 +331,25 @@ export function PatientDashboardPage() {
                   key={notif.id}
                   className={`patient-list-item ${!notif.isRead ? 'patient-list-item--unread' : ''}`.trim()}
                 >
-                  <div className="patient-list-item__row">
-                    <span className="patient-list-item__title">{notif.title}</span>
-                    {!notif.isRead && <StatusBadge label="Mới" tone="info" />}
+                  <div className="dashboard-notif-row">
+                    <span className="dashboard-notif-icon" aria-hidden="true">
+                      !
+                    </span>
+                    <div>
+                      <div className="patient-list-item__row">
+                        <span className="patient-list-item__title">{notif.title}</span>
+                        {!notif.isRead && <StatusBadge label="Mới" tone="info" />}
+                      </div>
+                      <p className="patient-list-item__meta">{notif.message}</p>
+                    </div>
                   </div>
-                  <p className="patient-list-item__meta">{notif.message}</p>
                 </li>
               ))}
             </ul>
           )}
         </section>
 
-        {/* 4. Published encounters */}
+        {/* Hồ sơ khám đã công bố */}
         <section className="patient-panel" aria-labelledby="encounters-section-heading">
           <div className="patient-panel__head">
             <h2 id="encounters-section-heading" className="patient-panel__title">

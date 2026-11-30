@@ -4,17 +4,21 @@ import './PatientShell.css';
 
 export interface PatientShellProps {
   brandName?: string;
+  brandSubtitle?: string;
   navItems: NavItem[];
   headerRight?: ReactNode;
   banner?: ReactNode;
+  footer?: ReactNode;
   children: ReactNode;
 }
 
 export function PatientShell({
   brandName = 'MediBook',
+  brandSubtitle = 'Hệ thống Y tế Thông minh',
   navItems,
   headerRight,
   banner,
+  footer,
   children,
 }: PatientShellProps) {
   return (
@@ -22,7 +26,13 @@ export function PatientShell({
       <header className="shell-patient__header">
         <div className="shell-patient__header-inner">
           <a href="/" className="shell-patient__brand">
-            {brandName}
+            <span className="shell-patient__brand-mark" aria-hidden="true">
+              +
+            </span>
+            <span className="shell-patient__brand-text">
+              <span className="shell-patient__brand-title">{brandName}</span>
+              <span className="shell-patient__brand-sub">{brandSubtitle}</span>
+            </span>
           </a>
           <nav aria-label="Cổng bệnh nhân" className="shell-patient__nav">
             {navItems.map((item) => (
@@ -43,6 +53,12 @@ export function PatientShell({
       {banner}
 
       <main className="shell-patient__main">{children}</main>
+
+      <footer className="shell-patient__footer">
+        <div className="shell-patient__footer-inner">
+          {footer ?? `© ${new Date().getFullYear()} ${brandName} — Cổng bệnh nhân trực tuyến`}
+        </div>
+      </footer>
 
       <nav aria-label="Điều hướng di động" className="shell-patient__mobile-nav">
         {navItems.slice(0, 4).map((item) => (

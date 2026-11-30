@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
@@ -50,10 +50,10 @@ function mapBookingError(err: unknown): string {
 }
 
 const STEPS = [
-  { num: 1, label: '1. Chuyên khoa' },
-  { num: 2, label: '2. Bác sĩ' },
-  { num: 3, label: '3. Ngày & Khung giờ' },
-  { num: 4, label: '4. Giữ chỗ & Xác nhận' },
+  { num: 1, label: 'Chuyên khoa' },
+  { num: 2, label: 'Bác sĩ' },
+  { num: 3, label: 'Ngày & giờ' },
+  { num: 4, label: 'Xác nhận' },
 ] as const;
 
 export function BookAppointmentPage() {
@@ -83,7 +83,6 @@ export function BookAppointmentPage() {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [bookedAppointment, setBookedAppointment] = useState<Appointment | null>(null);
 
-  // Single Idempotency-Key per reservation / convert attempt
   const reserveIdemKeyRef = useRef<string>(generateUuid());
   const convertIdemKeyRef = useRef<string>(generateUuid());
 
@@ -131,7 +130,6 @@ export function BookAppointmentPage() {
     enabled: Boolean(user),
   });
 
-  // Pre-fill specialty when deep-linking with doctorId
   useEffect(() => {
     const doc = deepDoctorQuery.data?.data;
     if (doc && !specialtyId && doc.specialtyIds[0]) {
@@ -139,7 +137,6 @@ export function BookAppointmentPage() {
     }
   }, [deepDoctorQuery.data, specialtyId]);
 
-  // Countdown timer for active reservation
   useEffect(() => {
     if (!reservation) {
       setSecondsLeft(null);
@@ -207,7 +204,10 @@ export function BookAppointmentPage() {
     onError: (err) => {
       setConfirmOpen(false);
       setErrorText(mapBookingError(err));
-      if (err instanceof ApiError && (err.code === 'SLOT_ALREADY_BOOKED' || err.code === 'RESERVATION_EXPIRED')) {
+      if (
+        err instanceof ApiError &&
+        (err.code === 'SLOT_ALREADY_BOOKED' || err.code === 'RESERVATION_EXPIRED')
+      ) {
         setReservation(null);
         setSelectedSlotId('');
         setStep(3);
@@ -274,7 +274,11 @@ export function BookAppointmentPage() {
     <PatientShell navItems={navItems} headerRight={headerRight}>
       <PageHeader
         title="Đặt lịch khám online"
-        subtitle="Chọn chuyên khoa, bác sĩ, khung giờ và xác nhận giữ chỗ"
+        subtitle="Chọn chuyên khoa, bác sĩ và thời gian khám phù hợp"
+        breadcrumbs={[
+          { label: 'Trang chủ', href: '/patient/dashboard' },
+          { label: 'Đặt lịch khám trực tuyến' },
+        ]}
       />
 
       {errorText && (
@@ -316,239 +320,288 @@ export function BookAppointmentPage() {
         </section>
       ) : (
         <>
-          <ol className="wizard-stepper" aria-label="Các bước đặt lịch">
-            {STEPS.map((s) => (
-              <li
-                key={s.num}
-                className={`wizard-step ${step === s.num ? 'wizard-step--active' : ''} ${step > s.num ? 'wizard-step--done' : ''}`.trim()}
-              >
-                {s.label}
-              </li>
-            ))}
-          </ol>
+          <div className="wizard-stepper-card">
+            <ol className="wizard-stepper-track" aria-label="Các bước đặt lịch">
+              {STEPS.map((s, idx) => {
+                const stateClass =
+                  step === s.num
+                    ? 'wizard-stepper-item--active'
+                    : step > s.num
+                      ? 'wizard-stepper-item--done'
+                      : '';
+                return (
+                  <Fragment key={s.num}>
+                    <li className={`wizard-stepper-item ${stateClass}`.trim()}>
+                      <span className="wizard-stepper-circle">{s.num}</span>
+                      <span>{s.label}</span>
+                    </li>
+                    {idx < STEPS.length - 1 && (
+                      <li
+                        aria-hidden="true"
+                        className={`wizard-stepper-line ${step > s.num ? 'wizard-stepper-line--done' : ''}`.trim()}
+                      />
+                    )}
+                  </Fragment>
+                );
+              })}
+            </ol>
+          </div>
 
-          {step === 1 && (
-            <section className="patient-panel" aria-label="Bước 1: Chọn chuyên khoa">
-              <h2 className="patient-panel__title">Chọn chuyên khoa</h2>
-              {specialtiesQuery.isLoading && <Skeleton height="120px" />}
-              {specialtiesQuery.isError && (
-                <ErrorState
-                  title="Không thể tải chuyên khoa"
-                  onRetry={() => void specialtiesQuery.refetch()}
-                />
-              )}
-              {specialtiesQuery.isSuccess && specialties.length === 0 && (
-                <EmptyState title="Chưa có chuyên khoa nào" />
-              )}
-              {specialtiesQuery.isSuccess && specialties.length > 0 && (
-                <div className="wizard-option-grid">
-                  {specialties.map((item) => {
-                    const selected = item.id === specialtyId;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setSpecialtyId(item.id);
-                          setDoctorId('');
-                          setSelectedSlotId('');
-                          setReservation(null);
-                        }}
-                        className={`wizard-option-card ${selected ? 'wizard-option-card--selected' : ''}`.trim()}
-                      >
-                        <strong>{item.name}</strong>
-                        <span className="patient-list-item__meta">{item.description}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              <div className="wizard-actions">
-                <span />
-                <Button disabled={!specialtyId} onClick={() => setStep(2)}>
-                  Tiếp tục: Chọn bác sĩ
-                </Button>
-              </div>
-            </section>
-          )}
-
-          {step === 2 && (
-            <section className="patient-panel" aria-label="Bước 2: Chọn bác sĩ">
-              <h2 className="patient-panel__title">Chọn bác sĩ</h2>
-              {doctorsQuery.isLoading && <Skeleton height="120px" />}
-              {doctorsQuery.isError && (
-                <ErrorState
-                  title="Không thể tải danh sách bác sĩ"
-                  onRetry={() => void doctorsQuery.refetch()}
-                />
-              )}
-              {doctorsQuery.isSuccess && doctors.length === 0 && (
-                <EmptyState title="Chưa có bác sĩ cho chuyên khoa này" />
-              )}
-              {doctorsQuery.isSuccess && doctors.length > 0 && (
-                <div className="wizard-option-grid">
-                  {doctors.map((doc) => {
-                    const selected = doc.id === doctorId;
-                    return (
-                      <button
-                        key={doc.id}
-                        type="button"
-                        onClick={() => {
-                          setDoctorId(doc.id);
-                          setSelectedSlotId('');
-                          setReservation(null);
-                        }}
-                        className={`wizard-option-card ${selected ? 'wizard-option-card--selected' : ''}`.trim()}
-                      >
-                        <strong>{doc.fullName}</strong>
-                        <span className="patient-list-item__meta">{doc.title ?? 'Bác sĩ'}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              <div className="wizard-actions">
-                <Button variant="outline" onClick={() => setStep(1)}>
-                  Quay lại
-                </Button>
-                <Button disabled={!doctorId} onClick={() => setStep(3)}>
-                  Tiếp tục: Chọn ngày & giờ
-                </Button>
-              </div>
-            </section>
-          )}
-
-          {step === 3 && (
-            <section className="patient-panel" aria-label="Bước 3: Chọn ngày và khung giờ">
-              <h2 className="patient-panel__title">
-                Chọn ngày & khung giờ — {selectedDoctor?.fullName ?? 'Bác sĩ'}
-              </h2>
-
-              <FormField id="booking-date" label="Ngày khám">
-                <DatePicker
-                  id="booking-date"
-                  value={selectedDate}
-                  onChange={(e) => {
-                    setSelectedDate(e.target.value || todayIso());
-                    setSelectedSlotId('');
-                    setReservation(null);
-                  }}
-                />
-              </FormField>
-
-              {availabilityQuery.isSuccess && availabilityQuery.data.items.length > 0 && (
-                <p className="patient-list-item__meta">
-                  Phòng khám dự kiến: {availabilityQuery.data.items[0]?.roomName ?? 'Phòng khám'}
-                </p>
-              )}
-
-              {slotsQuery.isLoading && <Skeleton height="100px" />}
-              {slotsQuery.isError && (
-                <ErrorState
-                  title="Không thể tải khung giờ"
-                  onRetry={() => void slotsQuery.refetch()}
-                />
-              )}
-              {slotsQuery.isSuccess && slots.length === 0 && (
-                <EmptyState title="Không có khung giờ trống trong ngày này" />
-              )}
-              {slotsQuery.isSuccess && slots.length > 0 && (
-                <TimeSlotGrid
-                  selectedId={selectedSlotId}
-                  onSelect={(id) => {
-                    setSelectedSlotId(id);
-                    setErrorText(null);
-                  }}
-                  slots={slots.map((s) => ({
-                    id: s.slotId,
-                    label: `${s.startTime} – ${s.endTime}`,
-                    remaining: s.remaining,
-                    disabled: s.status !== 'AVAILABLE' || s.remaining <= 0,
-                  }))}
-                />
-              )}
-
-              <div className="wizard-actions">
-                <Button variant="outline" onClick={() => setStep(2)}>
-                  Quay lại
-                </Button>
-                <Button
-                  disabled={!selectedSlotId || reserveMutation.isPending}
-                  loading={reserveMutation.isPending}
-                  onClick={handleReserveAndNext}
-                >
-                  Giữ chỗ & Tiếp tục
-                </Button>
-              </div>
-            </section>
-          )}
-
-          {step === 4 && (
-            <section className="patient-panel" aria-label="Bước 4: Xác nhận đặt lịch">
-              <div className="patient-panel__head">
-                <h2 className="patient-panel__title">Xác nhận đặt lịch</h2>
-                {secondsLeft !== null && (
-                  <StatusBadge
-                    label={`Giữ chỗ còn ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`}
-                    tone={secondsLeft < 60 ? 'warning' : 'info'}
-                  />
-                )}
-              </div>
-
-              <div className="wizard-summary">
-                <div className="wizard-summary__row">
-                  <span>Chuyên khoa</span>
-                  <strong>{selectedSpecialty?.name ?? 'Chuyên khoa'}</strong>
-                </div>
-                <div className="wizard-summary__row">
-                  <span>Bác sĩ</span>
-                  <strong>{selectedDoctor?.fullName ?? 'Bác sĩ'}</strong>
-                </div>
-                <div className="wizard-summary__row">
-                  <span>Ngày khám</span>
-                  <strong>{reservation?.date ?? selectedDate}</strong>
-                </div>
-                <div className="wizard-summary__row">
-                  <span>Khung giờ</span>
-                  <strong>
-                    {reservation
-                      ? `${reservation.startTime} – ${reservation.endTime}`
-                      : selectedSlot
-                        ? `${selectedSlot.startTime} – ${selectedSlot.endTime}`
-                        : '—'}
-                  </strong>
-                </div>
-                {selectedSlot?.priceVnd !== undefined && (
-                  <div className="wizard-summary__row">
-                    <span>Phí khám dự kiến</span>
-                    <strong>{selectedSlot.priceVnd.toLocaleString('vi-VN')} đ</strong>
+          <div className="booking-layout">
+            <div>
+              {step === 1 && (
+                <section className="patient-panel" aria-label="Bước 1: Chọn chuyên khoa">
+                  <h2 className="patient-panel__title">Chọn chuyên khoa</h2>
+                  {specialtiesQuery.isLoading && <Skeleton height="120px" />}
+                  {specialtiesQuery.isError && (
+                    <ErrorState
+                      title="Không thể tải chuyên khoa"
+                      onRetry={() => void specialtiesQuery.refetch()}
+                    />
+                  )}
+                  {specialtiesQuery.isSuccess && specialties.length === 0 && (
+                    <EmptyState title="Chưa có chuyên khoa nào" />
+                  )}
+                  {specialtiesQuery.isSuccess && specialties.length > 0 && (
+                    <div className="wizard-option-grid">
+                      {specialties.map((item) => {
+                        const selected = item.id === specialtyId;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setSpecialtyId(item.id);
+                              setDoctorId('');
+                              setSelectedSlotId('');
+                              setReservation(null);
+                            }}
+                            className={`wizard-option-card ${selected ? 'wizard-option-card--selected' : ''}`.trim()}
+                          >
+                            <strong>{item.name}</strong>
+                            <span className="patient-list-item__meta">{item.description}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="wizard-actions">
+                    <span />
+                    <Button disabled={!specialtyId} onClick={() => setStep(2)}>
+                      Tiếp tục: Chọn bác sĩ
+                    </Button>
                   </div>
-                )}
+                </section>
+              )}
+
+              {step === 2 && (
+                <section className="patient-panel" aria-label="Bước 2: Chọn bác sĩ">
+                  <h2 className="patient-panel__title">Chọn bác sĩ</h2>
+                  {doctorsQuery.isLoading && <Skeleton height="120px" />}
+                  {doctorsQuery.isError && (
+                    <ErrorState
+                      title="Không thể tải danh sách bác sĩ"
+                      onRetry={() => void doctorsQuery.refetch()}
+                    />
+                  )}
+                  {doctorsQuery.isSuccess && doctors.length === 0 && (
+                    <EmptyState title="Chưa có bác sĩ cho chuyên khoa này" />
+                  )}
+                  {doctorsQuery.isSuccess && doctors.length > 0 && (
+                    <div className="wizard-option-grid">
+                      {doctors.map((doc) => {
+                        const selected = doc.id === doctorId;
+                        return (
+                          <button
+                            key={doc.id}
+                            type="button"
+                            onClick={() => {
+                              setDoctorId(doc.id);
+                              setSelectedSlotId('');
+                              setReservation(null);
+                            }}
+                            className={`wizard-option-card ${selected ? 'wizard-option-card--selected' : ''}`.trim()}
+                          >
+                            <strong>{doc.fullName}</strong>
+                            <span className="patient-list-item__meta">
+                              {doc.title ?? 'Bác sĩ'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="wizard-actions">
+                    <Button variant="outline" onClick={() => setStep(1)}>
+                      Quay lại
+                    </Button>
+                    <Button disabled={!doctorId} onClick={() => setStep(3)}>
+                      Tiếp tục: Chọn ngày & giờ
+                    </Button>
+                  </div>
+                </section>
+              )}
+
+              {step === 3 && (
+                <section className="patient-panel" aria-label="Bước 3: Chọn ngày và khung giờ">
+                  <div className="booking-context-bar">
+                    <span>Chuyên khoa: {selectedSpecialty?.name ?? '—'}</span>
+                    <span>•</span>
+                    <span>Bác sĩ: {selectedDoctor?.fullName ?? '—'}</span>
+                  </div>
+
+                  <h2 className="patient-panel__title">
+                    Chọn ngày & khung giờ — {selectedDoctor?.fullName ?? 'Bác sĩ'}
+                  </h2>
+
+                  <FormField id="booking-date" label="Ngày khám">
+                    <DatePicker
+                      id="booking-date"
+                      value={selectedDate}
+                      onChange={(e) => {
+                        setSelectedDate(e.target.value || todayIso());
+                        setSelectedSlotId('');
+                        setReservation(null);
+                      }}
+                    />
+                  </FormField>
+
+                  {availabilityQuery.isSuccess && availabilityQuery.data.items.length > 0 && (
+                    <p className="patient-list-item__meta">
+                      Phòng khám dự kiến: {availabilityQuery.data.items[0]?.roomName ?? 'Phòng khám'}
+                    </p>
+                  )}
+
+                  {slotsQuery.isLoading && <Skeleton height="100px" />}
+                  {slotsQuery.isError && (
+                    <ErrorState
+                      title="Không thể tải khung giờ"
+                      onRetry={() => void slotsQuery.refetch()}
+                    />
+                  )}
+                  {slotsQuery.isSuccess && slots.length === 0 && (
+                    <EmptyState title="Không có khung giờ trống trong ngày này" />
+                  )}
+                  {slotsQuery.isSuccess && slots.length > 0 && (
+                    <TimeSlotGrid
+                      selectedId={selectedSlotId}
+                      onSelect={(id) => {
+                        setSelectedSlotId(id);
+                        setErrorText(null);
+                      }}
+                      slots={slots.map((s) => ({
+                        id: s.slotId,
+                        label: `${s.startTime} – ${s.endTime}`,
+                        remaining: s.remaining,
+                        disabled: s.status !== 'AVAILABLE' || s.remaining <= 0,
+                      }))}
+                    />
+                  )}
+
+                  <div className="booking-guidance">
+                    Hệ thống chỉ hiển thị các khung giờ khả dụng. Vui lòng có mặt trước 15 phút để
+                    check-in.
+                  </div>
+
+                  <div className="wizard-actions">
+                    <Button variant="outline" onClick={() => setStep(2)}>
+                      Quay lại
+                    </Button>
+                    <Button
+                      disabled={!selectedSlotId || reserveMutation.isPending}
+                      loading={reserveMutation.isPending}
+                      onClick={handleReserveAndNext}
+                    >
+                      Giữ chỗ & Tiếp tục
+                    </Button>
+                  </div>
+                </section>
+              )}
+
+              {step === 4 && (
+                <section className="patient-panel" aria-label="Bước 4: Xác nhận đặt lịch">
+                  <div className="patient-panel__head">
+                    <h2 className="patient-panel__title">Xác nhận đặt lịch</h2>
+                    {secondsLeft !== null && (
+                      <StatusBadge
+                        label={`Giữ chỗ còn ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`}
+                        tone={secondsLeft < 60 ? 'warning' : 'info'}
+                      />
+                    )}
+                  </div>
+
+                  <FormField id="booking-reason" label="Lý do khám / Triệu chứng (tùy chọn)">
+                    <Input
+                      id="booking-reason"
+                      placeholder="Ví dụ: Khám định kỳ, đau đầu..."
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </FormField>
+
+                  <div className="wizard-actions">
+                    <Button variant="outline" onClick={() => setStep(3)}>
+                      Chọn lại giờ
+                    </Button>
+                    <Button
+                      disabled={!reservation || convertMutation.isPending}
+                      loading={convertMutation.isPending}
+                      onClick={() => setConfirmOpen(true)}
+                    >
+                      Xác nhận đặt lịch
+                    </Button>
+                  </div>
+                </section>
+              )}
+            </div>
+
+            <aside className="booking-summary-card" aria-label="Tóm tắt đặt lịch">
+              <h2 className="booking-summary-card__title">Tóm tắt đặt lịch</h2>
+
+              <div className="booking-summary-block">
+                <span className="booking-summary-block__label">Chuyên khoa & Bác sĩ</span>
+                <span className="booking-summary-block__value">
+                  {selectedSpecialty?.name ?? 'Chưa chọn chuyên khoa'}
+                </span>
+                <span className="patient-list-item__meta">
+                  {selectedDoctor?.fullName ?? 'Chưa chọn bác sĩ'}
+                </span>
               </div>
 
-              <FormField id="booking-reason" label="Lý do khám / Triệu chứng (tùy chọn)">
-                <Input
-                  id="booking-reason"
-                  placeholder="Ví dụ: Khám định kỳ, đau đầu..."
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-              </FormField>
-
-              <div className="wizard-actions">
-                <Button variant="outline" onClick={() => setStep(3)}>
-                  Chọn lại giờ
-                </Button>
-                <Button
-                  disabled={!reservation || convertMutation.isPending}
-                  loading={convertMutation.isPending}
-                  onClick={() => setConfirmOpen(true)}
-                >
-                  Xác nhận đặt lịch
-                </Button>
+              <div className="booking-summary-block">
+                <span className="booking-summary-block__label">Ngày & Khung giờ</span>
+                <span className="booking-summary-block__value">
+                  {reservation
+                    ? `${reservation.date} · ${reservation.startTime} – ${reservation.endTime}`
+                    : selectedSlot
+                      ? `${selectedDate} · ${selectedSlot.startTime} – ${selectedSlot.endTime}`
+                      : `${selectedDate} · Chưa chọn giờ`}
+                </span>
               </div>
-            </section>
-          )}
+
+              {selectedSlot?.priceVnd !== undefined && (
+                <div className="wizard-summary__row">
+                  <span>Chi phí khám dự kiến</span>
+                  <strong>{selectedSlot.priceVnd.toLocaleString('vi-VN')} đ</strong>
+                </div>
+              )}
+
+              {reservation && secondsLeft !== null && (
+                <div className="booking-timer-box">
+                  <span className="booking-summary-block__label">Thời gian giữ chỗ còn lại</span>
+                  <div className="booking-timer-box__time">
+                    {String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:
+                    {String(secondsLeft % 60).padStart(2, '0')}
+                  </div>
+                  <p className="patient-list-item__meta">
+                    Hoàn tất xác nhận trước khi hết thời gian giữ chỗ.
+                  </p>
+                </div>
+              )}
+
+              <p className="booking-security-note">Yêu cầu gửi kèm Idempotency-Key an toàn</p>
+            </aside>
+          </div>
         </>
       )}
 
