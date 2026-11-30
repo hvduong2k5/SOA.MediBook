@@ -1506,6 +1506,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/internal/auth/introspect:
+    post:
+      operationId: introspectIdentitySession
+      summary: Validate an active Identity session for trusted services
+      description: Internal gateway-to-Identity check. Requires the bearer access token and the configured service credential; never expose through a public route.
+      tags: [Identity & Access]
+      x-owner-service: Identity & Access Service
+      x-internal-only: true
+      x-required-permissions: []
+      x-data-scope: SERVICE_IDENTITY
+      x-idempotency-required: false
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-Identity-Service-Token
+          required: true
+          schema: { type: string, minLength: 32 }
+      responses:
+        '200':
+          description: The user and session are active.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [active, userId, sessionId]
+                    properties:
+                      active: { type: boolean, const: true }
+                      userId: { type: string, format: uuid }
+                      sessionId: { type: string, format: uuid }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /.well-known/jwks.json:
     get:
       operationId: getIdentityJwks
@@ -18857,14 +18895,28 @@ components:
           minimum: 1
     AccessTokenClaims:
       type: object
-      required: [sub, sid, roles, perms, scopes, iss, aud, exp, iat, jti]
+      required: [sub, sid, tokenUse, roles, perms, scopes, grants, iss, aud, exp, iat, jti]
       properties:
         sub: { type: string, format: uuid }
         sid: { type: string, format: uuid }
+        tokenUse: { type: string, enum: [access] }
+        patientId: { type: string, format: uuid, description: Present for SELF-scoped patient accounts. }
+        doctorId: { type: string, format: uuid, description: Present when exactly one doctor assignment is active. }
+        doctorIds: { type: array, items: { type: string, format: uuid } }
         roles: { type: array, items: { type: string } }
         perms: { type: array, items: { type: string } }
         scopes: { type: array, items: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] } }
         branchIds: { type: array, items: { type: string, format: uuid } }
+        grants:
+          type: array
+          items:
+            type: object
+            required: [permission, scope]
+            properties:
+              permission: { type: string }
+              scope: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] }
+              doctorIds: { type: array, items: { type: string, format: uuid } }
+              branchIds: { type: array, items: { type: string, format: uuid } }
         iss: { type: string }
         aud: { oneOf: [{ type: string }, { type: array, items: { type: string } }] }
         exp: { type: integer, format: int64 }
