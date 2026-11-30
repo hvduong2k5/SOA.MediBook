@@ -2,6 +2,7 @@ import { apiClient } from '@/api/client';
 import { generateUuid } from '@/lib/correlation';
 import type { DataEnvelope, PaginatedResponse } from '@/types/common';
 import type {
+  CreatePatientRequest,
   EmergencyContact,
   PatientAddress,
   PatientContact,
@@ -13,6 +14,32 @@ import type {
 } from '@/api/types';
 
 export const patientsApi = {
+  listPatients(params?: {
+    q?: string;
+    branchId?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<PaginatedResponse<PatientProfile>> {
+    const search = new URLSearchParams();
+    if (params?.q) search.set('q', params.q);
+    if (params?.branchId) search.set('branchId', params.branchId);
+    if (params?.page) search.set('page', String(params.page));
+    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return apiClient.get<PaginatedResponse<PatientProfile>>(
+      `/api/v1/patients${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  createPatient(
+    payload: CreatePatientRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<DataEnvelope<PatientProfile>> {
+    return apiClient.post<DataEnvelope<PatientProfile>>('/api/v1/patients', payload, {
+      idempotencyKey,
+    });
+  },
+
   getMe(): Promise<DataEnvelope<PatientProfile>> {
     return apiClient.get<DataEnvelope<PatientProfile>>('/api/v1/patients/me');
   },

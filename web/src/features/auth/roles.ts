@@ -49,6 +49,7 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
   if (user.roles.includes('RECEPTIONIST')) {
     return [
       { label: 'Bảng điều phối', href: '/reception/queue', active: active('/reception/queue') },
+      { label: 'Bệnh nhân', href: '/reception/patients', active: active('/reception/patients') },
       { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
     ];
   }

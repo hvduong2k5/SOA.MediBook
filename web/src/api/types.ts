@@ -108,7 +108,8 @@ export interface ProviderAvailabilitySlot {
 
 export interface PatientProfile {
   id: string;
-  userId: string;
+  userId?: string | null;
+  branchId?: string;
   patientCode: string;
   fullName: string;
   dateOfBirth?: string;
@@ -116,6 +117,15 @@ export interface PatientProfile {
   phone?: string;
   address?: string;
   status?: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface CreatePatientRequest {
+  fullName: string;
+  dateOfBirth: string;
+  gender?: 'MALE' | 'FEMALE' | 'OTHER';
+  phone: string;
+  address?: string;
+  branchId?: string;
 }
 
 export interface UpdatePatientRequest {
