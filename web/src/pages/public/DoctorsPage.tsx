@@ -142,11 +142,13 @@ export function DoctorsPage() {
 
             return (
               <article key={doc.id} className="public-card">
-                <span className="public-card__code">{doc.title ?? 'Bác sĩ'}</span>
-                <h2 className="public-card__title">{doc.fullName}</h2>
-                {specLabels && <p className="public-card__meta">Chuyên khoa: {specLabels}</p>}
-                {branchLabels && <p className="public-card__meta">Cơ sở: {branchLabels}</p>}
-                <p className="public-card__desc">{doc.bio}</p>
+                <div className="public-card__body">
+                  <span className="public-card__code">{doc.title ?? 'Bác sĩ'}</span>
+                  <h2 className="public-card__title">{doc.fullName}</h2>
+                  {specLabels && <p className="public-card__meta">Chuyên khoa: {specLabels}</p>}
+                  {branchLabels && <p className="public-card__meta">Cơ sở: {branchLabels}</p>}
+                  <p className="public-card__desc">{doc.bio}</p>
+                </div>
                 <div className="public-card__actions">
                   <StatusBadge
                     label={doc.operationalStatus === 'AVAILABLE' ? 'Sẵn sàng' : 'Đang khám'}

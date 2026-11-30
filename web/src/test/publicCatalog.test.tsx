@@ -41,7 +41,7 @@ describe('Public catalog & home (#55)', () => {
 
     expect(await screen.findByText('Nội tổng quát')).toBeInTheDocument();
     expect(await screen.findByText('BS. CKII Nguyễn Minh An')).toBeInTheDocument();
-    expect(await screen.findByText(/Cơ sở 1 — Quận 1/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/Cơ sở 1 — Quận 1/)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Ngừng Hoạt Động/)).not.toBeInTheDocument();
   });
 
