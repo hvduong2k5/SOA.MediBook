@@ -7,6 +7,7 @@ import { appointmentsApi } from '@/api/endpoints/appointments';
 import { notificationsApi } from '@/api/endpoints/notifications';
 import type { Appointment, SlotAvailabilityItem, SlotReservation } from '@/api/types';
 import { generateUuid } from '@/lib/correlation';
+import { durationMinutes, isValidSlot, mapBookingError } from '@/lib/booking';
 import {
   Alert,
   Button,
@@ -37,48 +38,6 @@ function formatDate(iso: string): string {
   const [year, month, day] = iso.split('-');
   if (!year || !month || !day) return iso;
   return `${day}/${month}/${year}`;
-}
-
-function durationMinutes(start?: string, end?: string): number | null {
-  if (!start || !end) return null;
-  const [sh = 0, sm = 0] = start.split(':').map(Number);
-  const [eh = 0, em = 0] = end.split(':').map(Number);
-  if ([sh, sm, eh, em].some((part) => Number.isNaN(part))) return null;
-  const diff = eh * 60 + em - (sh * 60 + sm);
-  return diff > 0 ? diff : null;
-}
-
-/**
- * Chỉ coi slot là hợp lệ khi đủ dữ liệu và còn chỗ nhận lịch.
- * Slot thiếu dữ liệu / không khả dụng sẽ bị chặn ngay ở tầng UI.
- */
-function isValidSlot(slot?: SlotAvailabilityItem): slot is SlotAvailabilityItem {
-  return Boolean(
-    slot &&
-      slot.slotId &&
-      slot.doctorId &&
-      slot.date &&
-      slot.startTime &&
-      slot.endTime &&
-      slot.status === 'AVAILABLE' &&
-      slot.remaining > 0,
-  );
-}
-
-function mapBookingError(err: unknown): string {
-  if (err instanceof ApiError) {
-    switch (err.code) {
-      case 'SLOT_ALREADY_BOOKED':
-        return 'Khung giờ này vừa được người khác đặt. Vui lòng chọn khung giờ khác.';
-      case 'RESERVATION_EXPIRED':
-        return 'Thời gian giữ chỗ đã hết hạn. Vui lòng chọn lại khung giờ.';
-      case 'VALIDATION_ERROR':
-        return err.message || 'Thông tin đặt lịch chưa hợp lệ.';
-      default:
-        return 'Không thể hoàn tất đặt lịch. Vui lòng thử lại.';
-    }
-  }
-  return 'Đã có lỗi kết nối. Vui lòng thử lại.';
 }
 
 const STEPS = [
