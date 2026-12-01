@@ -162,7 +162,12 @@ export function BookAppointmentPage() {
 
   const slotsQuery = useQuery({
     queryKey: ['slots', 'availability', doctorId, selectedDate],
-    queryFn: () => appointmentsApi.getSlotAvailability({ doctorId, date: selectedDate }),
+    queryFn: () =>
+      appointmentsApi.getSlotAvailability({
+        doctorId,
+        fromDate: selectedDate,
+        toDate: selectedDate,
+      }),
     enabled: Boolean(doctorId && selectedDate),
   });
 

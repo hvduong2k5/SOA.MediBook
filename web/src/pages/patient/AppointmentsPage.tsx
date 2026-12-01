@@ -124,7 +124,8 @@ export function AppointmentsPage() {
     queryFn: () =>
       appointmentsApi.getSlotAvailability({
         doctorId: rescheduleTarget!.doctorId,
-        date: rescheduleDate,
+        fromDate: rescheduleDate,
+        toDate: rescheduleDate,
       }),
     enabled: Boolean(rescheduleTarget && rescheduleDate),
   });

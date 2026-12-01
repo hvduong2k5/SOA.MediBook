@@ -71,12 +71,14 @@ export const appointmentsApi = {
 
   getSlotAvailability(params: {
     doctorId: string;
-    date: string;
+    fromDate: string;
+    toDate: string;
     branchId?: string;
   }): Promise<PaginatedResponse<SlotAvailabilityItem>> {
     const search = new URLSearchParams({
       doctorId: params.doctorId,
-      date: params.date,
+      fromDate: params.fromDate,
+      toDate: params.toDate,
     });
     if (params.branchId) search.set('branchId', params.branchId);
     return apiClient.get<PaginatedResponse<SlotAvailabilityItem>>(
