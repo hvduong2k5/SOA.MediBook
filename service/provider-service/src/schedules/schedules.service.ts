@@ -33,6 +33,8 @@ export class SchedulesService {
     const action = context.operation.operationId;
     if (action === "publishDoctorSchedule") input.status = "PUBLISHED";
     if (action === "cancelDoctorSchedule") input.status = "CANCELLED";
+    if (action === "updateDoctorSchedule" && !Object.keys(input).length)
+      throw new ApiError(422, "EMPTY_PATCH", "At least one field required");
     const schedule = { status: "DRAFT", ...before, ...input };
     await assertScope(client, resources["doctor-schedules"], schedule, context);
     if (before?.status === "CANCELLED") {

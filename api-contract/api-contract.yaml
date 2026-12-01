@@ -4716,6 +4716,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: hospitalId
         required: true
@@ -4815,6 +4816,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: hospitalId
         required: true
@@ -4830,7 +4832,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
+              $ref: '#/components/schemas/ProviderCatalogStatusChangeRequest'
       responses:
         '200':
           description: Thành công.
@@ -5172,6 +5174,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: branchId
         required: true
@@ -5271,6 +5274,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: branchId
         required: true
@@ -5286,7 +5290,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
+              $ref: '#/components/schemas/ProviderCatalogStatusChangeRequest'
       responses:
         '200':
           description: Thành công.
@@ -5627,6 +5631,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: specialtyId
         required: true
@@ -5726,6 +5731,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: specialtyId
         required: true
@@ -5741,7 +5747,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
+              $ref: '#/components/schemas/ProviderCatalogStatusChangeRequest'
       responses:
         '200':
           description: Thành công.
@@ -6083,6 +6089,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: roomId
         required: true
@@ -6182,6 +6189,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: roomId
         required: true
@@ -6197,7 +6205,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
+              $ref: '#/components/schemas/ProviderCatalogStatusChangeRequest'
       responses:
         '200':
           description: Thành công.
@@ -9034,6 +9042,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedScheduleVersion'
       - in: path
         name: doctorScheduleId
         required: true
@@ -9135,6 +9144,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 schedule not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedScheduleVersion'
       - in: path
         name: scheduleId
         required: true
@@ -9230,6 +9240,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 schedule not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedScheduleVersion'
       - in: path
         name: scheduleId
         required: true
@@ -16927,6 +16938,22 @@ components:
       required: true
       description: UUID dùng để replay an toàn cùng một mutation của principal/operation.
       schema: { type: string, minLength: 1, maxLength: 128 }
+    ProviderExpectedUpdatedAt:
+      in: header
+      name: X-Expected-Updated-At
+      required: false
+      description: updatedAt của bản ghi đã đọc. Trả 409 khi bản ghi đã thay đổi.
+      schema:
+        type: string
+        format: date-time
+    ProviderExpectedScheduleVersion:
+      in: header
+      name: X-Expected-Schedule-Version
+      required: false
+      description: scheduleVersion của lịch đã đọc. Trả 409 khi phiên bản đã thay đổi.
+      schema:
+        type: string
+        pattern: '^[1-9][0-9]{0,9}$'
     ProviderIdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -18272,10 +18299,26 @@ components:
           maxLength: 500
     ProviderReasonRequest:
       type: object
+      required:
+      - reason
       properties:
         reason:
           type: string
           minLength: 3
+          pattern: '\S'
+    ProviderCatalogStatusChangeRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - reason
+      properties:
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        reason:
+          type: string
+          pattern: '\S'
     CreateSlotReservationRequest:
       type: object
       required:
@@ -19564,7 +19607,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      dependentRequired:
+        status: [reason]
       properties:
+        reason:
+          type: string
+          pattern: '\S'
         hospitalCode:
           type: string
           maxLength: 40
@@ -19652,7 +19700,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      dependentRequired:
+        status: [reason]
       properties:
+        reason:
+          type: string
+          pattern: '\S'
         hospitalId:
           type: string
           format: uuid
@@ -19727,7 +19780,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      dependentRequired:
+        status: [reason]
       properties:
+        reason:
+          type: string
+          pattern: '\S'
         specialtyCode:
           type: string
           maxLength: 40
@@ -19783,7 +19841,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      dependentRequired:
+        status: [reason]
       properties:
+        reason:
+          type: string
+          pattern: '\S'
         branchId:
           type: string
           format: uuid
@@ -20216,7 +20279,18 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      if:
+        required: [status]
+        properties:
+          status:
+            const: CANCELLED
+      then:
+        required: [reason]
       properties:
+        reason:
+          type: string
+          minLength: 3
+          pattern: '\S'
         doctorId:
           type: string
           format: uuid
