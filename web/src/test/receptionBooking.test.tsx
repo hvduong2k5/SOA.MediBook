@@ -21,7 +21,7 @@ const DOCTOR_NAME = 'BS. CKII Nguyễn Minh An';
 const DATE = '2026-12-20';
 const SLOT_ID = `slot-${DOCTOR_ID}-${DATE}-0800`;
 
-async function chooseServices(user: UserEvent) {
+async function chooseServices(user: UserEvent, date: string = DATE) {
   await waitFor(() => {
     expect(
       within(screen.getByLabelText('Chuyên khoa'))
@@ -40,7 +40,7 @@ async function chooseServices(user: UserEvent) {
   });
   await user.selectOptions(screen.getByLabelText('Bác sĩ'), DOCTOR_ID);
 
-  fireEvent.change(screen.getByLabelText('Ngày khám'), { target: { value: DATE } });
+  fireEvent.change(screen.getByLabelText('Ngày khám'), { target: { value: date } });
 }
 
 function renderBooking(patient?: PatientProfile) {
@@ -263,5 +263,149 @@ describe('ReceptionBookingPage (#64)', () => {
     expect(printSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Mã lịch: APT-20261220-0007/)).toBeInTheDocument();
     printSpy.mockRestore();
+  });
+
+  it('xử lý xung đột SLOT_ALREADY_BOOKED: báo lỗi, bỏ giữ chỗ và tải lại khung giờ', async () => {
+    const user = userEvent.setup();
+    let slotsCalls = 0;
+
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () => {
+        slotsCalls += 1;
+        return HttpResponse.json({
+          items: [
+            {
+              slotId: SLOT_ID,
+              doctorId: DOCTOR_ID,
+              branchId: BRANCH_ID,
+              date: DATE,
+              startTime: '08:00',
+              endTime: '08:30',
+              remaining: 2,
+              status: 'AVAILABLE',
+            },
+            {
+              slotId: `slot-${DOCTOR_ID}-${DATE}-0830`,
+              doctorId: DOCTOR_ID,
+              branchId: BRANCH_ID,
+              date: DATE,
+              startTime: '08:30',
+              endTime: '09:00',
+              remaining: 1,
+              status: 'AVAILABLE',
+            },
+            {
+              slotId: `slot-${DOCTOR_ID}-${DATE}-0900`,
+              doctorId: DOCTOR_ID,
+              branchId: BRANCH_ID,
+              date: DATE,
+              startTime: '09:00',
+              endTime: '09:30',
+              remaining: 0,
+              status: 'BOOKED',
+            },
+          ],
+          page: 1,
+          pageSize: 100,
+          total: 3,
+        });
+      }),
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/slot-reservations`, () =>
+        HttpResponse.json({
+          data: {
+            reservationId: 'res-conflict-1',
+            slotId: SLOT_ID,
+            patientId: demoPatient.id,
+            doctorId: DOCTOR_ID,
+            date: DATE,
+            startTime: '08:00',
+            endTime: '08:30',
+            reservedAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+            status: 'HELD',
+          },
+        }),
+      ),
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/appointments`, () =>
+        HttpResponse.json(
+          { status: 409, code: 'SLOT_ALREADY_BOOKED', detail: 'Khung giờ vừa bị đặt.' },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+
+    renderBooking(demoPatient);
+    await chooseServices(user);
+    await user.click(await screen.findByRole('button', { name: /08:00/ }));
+    await screen.findByText(/Tạm giữ nguyên tử/);
+    const slotsBefore = slotsCalls;
+
+    await user.click(screen.getByRole('button', { name: 'Xác nhận lịch' }));
+
+    expect(await screen.findByText(/vừa được người khác đặt/)).toBeInTheDocument();
+    await waitFor(() => expect(slotsCalls).toBeGreaterThan(slotsBefore));
+    expect(screen.queryByText(/Tạm giữ nguyên tử/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xác nhận lịch' })).toBeDisabled();
+    expect(screen.queryByText(/Mã lịch:/)).not.toBeInTheDocument();
+  });
+
+  it('cảnh báo lịch trùng giờ của bệnh nhân nhưng không chặn xác nhận', async () => {
+    const user = userEvent.setup();
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+
+    renderBooking(demoPatient);
+    await chooseServices(user, tomorrow);
+
+    expect(await screen.findByText('Bệnh nhân đã có lịch trùng giờ')).toBeInTheDocument();
+    expect(screen.getByText(/08:30–08:50/)).toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: /08:00/ }));
+    await screen.findByText(/Tạm giữ nguyên tử/);
+
+    await waitFor(() => {
+      expect(screen.queryByText('Bệnh nhân đã có lịch trùng giờ')).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Xác nhận lịch' })).toBeEnabled();
+  });
+
+  it('báo lỗi quyền khi cơ sở ngoài phân công và không hiện mã lịch', async () => {
+    const user = userEvent.setup();
+
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/slot-reservations`, () =>
+        HttpResponse.json({
+          data: {
+            reservationId: 'res-forbidden-1',
+            slotId: SLOT_ID,
+            patientId: demoPatient.id,
+            doctorId: DOCTOR_ID,
+            date: DATE,
+            startTime: '08:00',
+            endTime: '08:30',
+            reservedAt: new Date().toISOString(),
+            expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+            status: 'HELD',
+          },
+        }),
+      ),
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/appointments`, () =>
+        HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Cơ sở ngoài phạm vi được phân công.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+
+    renderBooking(demoPatient);
+    await chooseServices(user);
+    await user.click(await screen.findByRole('button', { name: /08:00/ }));
+    await screen.findByText(/Tạm giữ nguyên tử/);
+
+    await user.click(screen.getByRole('button', { name: 'Xác nhận lịch' }));
+
+    expect(
+      await screen.findByText('Bạn không có quyền đặt lịch tại cơ sở này.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Mã lịch:/)).not.toBeInTheDocument();
   });
 });
