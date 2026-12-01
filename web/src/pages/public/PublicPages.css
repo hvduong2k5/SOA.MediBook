@@ -1316,3 +1316,493 @@
     flex: 1 1 auto;
   }
 }
+
+/* ---------- Screen 05: Doctor detail ---------- */
+
+.doctor-detail-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: var(--space-6);
+  align-items: start;
+  margin-bottom: var(--space-6);
+}
+
+.doctor-detail-main,
+.doctor-detail-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+
+.doctor-profile-card,
+.doctor-schedule-card,
+.doctor-quick-book,
+.doctor-slot-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: var(--space-6);
+  box-shadow: var(--shadow-sm);
+}
+
+.doctor-card__title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-lg);
+  color: var(--color-navy);
+}
+
+.doctor-profile-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.doctor-profile-card__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: var(--color-primary-soft);
+  border: 1px solid #bfdbfe;
+  color: var(--color-navy);
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.doctor-profile-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+}
+
+.doctor-profile-card__name {
+  margin: 0 0 var(--space-2);
+  font-size: 1.5rem;
+  color: var(--color-navy);
+}
+
+.doctor-profile-card__headline {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.doctor-profile-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.doctor-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.doctor-chip--primary {
+  background: var(--color-primary-soft);
+  border-color: #bfdbfe;
+  color: var(--color-primary);
+}
+
+.doctor-profile-card__bio {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.doctor-profile-card__branch {
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.doctor-profile-card__branch strong {
+  color: var(--color-text);
+}
+
+.doctor-schedule-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.doctor-schedule-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.doctor-schedule-field__label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.doctor-week-strip__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.doctor-week-strip__eyebrow {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--color-text-muted);
+}
+
+.doctor-week-strip__count {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.doctor-week-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.doctor-week-day {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: flex-start;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.doctor-week-day:hover {
+  border-color: #bfdbfe;
+}
+
+.doctor-week-day:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.doctor-week-day[aria-pressed='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  box-shadow: 0 0 0 1px var(--color-primary) inset;
+}
+
+.doctor-week-day__label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-primary);
+}
+
+.doctor-week-day__date {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.doctor-week-day__range {
+  font-size: 0.7rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.doctor-week-day__badge {
+  margin-top: var(--space-1);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.doctor-week-day__badge--success {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  border: 1px solid var(--color-success-border);
+}
+
+.doctor-week-day__badge--warning {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  border: 1px solid var(--color-warning-border);
+}
+
+.doctor-week-day__badge--neutral {
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+}
+
+.doctor-schedule-note {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: #fef3c7;
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.doctor-quick-book {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.doctor-quick-book__desc {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.doctor-quick-book__label {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+}
+
+.doctor-quick-book__hint {
+  margin: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+  border: 1px dashed var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.doctor-quick-book__submit {
+  width: 100%;
+}
+
+.doctor-quick-book__note {
+  margin: 0;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.doctor-slot-card {
+  scroll-margin-top: var(--space-6);
+}
+
+.doctor-slot-card:focus {
+  outline: none;
+}
+
+.doctor-slot-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.doctor-slot-card__head .doctor-card__title {
+  margin-bottom: 0;
+}
+
+.doctor-slot-card__selected {
+  margin: var(--space-3) 0 var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.doctor-slot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.doctor-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.doctor-slot:hover:not(:disabled) {
+  border-color: var(--color-primary);
+}
+
+.doctor-slot:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.doctor-slot[aria-checked='true'] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+  box-shadow: 0 0 0 1px var(--color-primary) inset;
+}
+
+.doctor-slot:disabled {
+  cursor: not-allowed;
+  border-style: dashed;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+}
+
+.doctor-slot__time {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.doctor-slot__meta {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.doctor-slot-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.doctor-slot-confirm__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.doctor-slot-confirm__label {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.doctor-slot-confirm__time {
+  font-size: var(--text-base);
+  color: var(--color-navy);
+}
+
+.doctor-slot-confirm__branch {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.doctor-slot-confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.doctor-slot-confirm__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--color-primary);
+  color: #fff;
+  font-weight: 600;
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.doctor-slot-confirm__cta:hover {
+  background: var(--color-primary-hover);
+  color: #fff;
+}
+
+.doctor-slot-confirm__cta:disabled {
+  background: var(--color-border);
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+@media (max-width: 1023px) {
+  .doctor-detail-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doctor-detail-main,
+  .doctor-detail-side {
+    display: contents;
+  }
+
+  .doctor-profile-card {
+    order: 1;
+  }
+
+  .doctor-schedule-card {
+    order: 2;
+  }
+
+  .doctor-quick-book {
+    order: 3;
+  }
+
+  .doctor-slot-card {
+    order: 4;
+  }
+}
+
+@media (max-width: 640px) {
+  .doctor-profile-card,
+  .doctor-schedule-card,
+  .doctor-quick-book,
+  .doctor-slot-card {
+    padding: var(--space-4);
+  }
+
+  .doctor-schedule-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doctor-week-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .doctor-week-day__range {
+    white-space: normal;
+  }
+}
