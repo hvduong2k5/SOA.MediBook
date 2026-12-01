@@ -215,6 +215,7 @@ export type AppointmentStatus =
 
 export interface Appointment {
   id: string;
+  appointmentCode?: string;
   patientId: string;
   patientName?: string;
   doctorId: string;
@@ -226,6 +227,7 @@ export interface Appointment {
   scheduledDate: string; // YYYY-MM-DD
   startTime: string; // HH:mm
   endTime: string; // HH:mm
+  source?: 'ONLINE' | 'RECEPTION';
   reason?: string;
   status: AppointmentStatus;
 }
@@ -410,18 +412,21 @@ export interface SlotAvailabilityItem {
 export interface SlotReservation {
   reservationId: string;
   slotId: string;
-  doctorId: string;
-  date: string;
-  startTime: string;
-  endTime: string;
+  patientId: string;
+  status: 'HELD' | 'CONVERTED' | 'EXPIRED' | 'RELEASED';
+  reservedAt?: string;
   expiresAt: string; // ISO timestamp
-  status: 'HELD' | 'CONVERTED' | 'EXPIRED';
+  appointmentId?: string | null;
+  // Trường hiển thị phụ do mock trả kèm để UI không phải join lại slot.
+  doctorId?: string;
+  date?: string;
+  startTime?: string;
+  endTime?: string;
 }
 
 export interface CreateSlotReservationRequest {
   slotId: string;
-  doctorId: string;
-  date: string;
+  patientId: string;
 }
 
 export interface ConvertSlotReservationRequest {
@@ -429,11 +434,9 @@ export interface ConvertSlotReservationRequest {
 }
 
 export interface CreateAppointmentRequest {
-  doctorId: string;
-  branchId: string;
-  specialtyId?: string;
-  scheduledDate: string;
-  startTime: string;
-  endTime: string;
-  reason?: string;
+  slotId: string;
+  patientId: string;
+  reservationId?: string;
+  source?: 'ONLINE' | 'RECEPTION';
+  note?: string;
 }

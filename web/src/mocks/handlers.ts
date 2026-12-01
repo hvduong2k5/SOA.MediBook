@@ -121,6 +121,12 @@ function listDatesInclusive(fromDate: string, toDate: string, limit = 7): string
   return dates;
 }
 
+function parseSlotId(slotId: string): { doctorId: string; date: string } | null {
+  const match = /^slot-(.+)-(\d{4}-\d{2}-\d{2})-\d{4}$/.exec(slotId);
+  if (!match?.[1] || !match[2]) return null;
+  return { doctorId: match[1], date: match[2] };
+}
+
 function buildMockSlots(doctorId: string, date: string): SlotAvailabilityItem[] {
   const doc = mockDoctors.find((d) => d.id === doctorId) ?? mockDoctors[0]!;
   const branchId = doc.branchIds[0] ?? '20000000-0000-4000-8000-000000000001';
@@ -819,14 +825,34 @@ export const handlers = [
     const url = new URL(request.url);
     const status = url.searchParams.get('status');
     const date = url.searchParams.get('date');
+    const patientId = url.searchParams.get('patientId');
+    const branchId = url.searchParams.get('branchId');
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
     const page = Number(url.searchParams.get('page') ?? '1');
     const pageSize = Number(url.searchParams.get('pageSize') ?? '20');
+
+    if (patientId && user.roles.includes('RECEPTIONIST')) {
+      const profile = mockPatientProfiles.find((p) => p.id === patientId);
+      if (profile?.branchId && user.branchId && profile.branchId !== user.branchId) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Bệnh nhân ngoài phạm vi cơ sở được phân công.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+    }
+    const fromDate = from ? from.slice(0, 10) : null;
+    const toDate = to ? to.slice(0, 10) : null;
 
     const filtered = mockAppointments.filter(
       (a) =>
         canAccessAppointment(user, a) &&
         (!status || a.status === status) &&
-        (!date || a.scheduledDate === date),
+        (!date || a.scheduledDate === date) &&
+        (!patientId || a.patientId === patientId) &&
+        (!branchId || a.branchId === branchId) &&
+        (!fromDate || a.scheduledDate >= fromDate) &&
+        (!toDate || a.scheduledDate <= toDate),
     );
     const start = (Math.max(1, page) - 1) * pageSize;
     const items = filtered.slice(start, start + pageSize);
@@ -1381,9 +1407,20 @@ export const handlers = [
     }
 
     const body = (await request.json()) as CreateSlotReservationRequest;
-    const slots = buildMockSlots(body.doctorId, body.date);
+    if (!body.slotId || !body.patientId) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Thiếu slotId hoặc patientId.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const scope = requireSelfOrStaffPatient(request.headers.get('authorization'), body.patientId);
+    if (scope.error) return scope.error;
+
+    const parsed = parseSlotId(body.slotId);
+    const slots = parsed ? buildMockSlots(parsed.doctorId, parsed.date) : [];
     const slot = slots.find((s) => s.slotId === body.slotId);
-    if (!slot || slot.status !== 'AVAILABLE' || slot.remaining <= 0) {
+    if (!parsed || !slot || slot.status !== 'AVAILABLE' || slot.remaining <= 0) {
       return HttpResponse.json(
         {
           status: 409,
@@ -1397,10 +1434,12 @@ export const handlers = [
     const reservation: SlotReservation = {
       reservationId: `res-${Date.now()}`,
       slotId: body.slotId,
-      doctorId: body.doctorId,
-      date: body.date,
+      patientId: body.patientId,
+      doctorId: parsed.doctorId,
+      date: parsed.date,
       startTime: slot.startTime,
       endTime: slot.endTime,
+      reservedAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
       status: 'HELD',
     };
@@ -1448,16 +1487,26 @@ export const handlers = [
       }
 
       const body = (await request.json().catch(() => ({}))) as ConvertSlotReservationRequest;
-      const doc = mockDoctors.find((d) => d.id === reservation.doctorId);
+      const parsedSlot = parseSlotId(reservation.slotId);
+      const slotInfo = parsedSlot
+        ? buildMockSlots(parsedSlot.doctorId, parsedSlot.date).find(
+            (s) => s.slotId === reservation.slotId,
+          )
+        : undefined;
+      const doctorId = reservation.doctorId ?? parsedSlot?.doctorId ?? mockDoctors[0]!.id;
+      const date = reservation.date ?? parsedSlot?.date ?? new Date().toISOString().slice(0, 10);
+      const doc = mockDoctors.find((d) => d.id === doctorId);
       const appointment: Appointment = {
         id: `apt-${Date.now()}`,
-        patientId: user.patientId ?? '00000000-0000-4000-8000-000000000201',
-        doctorId: reservation.doctorId,
+        appointmentCode: `APT-${date.replaceAll('-', '')}-${String(mockAppointments.length + 1).padStart(4, '0')}`,
+        patientId: reservation.patientId ?? user.patientId ?? '00000000-0000-4000-8000-000000000201',
+        doctorId,
         doctorName: doc?.fullName ?? 'Bác sĩ',
         branchId: doc?.branchIds[0] ?? '20000000-0000-4000-8000-000000000001',
-        scheduledDate: reservation.date,
-        startTime: reservation.startTime,
-        endTime: reservation.endTime,
+        scheduledDate: date,
+        startTime: reservation.startTime ?? slotInfo?.startTime ?? '08:00',
+        endTime: reservation.endTime ?? slotInfo?.endTime ?? '08:30',
+        source: 'ONLINE',
         reason: body.reason,
         status: 'CONFIRMED',
       };
@@ -1481,21 +1530,109 @@ export const handlers = [
       );
     }
 
+    const idemKey = request.headers.get('idempotency-key');
+    if (idemKey && mockIdempotencyCache.has(`apt:${idemKey}`)) {
+      return HttpResponse.json(
+        { data: mockIdempotencyCache.get(`apt:${idemKey}`), requestId: 'mock-req-apt-idem' },
+        { status: 201 },
+      );
+    }
+
     const body = (await request.json()) as CreateAppointmentRequest;
-    const doc = mockDoctors.find((d) => d.id === body.doctorId);
+    if (!body.slotId || !body.patientId) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Thiếu slotId hoặc patientId.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const scope = requireSelfOrStaffPatient(request.headers.get('authorization'), body.patientId);
+    if (scope.error) return scope.error;
+
+    const reservation = body.reservationId
+      ? mockSlotReservations.find((r) => r.reservationId === body.reservationId)
+      : undefined;
+    if (
+      body.reservationId &&
+      (!reservation ||
+        reservation.status !== 'HELD' ||
+        new Date(reservation.expiresAt).getTime() <= Date.now() ||
+        reservation.patientId !== body.patientId ||
+        reservation.slotId !== body.slotId)
+    ) {
+      return HttpResponse.json(
+        {
+          status: 409,
+          code: 'SLOT_NOT_AVAILABLE',
+          detail: 'Giữ chỗ không còn hiệu lực cho khung giờ này.',
+        },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const slotSource = reservation
+      ? {
+          doctorId: reservation.doctorId,
+          date: reservation.date,
+          startTime: reservation.startTime,
+          endTime: reservation.endTime,
+        }
+      : (() => {
+          const parsed = parseSlotId(body.slotId);
+          if (!parsed) return null;
+          const slot = buildMockSlots(parsed.doctorId, parsed.date).find(
+            (s) => s.slotId === body.slotId,
+          );
+          if (!slot || slot.status !== 'AVAILABLE' || slot.remaining <= 0) return null;
+          return {
+            doctorId: slot.doctorId,
+            date: slot.date,
+            startTime: slot.startTime,
+            endTime: slot.endTime,
+          };
+        })();
+
+    if (!slotSource?.doctorId || !slotSource.date || !slotSource.startTime || !slotSource.endTime) {
+      return HttpResponse.json(
+        { status: 409, code: 'SLOT_NOT_AVAILABLE', detail: 'Khung giờ không còn khả dụng.' },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const doc = mockDoctors.find((d) => d.id === slotSource.doctorId);
+    const branchId = doc?.branchIds[0] ?? '20000000-0000-4000-8000-000000000001';
+    if (user.roles.includes('RECEPTIONIST') && user.branchId && branchId !== user.branchId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Cơ sở ngoài phạm vi được phân công.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const patient = mockPatientProfiles.find((p) => p.id === body.patientId);
+    const sequence = String(mockAppointments.length + 1).padStart(4, '0');
     const appointment: Appointment = {
-      id: `apt-${Date.now()}`,
-      patientId: user.patientId ?? '00000000-0000-4000-8000-000000000201',
-      doctorId: body.doctorId,
+      id: `apt-${Date.now()}-${sequence}`,
+      appointmentCode: `APT-${slotSource.date.replaceAll('-', '')}-${sequence}`,
+      patientId: body.patientId,
+      patientName: patient?.fullName,
+      doctorId: slotSource.doctorId,
       doctorName: doc?.fullName ?? 'Bác sĩ',
-      branchId: body.branchId,
-      scheduledDate: body.scheduledDate,
-      startTime: body.startTime,
-      endTime: body.endTime,
-      reason: body.reason,
+      specialtyName: mockSpecialties.find((s) => s.id === doc?.specialtyIds[0])?.name,
+      branchId,
+      branchName: mockBranches.find((b) => b.id === branchId)?.name,
+      scheduledDate: slotSource.date,
+      startTime: slotSource.startTime,
+      endTime: slotSource.endTime,
+      source: body.source ?? 'ONLINE',
+      reason: body.note,
       status: 'CONFIRMED',
     };
+    if (reservation) {
+      reservation.status = 'CONVERTED';
+      reservation.appointmentId = appointment.id;
+    }
     mockAppointments.push(appointment);
+    if (idemKey) mockIdempotencyCache.set(`apt:${idemKey}`, appointment);
     return HttpResponse.json({ data: appointment, requestId: 'mock-req-apt-create' }, { status: 201 });
   }),
 ];

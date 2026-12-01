@@ -173,8 +173,7 @@ export function BookAppointmentPage() {
       appointmentsApi.createSlotReservation(
         {
           slotId: slot.slotId,
-          doctorId: slot.doctorId,
-          date: slot.date,
+          patientId: user?.patientId ?? '',
         },
         reserveIdemKeyRef.current,
       ),

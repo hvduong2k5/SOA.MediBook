@@ -19,12 +19,20 @@ export const appointmentsApi = {
     pageSize?: number;
     status?: string;
     date?: string;
+    patientId?: string;
+    branchId?: string;
+    from?: string;
+    to?: string;
   }): Promise<PaginatedResponse<Appointment>> {
     const search = new URLSearchParams();
     if (params?.page) search.set('page', String(params.page));
     if (params?.pageSize) search.set('pageSize', String(params.pageSize));
     if (params?.status) search.set('status', params.status);
     if (params?.date) search.set('date', params.date);
+    if (params?.patientId) search.set('patientId', params.patientId);
+    if (params?.branchId) search.set('branchId', params.branchId);
+    if (params?.from) search.set('from', params.from);
+    if (params?.to) search.set('to', params.to);
     const qs = search.toString();
     return apiClient.get<PaginatedResponse<Appointment>>(
       `/api/v1/appointments${qs ? `?${qs}` : ''}`,
