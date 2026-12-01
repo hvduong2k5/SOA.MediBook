@@ -66,6 +66,7 @@ export const resources: Record<string, Resource> = {
     table: "service_prices",
     id: "service_price_id",
     schema: "ServicePrices",
+    branch: "branch_id",
     sort: "effectiveFrom",
   },
   "work-shifts": {

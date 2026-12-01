@@ -27,6 +27,10 @@ export class DatabaseService implements OnApplicationShutdown {
       "SELECT schedule_version FROM public.doctor_schedules LIMIT 0",
     );
     await this.pool.query("SELECT 1 FROM public.idempotency_records LIMIT 0");
+    await this.pool.query(`SELECT b.medical_service_id, p.branch_id, e.publish_failures, e.dead_lettered_at
+      FROM public.medical_service_branches b
+      CROSS JOIN public.service_prices p
+      CROSS JOIN public.outbox_events e LIMIT 0`);
     const periods = await this.pool.query(`SELECT count(*)::int AS count
       FROM pg_constraint WHERE contype='x' AND (
         (conrelid='public.doctor_assignments'::regclass AND conname='ex_doctor_assignments_effective_period') OR

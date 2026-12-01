@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -262,6 +264,10 @@ test("demo seed fills the catalog and 14 future days after two runs", async () =
     FROM doctor_schedules WHERE status='PUBLISHED' GROUP BY 1 ORDER BY 1`);
   assert.deepEqual(published, Array.from({ length: 14 }, (_, i) => ({ day: i + 1, doctors: 4 })));
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM doctor_schedules")).rows[0].n, 56);
+  const { rows: [events] } = await pool.query(`SELECT count(*)::int AS total,
+    count(DISTINCT aggregate_id)::int AS schedules FROM outbox_events
+    WHERE payload->>'correlationId'='provider-demo-seed' AND payload->'data'->>'changeType'='PUBLISHED'`);
+  assert.deepEqual(events, { total: 56, schedules: 56 });
 });
 
 test("credentials require consistent verification and remain internal", async () => {
@@ -390,6 +396,10 @@ test("catalog, doctor, assignment, shift CRUD cover their contract operations", 
         { status: "INACTIVE", reason: "Integration status change" },
         { params },
       );
+      await call("get" + singular, undefined, { params, token: null, status: 404 });
+      const publicList = await call("list" + plural, undefined, { token: null, query: "?size=100" });
+      assert.ok(publicList.data.every((item) => item[idKey] !== ids[idKey]));
+      await call("get" + singular, undefined, { params });
       await call(
         "change" + singular + "Status",
         { status: "ACTIVE", reason: "Integration status restoration" },
@@ -493,6 +503,85 @@ test("service prices reject deletion after the start date", async () => {
   await call("getServicePrice", undefined, { params });
 });
 
+test("public price reads default to today's effective period", async () => {
+  const { data: service } = await call("createMedicalService", {
+    serviceCode: "TEST_PUBLIC_PRICE",
+    serviceName: "Public price test",
+  });
+  const medicalServiceId = service.medicalServiceId;
+  const { rows: [dates] } = await pool.query(`SELECT
+    (today - 2)::text AS older, (today - 1)::text AS yesterday,
+    today::text AS today, (today + 1)::text AS tomorrow
+    FROM (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS today) clinic`);
+  const prices = await Promise.all([
+    call("createServicePrice", { medicalServiceId, amount: 100, effectiveFrom: dates.older, effectiveTo: dates.yesterday }),
+    call("createServicePrice", { medicalServiceId, amount: 200, effectiveFrom: dates.today, effectiveTo: dates.today }),
+    call("createServicePrice", { medicalServiceId, amount: 300, effectiveFrom: dates.tomorrow }),
+  ]);
+  const query = "?medicalServiceId=" + medicalServiceId;
+  const publicPrices = await call("listServicePrices", undefined, { token: null, query });
+  assert.deepEqual(publicPrices.data.map((price) => price.amount), [200]);
+  const historical = await call("listServicePrices", undefined, { token: null, query: query + "&effectiveOn=" + dates.yesterday });
+  assert.deepEqual(historical.data.map((price) => price.amount), [100]);
+  for (const { data } of [prices[0], prices[2]]) {
+    const params = { servicePriceId: data.servicePriceId };
+    await call("getServicePrice", undefined, { params, token: null, status: 404 });
+    await call("getServicePrice", undefined, { params });
+  }
+  const adminPrices = await call("listServicePrices", undefined, { query });
+  assert.equal(adminPrices.data.length, 3);
+});
+
+test("directory filters by name, location and branch with effective branch pricing", async () => {
+  const branchId = ids.branchId;
+  const { rows: [alternate] } = await pool.query("SELECT branch_id FROM branches WHERE branch_code='DEMO_BRANCH_2'");
+  const alternateBranchId = alternate.branch_id;
+  await call("updateBranch", { province: "TP. Hồ Chí Minh", district: "Quận 1" }, { params: { branchId } });
+  const branchQuery = new URLSearchParams({ keyword: "test_b", province: "TP. Hồ Chí Minh", district: "quận 1" });
+  const filteredBranches = await call("listBranches", undefined, { token: null, query: "?" + branchQuery });
+  assert.deepEqual(filteredBranches.data.map((branch) => branch.branchId), [branchId]);
+  const unknownLocation = await call("listBranches", undefined, { token: null, query: "?district=missing" });
+  assert.deepEqual(unknownLocation.data, []);
+  assert.equal(unknownLocation.meta.totalElements, 0);
+
+  const service = await call("createMedicalService", {
+    serviceCode: "TEST_DIRECTORY",
+    serviceName: "Branch Directory Test",
+    branchIds: [branchId],
+  });
+  const medicalServiceId = service.data.medicalServiceId;
+  assert.deepEqual(service.data.branchIds, [branchId]);
+  const listServices = (branch) => call("listMedicalServices", undefined, {
+    token: null, query: "?keyword=test_directory&branchId=" + branch,
+  });
+  assert.deepEqual((await listServices(branchId)).data.map((item) => item.medicalServiceId), [medicalServiceId]);
+  assert.deepEqual((await listServices(alternateBranchId)).data, []);
+  for (const operation of ["listMedicalServices", "listServicePrices"]) {
+    await call(operation, undefined, { token: null, query: "?branchId=invalid", status: 400 });
+  }
+  await call("updateMedicalService", { branchIds: [randomUUID()] }, { params: { medicalServiceId }, status: 422 });
+  await call("updateMedicalService", { branchIds: [] }, { params: { medicalServiceId } });
+  assert.deepEqual((await listServices(alternateBranchId)).data.map((item) => item.medicalServiceId), [medicalServiceId]);
+
+  const price = { medicalServiceId, amount: 150, effectiveFrom: "2020-01-01" };
+  await call("createServicePrice", price);
+  const branchToken = await token([{ permission: "catalog.manage", scope: "BRANCH", branchIds: [branchId] }]);
+  await call("createServicePrice", { ...price, branchId: alternateBranchId }, { token: branchToken, status: 403 });
+  const override = await call("createServicePrice", { ...price, amount: 250, branchId }, { token: branchToken });
+  assert.equal(override.data.branchId, branchId);
+  await call("createServicePrice", { ...price, branchId }, { status: 409 });
+  const listPrices = (branch) => call("listServicePrices", undefined, {
+    token: null, query: "?medicalServiceId=" + medicalServiceId + (branch ? "&branchId=" + branch : ""),
+  });
+  assert.deepEqual((await listPrices(branchId)).data.map((item) => item.amount), [250]);
+  assert.deepEqual((await listPrices(alternateBranchId)).data.map((item) => item.amount), [150]);
+  assert.deepEqual((await listPrices()).data.map((item) => item.amount), [150]);
+  const publicPrice = await call("getServicePrice", undefined, {
+    token: null, params: { servicePriceId: override.data.servicePriceId },
+  });
+  assert.equal(publicPrice.data.amount, 250);
+});
+
 test("effective period constraints serialize conflicting writes on a fresh DB", async () => {
   const freshDatabase = database + "_fresh";
   await adminPool.query("CREATE DATABASE " + freshDatabase);
@@ -505,6 +594,7 @@ test("effective period constraints serialize conflicting writes on a fresh DB", 
     await migrate(freshPool);
     await freshPool.query(await readFile(new URL("../seeds/demo.sql", import.meta.url), "utf8"));
     await freshPool.query(await readFile(new URL("../seeds/demo.sql", import.meta.url), "utf8"));
+    await freshPool.query(await readFile(new URL("database-smoke.sql", import.meta.url), "utf8"));
     await freshPool.query(`INSERT INTO medical_services (service_code, service_name)
       VALUES ('CONCURRENT_TEST', 'Concurrent writes test')`);
     const first = await freshPool.connect();
@@ -550,6 +640,10 @@ test("catalog mutations reject missing reasons, active room dependencies and sta
   await call("changeRoomStatus", { status: "INACTIVE", reason: "Room maintenance" }, { params: roomParams, headers });
   const stale = await call("updateRoom", { roomName: "Stale edit" }, { params: roomParams, headers, status: 409 });
   assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  await call("createDoctorAssignment", {
+    doctorId: ids.doctorId, specialtyId: ids.specialtyId,
+    branchId: ids.branchId, roomId: ids.roomId, validFrom: "2030-01-01",
+  }, { status: 422 });
   const { rows: [audit] } = await pool.query(`SELECT actor_user_id, reason, before_data, after_data
     FROM provider_audit_logs WHERE entity_id=$1 ORDER BY audit_id DESC LIMIT 1`, [ids.roomId]);
   assert.equal(audit.actor_user_id, userId);
@@ -557,6 +651,13 @@ test("catalog mutations reject missing reasons, active room dependencies and sta
   assert.equal(audit.before_data.status, "ACTIVE");
   assert.equal(audit.after_data.status, "INACTIVE");
   await call("changeRoomStatus", { status: "ACTIVE", reason: "Maintenance complete" }, { params: roomParams });
+  const inactive = await call("createSpecialty", {
+    specialtyCode: "TEST_INACTIVE", specialtyName: "Inactive specialty", status: "INACTIVE",
+  });
+  const rejected = await call("replaceDoctorSpecialties", { specialtyIds: [inactive.data.specialtyId] }, {
+    params: { doctorId: ids.doctorId }, status: 422,
+  });
+  assert.equal(rejected.error.code, "INACTIVE_DOCTOR_SPECIALTY");
 });
 
 test("public fields, self profiles, scope and invalid requests", async () => {
@@ -822,11 +923,16 @@ test("schedule lifecycle, overlaps, approved leave splitting, availability and a
     { reason: "Updated reason" },
     { params: { doctorLeaveId: leave.data.leaveId } },
   );
-  await call(
+  const decided = await call(
     "decideDoctorLeave",
     { decision: "APPROVED" },
     { params: { leaveId: leave.data.leaveId } },
   );
+  assert.deepEqual(decided.data.affectedScheduleIds, [id]);
+  const repeated = await call("decideDoctorLeave", { decision: "APPROVED" }, {
+    params: { leaveId: leave.data.leaveId },
+  });
+  assert.deepEqual(repeated.data.affectedScheduleIds, [id]);
   const replacement = await pool.query(
     "SELECT * FROM doctor_schedules WHERE replaces_schedule_id=$1 ORDER BY starts_at",
     [id],
@@ -872,6 +978,22 @@ test("all 67 operations have a schema-validated successful HTTP example", () => 
     ops.map((op) => op.operationId).filter((name) => !successful.has(name)),
     [],
   );
+});
+
+test("public doctor and specialty lists meet the local p95 target", async (t) => {
+  for (const name of ["listDoctors", "listSpecialties"]) {
+    await call(name, undefined, { token: null, query: "?page=0&size=20" });
+    const samples = [];
+    for (let request = 0; request < 30; request++) {
+      const start = performance.now();
+      await call(name, undefined, { token: null, query: "?page=0&size=20" });
+      samples.push(performance.now() - start);
+    }
+    samples.sort((a, b) => a - b);
+    const p95 = samples[Math.ceil(samples.length * 0.95) - 1];
+    t.diagnostic(`${name} p95 ${p95.toFixed(1)} ms over ${samples.length} requests`);
+    assert.ok(p95 < 300, name + " exceeded 300 ms p95");
+  }
 });
 
 test(
@@ -967,10 +1089,240 @@ test(
       ).rows[0];
       assert.ok(row.published_at);
       assert.equal(row.locked_by, null);
+
+      await channel.deleteQueue(restored.queue);
+      await pool.query(
+        `UPDATE outbox_events SET published_at=NULL, available_at=now(), publish_failures=0
+         WHERE event_id=$1`,
+        [original.eventId],
+      );
+      for (const [index, expectedDelay] of [5, 30, 300].entries()) {
+        assert.equal(await publisher.tick(), 1);
+        const { rows: [retry] } = await pool.query(
+          `SELECT publish_failures, published_at, dead_lettered_at,
+           EXTRACT(EPOCH FROM available_at-now())::float AS delay
+           FROM outbox_events WHERE event_id=$1`,
+          [original.eventId],
+        );
+        assert.equal(retry.publish_failures, index + 1);
+        assert.equal(retry.published_at, null);
+        assert.equal(retry.dead_lettered_at, null);
+        assert.ok(retry.delay > expectedDelay - 2 && retry.delay <= expectedDelay);
+        assert.equal(await second.tick(), 0);
+        await pool.query("UPDATE outbox_events SET available_at=now() WHERE event_id=$1", [original.eventId]);
+      }
+      assert.equal(await publisher.tick(), 1);
+      const unavailable = new OutboxPublisher(pool, "amqp://127.0.0.1:1");
+      try {
+        assert.equal(await unavailable.tick(), 1);
+        const { rows: [waiting] } = await pool.query(
+          "SELECT publish_failures,published_at,dead_lettered_at,last_error FROM outbox_events WHERE event_id=$1",
+          [original.eventId],
+        );
+        assert.deepEqual(waiting, {
+          publish_failures: 4, published_at: null, dead_lettered_at: null,
+          last_error: "OUTBOX_DEAD_LETTER_FAILED",
+        });
+      } finally {
+        await unavailable.close();
+      }
+      await pool.query("UPDATE outbox_events SET available_at=now() WHERE event_id=$1", [original.eventId]);
+      assert.equal(await second.tick(), 1);
+      const deadLetter = await channel.get("dlq.provider.outbox", { noAck: false });
+      assert.ok(deadLetter);
+      assert.equal(deadLetter.properties.messageId, original.eventId);
+      assert.equal(deadLetter.properties.headers["x-correlation-id"], original.correlationId);
+      assert.equal(deadLetter.properties.headers["x-original-routing-key"], original.eventType);
+      assert.deepEqual(JSON.parse(deadLetter.content.toString()), original);
+      channel.ack(deadLetter);
+      const { rows: [terminal] } = await pool.query(
+        "SELECT published_at,dead_lettered_at,locked_by,last_error FROM outbox_events WHERE event_id=$1",
+        [original.eventId],
+      );
+      assert.equal(terminal.published_at, null);
+      assert.ok(terminal.dead_lettered_at);
+      assert.equal(terminal.locked_by, null);
+      assert.equal(terminal.last_error, "OUTBOX_RETRIES_EXHAUSTED");
+      assert.equal(await publisher.tick(), 0);
     } finally {
       await publisher.close();
       await second.close();
       await connection.close();
+    }
+  },
+);
+
+test(
+  "Provider publishes seed and API schedules to Scheduling, then cancels without losing appointments",
+  {
+    skip: process.env.PROVIDER_TEST_SCHEDULING !== "1" || !process.env.PROVIDER_TEST_RABBITMQ_URL,
+    timeout: 30000,
+  },
+  async () => {
+    const rabbit = process.env.PROVIDER_TEST_RABBITMQ_URL;
+    const amqp = (await import("amqplib")).default;
+    const { OutboxPublisher } = await import("../dist/outbox/publisher.js");
+    const schedulingRoot = new URL("../../scheduling-service/package.json", import.meta.url);
+    const requireScheduling = createRequire(schedulingRoot);
+    const { Test } = requireScheduling("@nestjs/testing");
+    const { AppModule } = requireScheduling("./dist/app.module");
+    const { configureApp } = requireScheduling("./dist/app.setup");
+    const { APP_CONFIG, resolveConfig } = requireScheduling("./dist/config");
+    const { DoctorScheduleConsumer } = requireScheduling("./dist/events/doctor-schedule.consumer");
+    const queue = database + ".doctor-schedule";
+    const schedulingDatabase = database + "_scheduling";
+    const schedulingUrl = new URL(url);
+    schedulingUrl.pathname = "/" + schedulingDatabase;
+    const signingKey = randomBytes(32);
+    const config = resolveConfig(
+      JSON.parse(await readFile(new URL("config.json", schedulingRoot), "utf8")),
+      {
+        PORT: "0",
+        SCHEDULING_DB_URL: schedulingUrl.toString(),
+        JWT_SIGNING_KEY: signingKey.toString("base64"),
+        IDEMPOTENCY_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
+        RABBITMQ_URL: rabbit,
+        OUTBOX_ENABLED: "false",
+        SCHEDULE_CONSUMER_ENABLED: "false",
+        SCHEDULE_CONSUMER_QUEUE: queue,
+        SCHEDULE_CONSUMER_RETRY_QUEUE: queue + ".retry",
+        SCHEDULE_CONSUMER_DEAD_LETTER_QUEUE: queue + ".dead",
+      },
+    );
+    assert.ok(config.ok, JSON.stringify(config.problems));
+    await adminPool.query("CREATE DATABASE " + schedulingDatabase);
+    const schedulingDb = new Pool({ connectionString: schedulingUrl.toString() });
+    const publisher = new OutboxPublisher(pool, rabbit);
+    let scheduling;
+    let consumerStarted = false;
+    const waitFor = async (description, condition) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (await condition()) return;
+        await delay(50);
+      }
+      assert.fail(description);
+    };
+    const flush = async () => {
+      while (await publisher.tick()) { /* Publish all ready Provider events. */ }
+    };
+
+    try {
+      await schedulingDb.query(await readFile(new URL("scheduling_queue.sql", schedulingRoot), "utf8"));
+      await schedulingDb.query(`INSERT INTO booking_policies
+        (policy_name,policy_type,max_advance_booking_days,max_advance_checkin_days,min_advance_booking_days,
+         cancellation_window_minutes,no_show_threshold_minutes,allow_online_cancellation,allow_online_reschedule,
+         default_slot_duration_minutes,default_slot_capacity)
+        VALUES ('DEFAULT','BOOKING',30,7,0,15,15,true,true,15,1)`);
+      const module = await Test.createTestingModule({ imports: [AppModule] })
+        .overrideProvider(APP_CONFIG).useValue(config.config).compile();
+      scheduling = module.createNestApplication({ logger: false });
+      configureApp(scheduling);
+      await scheduling.listen(0, "127.0.0.1");
+      await scheduling.get(DoctorScheduleConsumer).start();
+      consumerStarted = true;
+      const schedulingOrigin = await scheduling.getUrl();
+
+      // Replay one already published seed event into this isolated Scheduling database.
+      const { rows: [seed] } = await pool.query(`UPDATE outbox_events SET published_at=NULL
+        WHERE event_id=(SELECT event_id FROM outbox_events
+          WHERE payload->>'correlationId'='provider-demo-seed' AND published_at IS NOT NULL ORDER BY event_id LIMIT 1)
+        RETURNING aggregate_id`);
+      assert.ok(seed);
+      await flush();
+      await waitFor("Seed schedule did not generate its 12 slots", async () => {
+        const result = await schedulingDb.query(
+          "SELECT count(*)::int AS n FROM slots WHERE provider_schedule_id=$1 AND slot_status='OPEN'",
+          [seed.aggregate_id],
+        );
+        return result.rows[0].n === 12;
+      });
+
+      const { rows: [fixture] } = await pool.query(`SELECT a.doctor_id,a.specialty_id,a.branch_id,a.room_id,w.shift_id,
+        ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 3)::text AS date
+        FROM doctor_assignments a JOIN doctors d USING (doctor_id) JOIN work_shifts w USING (branch_id)
+        WHERE d.doctor_code='DEMO_DOCTOR_5' AND w.shift_code='DEMO_MORNING'`);
+      const body = {
+        doctorId: fixture.doctor_id, specialtyId: fixture.specialty_id, branchId: fixture.branch_id,
+        roomId: fixture.room_id, shiftId: fixture.shift_id,
+        startsAt: fixture.date + "T01:00:00Z", endsAt: fixture.date + "T02:00:00Z",
+      };
+      const { data: draft } = await call("createDoctorSchedule", body);
+      const scheduleId = draft.scheduleId;
+      const { data: published } = await call("publishDoctorSchedule", undefined, { params: { scheduleId } });
+      await flush();
+      await waitFor("Published API schedule did not create four open slots", async () => {
+        const result = await schedulingDb.query(
+          "SELECT count(*)::int AS n FROM slots WHERE provider_schedule_id=$1 AND slot_status='OPEN'",
+          [scheduleId],
+        );
+        return result.rows[0].n === 4;
+      });
+      const query = new URLSearchParams({
+        doctorId: body.doctorId, branchId: body.branchId, fromDate: fixture.date, toDate: fixture.date,
+      });
+      const availabilityUrl = schedulingOrigin + "/api/v1/slots/availability?" + query;
+      const availability = await fetch(availabilityUrl);
+      assert.equal(availability.status, 200);
+      const { data: [group] } = await availability.json();
+      assert.equal(group.slots.length, 4);
+      assert.equal(group.slots[0].remainingCapacity, 1);
+
+      const patientId = randomUUID();
+      const authorization = new SignJWT({ patientId, permissions: ["appointment.create.self"] })
+        .setProtectedHeader({ alg: "HS256" }).setSubject(randomUUID())
+        .setIssuer(config.config.jwt.issuer).setAudience(config.config.jwt.audience).setExpirationTime("5m");
+      const bearer = "Bearer " + await authorization.sign(Buffer.from(config.config.jwt.signingKey));
+      const post = async (path, payload) => {
+        const response = await fetch(schedulingOrigin + path, {
+          method: "POST",
+          headers: {
+            Authorization: bearer, "Content-Type": "application/json", "Idempotency-Key": randomUUID(),
+          },
+          body: payload === undefined ? undefined : JSON.stringify(payload),
+        });
+        const result = await response.json();
+        assert.equal(response.status, 201, JSON.stringify(result));
+        return result.data;
+      };
+      const reservations = "/api/v1/slot-reservations";
+      const first = await post(reservations, { patientId, slotId: group.slots[0].slotId });
+      const appointment = await post(reservations + "/" + first.reservationId + "/convert");
+      assert.equal(appointment.status, "CONFIRMED");
+      const held = await post(reservations, { patientId, slotId: group.slots[1].slotId });
+      assert.equal(held.status, "HELD");
+      const { data: cancelled } = await call("cancelDoctorSchedule", { reason: "End-to-end cancellation" }, { params: { scheduleId } });
+      assert.equal(cancelled.scheduleVersion, published.scheduleVersion + 1);
+      await flush();
+      await waitFor("Cancelled schedule did not close its slots", async () => {
+        const result = await schedulingDb.query(
+          "SELECT count(*)::int AS n FROM slots WHERE provider_schedule_id=$1 AND slot_status='CANCELLED'",
+          [scheduleId],
+        );
+        return result.rows[0].n === 4;
+      });
+      assert.deepEqual((await (await fetch(availabilityUrl)).json()).data, []);
+      const { rows: [outcome] } = await schedulingDb.query(`SELECT
+        (SELECT reservation_status FROM reservations WHERE reservation_id=$1) AS held,
+        (SELECT status FROM appointments WHERE appointment_id=$2) AS appointment,
+        EXISTS (SELECT 1 FROM schedule_affected_appointments
+          WHERE appointment_id=$2 AND schedule_id=$3) AS affected`,
+        [held.reservationId, appointment.appointmentId, scheduleId],
+      );
+      assert.deepEqual(outcome, { held: "RELEASED", appointment: "CONFIRMED", affected: true });
+    } finally {
+      await publisher.close();
+      await scheduling?.close();
+      await schedulingDb.end();
+      await adminPool.query("DROP DATABASE " + schedulingDatabase);
+      if (consumerStarted) {
+        const connection = await amqp.connect(rabbit);
+        try {
+          const channel = await connection.createChannel();
+          for (const name of [queue, queue + ".retry", queue + ".dead"]) await channel.deleteQueue(name);
+        } finally {
+          await connection.close();
+        }
+      }
     }
   },
 );

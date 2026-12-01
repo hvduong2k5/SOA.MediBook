@@ -56,6 +56,12 @@ Khi thay đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng ho�
 
 Adapter IAM gọi `GET /api/v1/identity/internal/users/{userId}` với service Bearer token, timeout 2 giây mỗi lần gọi và tối đa hai lần thử, nhận `{ data: { userId, status } }`. User phải tồn tại và `ACTIVE`. Đây là interface cần đội IAM cung cấp khi tích hợp.
 
+Danh mục công khai trả tài nguyên `ACTIVE` với phân trang `page` từ 0 và `size`. Các route giá công khai lọc theo ngày hiệu lực được yêu cầu hoặc ngày hiện tại tại `Asia/Ho_Chi_Minh`. Quản trị viên có thể xem các trạng thái và kỳ giá theo scope được cấp.
+
+Catalog hỗ trợ tìm tên hoặc mã cơ sở và dịch vụ. Cơ sở có bộ lọc tỉnh/thành và quận/huyện. Dịch vụ có thể khai báo `branchIds` khi tạo hoặc cập nhật. Dịch vụ toàn hệ thống dùng mảng rỗng. Giá có `branchId` tùy chọn khi tạo, với hiệu lực độc lập theo từng chi nhánh. Khi người dùng chọn chi nhánh, API ưu tiên giá riêng hiệu lực và dùng giá mặc định nếu chưa có giá riêng.
+
+Tạo và cập nhật phân công yêu cầu nguồn lực đang hoạt động. Duyệt nghỉ trả `affectedScheduleIds` để bên gọi biết các lịch gốc bị hủy. Provider chuyển lịch ảnh hưởng và lịch thay thế sang Scheduling qua outbox.
+
 ## Worker và RabbitMQ
 
 ```powershell
@@ -69,7 +75,9 @@ npm run start:worker
 
 Broker local nghe cổng `56739`, user `provider`. Worker phát persistent message lên topic exchange `clinic.events`, routing key `provider.doctor.schedule.changed.v1`. Scheduling cần bind durable queue `q.scheduling.doctor-schedule-changed` trước khi nghiệm thu.
 
-Worker dùng lease 30 giây, publisher confirm 5 giây, xử lý return khi message thiếu route và retry với backoff tối đa 60 giây. Event chờ quá 5 phút tạo log `OUTBOX_DELAYED`. Khởi động lại worker tiếp tục các bản ghi chưa gửi và lease đã hết hạn. Giữ nguyên event ID khi retry.
+Seed Provider ghi event `PUBLISHED` cho lịch mẫu trong cùng transaction. Khởi động consumer Scheduling và worker Provider để sinh slot từ các lịch đó.
+
+Worker dùng lease 30 giây, publisher confirm 5 giây và xử lý return khi message thiếu route. Sau lần gửi đầu, worker thử lại sau 5 giây, 30 giây và 5 phút, giữ nguyên event ID. Nếu hết lượt, worker gửi event vào durable queue `dlq.provider.outbox`. Worker giữ bản ghi chờ chuyển DLQ nếu broker vẫn lỗi và ghi `dead_lettered_at` khi broker xác nhận. Log lỗi từng event có event ID, correlation ID và routing key. Bản ghi chưa xử lý quá 5 phút tạo log `OUTBOX_DELAYED`.
 
 ## Kiểm thử
 
@@ -79,6 +87,8 @@ npm run check:contract
 # Đặt PROVIDER_TEST_RABBITMQ_URL để chạy phần kiểm thử broker.
 npm test
 ```
+
+Để chạy thêm kiểm thử Provider → RabbitMQ → Scheduling, cài dependency và chạy `npm run build` trong `service/scheduling-service`. Sau đó đặt `PROVIDER_TEST_SCHEDULING=1` cùng hai URL kiểm thử rồi chạy lại `npm test` trong Provider. Suite tạo một database Scheduling riêng và dùng queue kiểm thử riêng cho consumer.
 
 Suite tự tạo DB tên `provider_test_*` rồi xóa đúng DB đó sau khi chạy. Chạy bootstrap, seed hai lần, migration hai lần, HTTP qua NestJS và validate response với OpenAPI. Test có JWKS và IAM fixture riêng.
 

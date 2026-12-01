@@ -7,6 +7,16 @@ import type { ChannelModel, ConfirmChannel } from "amqplib";
 import { Pool } from "pg";
 import { ProviderConfig } from "../provider-config.js";
 
+const retryDelays = [5, 30, 300];
+const deadLetterQueue = "dlq.provider.outbox";
+
+interface OutboxEvent {
+  event_id: string;
+  routing_key: string;
+  payload: { correlationId: string };
+  publish_failures: number;
+}
+
 export class OutboxPublisher {
   private readonly owner = randomUUID();
   private connection?: ChannelModel;
@@ -23,85 +33,109 @@ export class OutboxPublisher {
     const connection = await amqp.connect(this.url, { timeout: 2000 });
     connection.on("error", () => {});
     connection.on("close", () => {
-      this.channel = undefined;
-      this.connection = undefined;
+      if (this.connection === connection) {
+        this.channel = undefined;
+        this.connection = undefined;
+      }
     });
     this.connection = connection;
     const channel = await connection.createConfirmChannel();
     channel.on("error", () => {});
     channel.on("close", () => {
-      this.channel = undefined;
+      if (this.channel === channel) this.channel = undefined;
     });
     await channel.assertExchange("clinic.events", "topic", { durable: true });
     this.channel = channel;
     return channel;
   }
 
+  private async publish(row: OutboxEvent, deadLetter: boolean): Promise<void> {
+    const channel = await this.connect();
+    if (deadLetter) await channel.assertQueue(deadLetterQueue, { durable: true });
+
+    await new Promise<void>((resolve, reject) => {
+      const onReturn = (message: amqp.Message) => {
+        if (message.properties.messageId === row.event_id) {
+          finish(new Error("Publish unroutable"));
+        }
+      };
+      const timer = setTimeout(() => finish(new Error("Confirm timed out")), 5000);
+      const finish = (error?: Error | null) => {
+        clearTimeout(timer);
+        channel.off("return", onReturn);
+        if (error) reject(error);
+        else resolve();
+      };
+      channel.on("return", onReturn);
+      try {
+        channel.publish(
+          deadLetter ? "" : "clinic.events",
+          deadLetter ? deadLetterQueue : row.routing_key,
+          Buffer.from(JSON.stringify(row.payload)),
+          {
+            persistent: true,
+            mandatory: true,
+            messageId: row.event_id,
+            contentType: "application/json",
+            headers: {
+              "x-event-id": row.event_id,
+              "x-correlation-id": row.payload.correlationId,
+              ...(deadLetter && { "x-original-routing-key": row.routing_key }),
+            },
+          },
+          finish,
+        );
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error("Publish failed"));
+      }
+    });
+  }
+
   async tick(): Promise<number> {
-    const claimed = await this.pool.query(
+    const claimed = await this.pool.query<OutboxEvent>(
       `WITH ready AS (
-      SELECT event_id FROM outbox_events WHERE published_at IS NULL AND available_at<=now()
+      SELECT event_id FROM outbox_events WHERE published_at IS NULL AND dead_lettered_at IS NULL
+      AND available_at<=now()
       AND (locked_until IS NULL OR locked_until<=now()) ORDER BY created_at,event_id
       FOR UPDATE SKIP LOCKED LIMIT 1)
       UPDATE outbox_events e SET locked_by=$1,locked_until=now()+INTERVAL '30 seconds',
-      publish_attempts=publish_attempts+1 FROM ready WHERE e.event_id=ready.event_id RETURNING e.*`,
+      publish_attempts=publish_attempts+1 FROM ready WHERE e.event_id=ready.event_id
+      RETURNING e.event_id,e.routing_key,e.payload,e.publish_failures`,
       [this.owner],
     );
     for (const row of claimed.rows) {
+      const deadLetter = row.publish_failures > retryDelays.length;
+      const event = {
+        eventId: row.event_id,
+        correlationId: row.payload.correlationId,
+        routingKey: row.routing_key,
+      };
       try {
-        const channel = await this.connect();
-        await new Promise<void>((resolve, reject) => {
-          let returned = false;
-          const onReturn = (message: amqp.Message) => {
-            if (message.properties.messageId === row.event_id) returned = true;
-          };
-          channel.on("return", onReturn);
-          const timer = setTimeout(() => {
-            channel.off("return", onReturn);
-            reject(new Error("Confirm timed out"));
-          }, 5000);
-          channel.publish(
-            "clinic.events",
-            row.routing_key,
-            Buffer.from(JSON.stringify(row.payload)),
-            {
-              persistent: true,
-              mandatory: true,
-              messageId: row.event_id,
-              contentType: "application/json",
-              headers: {
-                "x-event-id": row.event_id,
-                "x-correlation-id": row.payload.correlationId,
-              },
-            },
-            (error) => {
-              clearTimeout(timer);
-              channel.off("return", onReturn);
-              if (error || returned)
-                reject(new Error("Publish unconfirmed or unroutable"));
-              else resolve();
-            },
-          );
-        });
-        await this.pool.query(
-          `UPDATE outbox_events SET published_at=now(),locked_by=NULL,locked_until=NULL,last_error=NULL
-          WHERE event_id=$1 AND locked_by=$2`,
-          [row.event_id, this.owner],
-        );
+        await this.publish(row, deadLetter);
       } catch {
+        const code = deadLetter ? "OUTBOX_DEAD_LETTER_FAILED" : "OUTBOX_PUBLISH_FAILED";
+        const retryIn = deadLetter ? 30 : (retryDelays[row.publish_failures] ?? 0);
+        console.warn(JSON.stringify({ code, ...event, retryIn }));
+        await this.disconnect();
         await this.pool.query(
-          `UPDATE outbox_events SET locked_by=NULL,locked_until=NULL,last_error='Publish failed',
-          available_at=now()+make_interval(secs => $3)
+          `UPDATE outbox_events SET locked_by=NULL,locked_until=NULL,last_error=$3,
+          publish_failures=publish_failures+$4,available_at=now()+make_interval(secs => $5)
           WHERE event_id=$1 AND locked_by=$2`,
-          [
-            row.event_id,
-            this.owner,
-            Math.min(60, 2 ** Math.min(row.publish_attempts - 1, 6)),
-          ],
+          [row.event_id, this.owner, code, deadLetter ? 0 : 1, retryIn],
         );
-        await this.connection?.close().catch(() => {});
-        this.channel = undefined;
-        this.connection = undefined;
+        continue;
+      }
+      // If the database fails after the confirm, the lease will expire and the same message can be sent again.
+      const delivered = await this.pool.query(
+        `UPDATE outbox_events SET
+        published_at=CASE WHEN NOT $3 THEN now() END,
+        dead_lettered_at=CASE WHEN $3 THEN now() END,
+        locked_by=NULL,locked_until=NULL,last_error=CASE WHEN $3 THEN 'OUTBOX_RETRIES_EXHAUSTED' END
+        WHERE event_id=$1 AND locked_by=$2`,
+        [row.event_id, this.owner, deadLetter],
+      );
+      if (deadLetter && delivered.rowCount) {
+        console.warn(JSON.stringify({ code: "OUTBOX_DEAD_LETTERED", ...event }));
       }
     }
     return claimed.rowCount ?? 0;
@@ -114,7 +148,8 @@ export class OutboxPublisher {
         if (!(await this.tick())) await delay(1000);
         if (Date.now() - lastWarning > 60000) {
           const delayed = await this.pool.query(
-            "SELECT count(*)::int AS count FROM outbox_events WHERE published_at IS NULL AND created_at<now()-INTERVAL '5 minutes'",
+            `SELECT count(*)::int AS count FROM outbox_events WHERE published_at IS NULL
+            AND dead_lettered_at IS NULL AND created_at<now()-INTERVAL '5 minutes'`,
           );
           if (delayed.rows[0].count)
             console.warn(
@@ -130,7 +165,7 @@ export class OutboxPublisher {
         await delay(1000);
       }
     }
-    await this.connection?.close().catch(() => {});
+    await this.disconnect();
   }
 
   stop() {
@@ -139,7 +174,14 @@ export class OutboxPublisher {
 
   async close() {
     this.stop();
-    await this.connection?.close().catch(() => {});
+    await this.disconnect();
+  }
+
+  private async disconnect() {
+    const connection = this.connection;
+    this.channel = undefined;
+    this.connection = undefined;
+    await connection?.close().catch(() => {});
   }
 }
 

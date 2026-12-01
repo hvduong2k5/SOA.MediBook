@@ -24,6 +24,11 @@
 - Các PATCH danh mục hỗ trợ `X-Expected-Updated-At`. PATCH, publish và cancel lịch làm việc hỗ trợ `X-Expected-Schedule-Version`. Nếu gửi giá trị cũ, trả `409 STALE_RESOURCE_VERSION`.
 - Chuyển bệnh viện hoặc cơ sở sang `INACTIVE` khi còn phòng `ACTIVE` hoặc lịch tương lai đã công bố trả `409`.
 - Provider giữ kết quả theo `Idempotency-Key` trong 48 giờ cho operation có `x-idempotency-required: true`. DTO bác sĩ công khai không chứa chứng chỉ hành nghề.
+- Danh mục công khai trả bản ghi `ACTIVE`. Chi tiết bản ghi ngừng hoạt động trả `404`. Quản trị viên đọc theo quyền và scope.
+- Khi đọc giá công khai, dùng ngày `effectiveOn` hoặc ngày hiện tại theo `Asia/Ho_Chi_Minh`. Chi tiết giá ngoài thời hạn trả `404`.
+- `listBranches` lọc theo `keyword`, `province` và `district`. `listMedicalServices` lọc theo `keyword` và `branchId`. Dịch vụ không khai báo `branchIds` áp dụng toàn hệ thống.
+- Với `branchId`, danh sách giá công khai ưu tiên giá của chi nhánh đang hiệu lực và dùng giá mặc định khi không có giá riêng. Mỗi dịch vụ có khoảng hiệu lực riêng cho giá mặc định và cho từng chi nhánh. Quản trị viên lọc giá đúng chi nhánh, trong scope được cấp.
+- Phân công chỉ dùng bác sĩ, chi nhánh, chuyên khoa và phòng đang hoạt động. Duyệt nghỉ trả danh sách lịch bị ảnh hưởng qua `affectedScheduleIds`. Thay đổi ngày nghỉ xung đột với lịch tương lai đã công bố trả `409`.
 
 ## 2. Ma trận API
 

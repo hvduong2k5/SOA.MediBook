@@ -4455,7 +4455,7 @@ paths:
     get:
       operationId: listHospitals
       summary: Liệt kê hospitals
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -4629,7 +4629,7 @@ paths:
     get:
       operationId: getHospital
       summary: Lấy chi tiết hospital
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -4906,7 +4906,7 @@ paths:
     get:
       operationId: listBranches
       summary: Liệt kê branches
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -4952,6 +4952,27 @@ paths:
         schema:
           type: string
         description: ACTIVE/INACTIVE
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Tìm theo tên hoặc mã, không phân biệt chữ hoa thường.
+      - in: query
+        name: province
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Lọc theo tên tỉnh hoặc thành phố, không phân biệt chữ hoa thường.
+      - in: query
+        name: district
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Lọc theo tên quận hoặc huyện, không phân biệt chữ hoa thường.
       security: []
       responses:
         '200':
@@ -5087,7 +5108,7 @@ paths:
     get:
       operationId: getBranch
       summary: Lấy chi tiết branch
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -5364,7 +5385,7 @@ paths:
     get:
       operationId: listSpecialties
       summary: Liệt kê specialties
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -5544,7 +5565,7 @@ paths:
     get:
       operationId: getSpecialty
       summary: Lấy chi tiết specialty
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -5821,7 +5842,7 @@ paths:
     get:
       operationId: listRooms
       summary: Liệt kê rooms
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6002,7 +6023,7 @@ paths:
     get:
       operationId: getRoom
       summary: Lấy chi tiết room
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6279,7 +6300,7 @@ paths:
     get:
       operationId: listDoctors
       summary: Liệt kê doctors
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6473,7 +6494,7 @@ paths:
     get:
       operationId: getDoctor
       summary: Lấy chi tiết doctor
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6748,7 +6769,7 @@ paths:
     get:
       operationId: listDoctorSpecialties
       summary: Liệt kê chuyên khoa của bác sĩ
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7393,7 +7414,7 @@ paths:
     get:
       operationId: listMedicalServices
       summary: Liệt kê medical-services
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7445,6 +7466,19 @@ paths:
         schema:
           type: string
         description: ACTIVE/INACTIVE
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Tìm theo tên hoặc mã, không phân biệt chữ hoa thường.
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+        description: Lọc theo mã định danh chi nhánh.
       security: []
       responses:
         '200':
@@ -7580,7 +7614,7 @@ paths:
     get:
       operationId: getMedicalService
       summary: Lấy chi tiết medical-service
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7855,7 +7889,7 @@ paths:
     get:
       operationId: listServicePrices
       summary: Liệt kê service-prices
-      description: Chỉ trả giá niêm yết có hiệu lực tại thời điểm truy vấn; không trả cấu hình giá nội bộ hoặc giá chưa hiệu lực.
+      description: Giá công khai có hiệu lực tại effectiveOn hoặc ngày hiện tại theo Asia/Ho_Chi_Minh. Khi lọc chi nhánh, ưu tiên giá riêng đang hiệu lực và dùng giá mặc định nếu không có. Bỏ lọc chi nhánh để xem giá mặc định. Quản trị viên đọc các kỳ giá theo scope và lọc chính xác theo branchId khi có.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7902,6 +7936,12 @@ paths:
           type: string
           format: date
         description: Giá có hiệu lực tại ngày
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+        description: Lọc theo mã định danh chi nhánh.
       security: []
       responses:
         '200':
@@ -8037,7 +8077,7 @@ paths:
     get:
       operationId: getServicePrice
       summary: Lấy chi tiết service-price
-      description: Chỉ trả giá niêm yết có hiệu lực tại thời điểm truy vấn; không trả cấu hình giá nội bộ hoặc giá chưa hiệu lực.
+      description: Giá công khai chỉ hiển thị khi đang có hiệu lực theo ngày Asia/Ho_Chi_Minh. Quản trị viên đọc giá trong scope được cấp.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8294,7 +8334,7 @@ paths:
     get:
       operationId: listWorkShifts
       summary: Liệt kê work-shifts
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8475,7 +8515,7 @@ paths:
     get:
       operationId: getWorkShift
       summary: Lấy chi tiết work-shift
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -9738,7 +9778,7 @@ paths:
     post:
       operationId: decideDoctorLeave
       summary: Duyệt hoặc từ chối nghỉ phép
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: Khi duyệt nghỉ, trả affectedScheduleIds của các lịch đã công bố bị hủy do giao với khoảng nghỉ. Các phần còn lại được tạo lịch thay thế và đồng bộ qua event.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -18978,6 +19018,13 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Chi nhánh phục vụ, dành cho quản trị. Mảng rỗng áp dụng toàn hệ thống.
         medicalServiceId:
           type: string
           format: uuid
@@ -19028,6 +19075,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchId:
+          type: string
+          format: uuid
+          description: Giá riêng của chi nhánh. Bỏ trống để áp dụng giá mặc định toàn hệ thống.
         servicePriceId:
           type: string
           format: uuid
@@ -19184,6 +19235,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        affectedScheduleIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Lịch gốc bị hủy khi duyệt nghỉ, có trong response quyết định.
         leaveId:
           type: string
           format: uuid
@@ -20064,6 +20121,13 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Danh sách thay thế toàn bộ chi nhánh phục vụ. Mảng rỗng áp dụng toàn hệ thống.
         serviceCode:
           type: string
           maxLength: 50
@@ -20100,6 +20164,13 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Danh sách thay thế toàn bộ chi nhánh phục vụ. Mảng rỗng áp dụng toàn hệ thống.
         serviceCode:
           type: string
           maxLength: 50
@@ -20132,6 +20203,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchId:
+          type: string
+          format: uuid
+          description: Giá riêng của chi nhánh. Bỏ trống để áp dụng giá mặc định toàn hệ thống.
         medicalServiceId:
           type: string
           format: uuid
