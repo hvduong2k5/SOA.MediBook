@@ -193,10 +193,16 @@ export function DoctorDetailPage() {
   const activeBranches = (branchesQuery.data?.items ?? []).filter(
     (branch) => branch.status === 'ACTIVE',
   );
-  const branchOptions = activeBranches.map((branch) => ({
-    value: branch.id,
-    label: branch.name,
-  }));
+  // Bộ lọc cơ sở chỉ nên gồm nơi bác sĩ thực sự làm việc.
+  const doctorBranches = activeBranches.filter((branch) =>
+    doctor?.branchIds.includes(branch.id),
+  );
+  const branchOptions = (doctorBranches.length > 0 ? doctorBranches : activeBranches).map(
+    (branch) => ({
+      value: branch.id,
+      label: branch.name,
+    }),
+  );
 
   const doctorSpecialties = doctorSpecialtiesQuery.data?.items ?? [];
   const primarySpecialty = doctorSpecialties.find((item) => item.isPrimary) ?? doctorSpecialties[0];
@@ -316,7 +322,7 @@ export function DoctorDetailPage() {
                   {initialsOf(doctor.fullName)}
                 </span>
                 <div className="doctor-profile-card__badges">
-                  <StatusBadge label="ACTIVE" tone="success" />
+                  <StatusBadge label="Đang hoạt động" tone="success" />
                   <StatusBadge label={doctorStatus.label} tone={doctorStatus.tone} />
                 </div>
               </div>

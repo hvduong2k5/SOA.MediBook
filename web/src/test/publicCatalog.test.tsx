@@ -157,9 +157,14 @@ describe('Public catalog & home (#55)', () => {
       await screen.findByText(new RegExp(`Ngày đang chọn: ${ddmmyyyyFor(newStart)}`)),
     ).toBeInTheDocument();
 
-    // Cơ sở không có lịch → toàn bộ 7 ô "Không có lịch"
-    fireEvent.change(screen.getByLabelText('Cơ sở'), {
-      target: { value: '20000000-0000-4000-8000-000000000002' },
+    // Không còn lịch công bố trong khoảng mới → toàn bộ 7 ô "Không có lịch"
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
+        HttpResponse.json({ items: [], page: 1, pageSize: 100, total: 0 }),
+      ),
+    );
+    fireEvent.change(screen.getByLabelText('Đến ngày'), {
+      target: { value: addDaysFor(today, 20) },
     });
     expect((await screen.findAllByText('Không có lịch')).length).toBe(7);
   });

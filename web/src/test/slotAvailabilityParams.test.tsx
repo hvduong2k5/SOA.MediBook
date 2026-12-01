@@ -26,7 +26,7 @@ describe('Scheduling slot availability contract params', () => {
     expect(url.searchParams.get('fromDate')).toBe('2026-12-05');
     expect(url.searchParams.get('toDate')).toBe('2026-12-09');
     expect(url.searchParams.get('branchId')).toBe('20000000-0000-4000-8000-000000000001');
-    // Contract không có param `date` và cũng không khai báo phân trang cho operation này
+    // Contract không có param `date`; một tuần chỉ trả về vài nhóm nên dùng phân trang mặc định.
     expect(url.searchParams.get('date')).toBeNull();
     expect(url.searchParams.get('size')).toBeNull();
   });

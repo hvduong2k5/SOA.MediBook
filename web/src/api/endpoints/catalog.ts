@@ -91,12 +91,10 @@ export const catalogApi = {
     );
   },
 
+  // Contract chỉ khai báo path param doctorId (không có page/size) cho operation này.
   listDoctorSpecialties(doctorId: string): Promise<PaginatedResponse<DoctorSpecialty>> {
     return apiClient.get<PaginatedResponse<DoctorSpecialty>>(
-      `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}/specialties${toQuery({
-        page: 1,
-        size: 100,
-      })}`,
+      `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}/specialties`,
       { skipAuth: true },
     );
   },
@@ -110,7 +108,7 @@ export const catalogApi = {
   }): Promise<PaginatedResponse<DoctorSchedule>> {
     return apiClient.get<PaginatedResponse<DoctorSchedule>>(
       `/api/v1/provider/doctor-schedules${toQuery({
-        page: 1,
+        // Contract đánh số trang từ 0; bỏ trống `page` để dùng mặc định trang đầu.
         size: 100,
         doctorId: params.doctorId,
         branchId: params.branchId,
