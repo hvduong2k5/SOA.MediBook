@@ -25,6 +25,7 @@ function renderReceptionPatients() {
         ),
       },
       { path: '/reception/queue', element: <div>Reception Queue</div> },
+      { path: '/reception/book', element: <div>Trang đặt lịch tại quầy</div> },
       { path: '/login', element: <div>Login</div> },
     ],
     { initialEntries: ['/reception/patients'] },
@@ -102,5 +103,26 @@ describe('ReceptionPatientsPage (#63)', () => {
       expect(screen.getByText(/Đã tạo hồ sơ bệnh nhân mới: Phạm Minh Tuấn/i)).toBeInTheDocument();
     });
     expect(screen.getAllByText('Phạm Minh Tuấn').length).toBeGreaterThan(0);
+  });
+
+  it('chỉ mở được màn đặt lịch tại quầy sau khi xác minh bệnh nhân', async () => {
+    const user = userEvent.setup();
+    renderReceptionPatients();
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Nguyễn Văn Demo').length).toBeGreaterThan(0);
+    });
+
+    await user.click(screen.getAllByRole('button', { name: 'Chọn' })[0]!);
+
+    const bookingButton = screen.getByRole('button', { name: 'Đặt lịch tại quầy' });
+    expect(bookingButton).toBeDisabled();
+
+    await user.click(screen.getByLabelText('Đối chiếu thông tin (Họ tên, ngày sinh, CCCD)'));
+    await user.click(screen.getByLabelText('Kiểm tra trùng lặp hồ sơ chi nhánh'));
+    expect(bookingButton).toBeEnabled();
+
+    await user.click(bookingButton);
+    expect(await screen.findByText('Trang đặt lịch tại quầy')).toBeInTheDocument();
   });
 });

@@ -482,6 +482,16 @@ export function ReceptionPatientsPage() {
                   type="button"
                   variant="outline"
                   disabled={!canCheckin}
+                  onClick={() =>
+                    navigate('/reception/book', { state: { patient: selectedPatient } })
+                  }
+                >
+                  Đặt lịch tại quầy
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!canCheckin}
                   onClick={() => navigate(`/reception/queue?patientId=${selectedPatient.id}`)}
                 >
                   Tiếp nhận vào hàng đợi khám
