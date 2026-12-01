@@ -259,6 +259,8 @@ export function DoctorDetailPage() {
       (schedule) => ictDateOf(schedule.startsAt) === day,
     );
     if (!hasSchedule) return { label: 'Không có lịch', tone: 'neutral' };
+    // Lịch PUBLISHED chưa đủ để khẳng định còn chỗ: phải có slot thật từ Scheduling.
+    if (!slotsQuery.isSuccess) return { label: 'Chưa xác định', tone: 'neutral' };
     const hasOpenSlot = slots.some(
       (slot) => slot.date === day && slot.remaining > 0 && slot.status === 'AVAILABLE',
     );
