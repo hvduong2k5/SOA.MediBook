@@ -106,6 +106,24 @@ export interface ProviderAvailabilitySlot {
   status: 'OPEN' | 'FULL' | 'CLOSED';
 }
 
+export interface DoctorSpecialty {
+  doctorId: string;
+  specialtyId: string;
+  isPrimary: boolean;
+}
+
+export interface DoctorSchedule {
+  scheduleId: string;
+  doctorId: string;
+  specialtyId?: string;
+  branchId: string;
+  roomId?: string;
+  startsAt: string; // ISO date-time UTC
+  endsAt: string; // ISO date-time UTC
+  status: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+  publishedAt?: string;
+}
+
 export interface PatientProfile {
   id: string;
   userId?: string | null;

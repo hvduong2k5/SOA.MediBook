@@ -3,6 +3,8 @@ import type { DataEnvelope, PaginatedResponse } from '@/types/common';
 import type {
   Branch,
   Doctor,
+  DoctorSchedule,
+  DoctorSpecialty,
   Hospital,
   MedicalService,
   ProviderAvailabilitySlot,
@@ -85,6 +87,35 @@ export const catalogApi = {
   getDoctor(doctorId: string): Promise<DataEnvelope<Doctor>> {
     return apiClient.get<DataEnvelope<Doctor>>(
       `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}`,
+      { skipAuth: true },
+    );
+  },
+
+  // Contract chỉ khai báo path param doctorId (không có page/size) cho operation này.
+  listDoctorSpecialties(doctorId: string): Promise<PaginatedResponse<DoctorSpecialty>> {
+    return apiClient.get<PaginatedResponse<DoctorSpecialty>>(
+      `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}/specialties`,
+      { skipAuth: true },
+    );
+  },
+
+  listDoctorSchedules(params: {
+    doctorId: string;
+    branchId?: string;
+    from?: string;
+    to?: string;
+    status?: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+  }): Promise<PaginatedResponse<DoctorSchedule>> {
+    return apiClient.get<PaginatedResponse<DoctorSchedule>>(
+      `/api/v1/provider/doctor-schedules${toQuery({
+        // Contract đánh số trang từ 0; bỏ trống `page` để dùng mặc định trang đầu.
+        size: 100,
+        doctorId: params.doctorId,
+        branchId: params.branchId,
+        from: params.from,
+        to: params.to,
+        status: params.status,
+      })}`,
       { skipAuth: true },
     );
   },

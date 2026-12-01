@@ -27,8 +27,10 @@ import {
   mockUsersByEmail,
 } from '@/mocks/fixtures/auth';
 import {
+  buildMockDoctorSchedules,
   mockBranches,
   mockDoctors,
+  mockDoctorSpecialties,
   mockHospitals,
   mockMedicalServices,
   mockProviderAvailability,
@@ -107,6 +109,17 @@ function canAccessAppointment(user: CurrentUser, apt: Appointment): boolean {
 
 const mockSlotReservations: SlotReservation[] = [];
 const mockIdempotencyCache = new Map<string, Appointment | SlotReservation | PatientProfile>();
+
+function listDatesInclusive(fromDate: string, toDate: string, limit = 7): string[] {
+  const dates: string[] = [];
+  const cursor = new Date(`${fromDate}T00:00:00Z`);
+  const end = new Date(`${toDate}T00:00:00Z`);
+  while (cursor <= end && dates.length < limit) {
+    dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dates;
+}
 
 function buildMockSlots(doctorId: string, date: string): SlotAvailabilityItem[] {
   const doc = mockDoctors.find((d) => d.id === doctorId) ?? mockDoctors[0]!;
@@ -323,6 +336,38 @@ export const handlers = [
       );
     }
     return HttpResponse.json({ data: item, requestId: 'mock-req-doctor' });
+  }),
+
+  http.get(`${base}/api/v1/provider/doctors/:doctorId/specialties`, ({ params }) => {
+    const items = mockDoctorSpecialties.filter((item) => item.doctorId === params.doctorId);
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 100,
+      total: items.length,
+    });
+  }),
+
+  http.get(`${base}/api/v1/provider/doctor-schedules`, ({ request }) => {
+    const url = new URL(request.url);
+    const doctorId = url.searchParams.get('doctorId') ?? '';
+    const branchId = url.searchParams.get('branchId');
+    const status = url.searchParams.get('status');
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    const items = buildMockDoctorSchedules(doctorId).filter(
+      (schedule) =>
+        (!branchId || schedule.branchId === branchId) &&
+        (!status || schedule.status === status) &&
+        (!from || schedule.startsAt >= from) &&
+        (!to || schedule.endsAt <= to),
+    );
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 100,
+      total: items.length,
+    });
   }),
 
   http.get(`${base}/api/v1/provider/medical-services`, ({ request }) => {
@@ -1303,12 +1348,17 @@ export const handlers = [
   http.get(`${base}/api/v1/slots/availability`, ({ request }) => {
     const url = new URL(request.url);
     const doctorId = url.searchParams.get('doctorId') ?? '40000000-0000-4000-8000-000000000001';
-    const date = url.searchParams.get('date') ?? new Date().toISOString().slice(0, 10);
-    const items = buildMockSlots(doctorId, date);
+    const branchId = url.searchParams.get('branchId');
+    const single = url.searchParams.get('date');
+    const fromDate = url.searchParams.get('fromDate') ?? single ?? new Date().toISOString().slice(0, 10);
+    const toDate = url.searchParams.get('toDate') ?? single ?? fromDate;
+    const items = listDatesInclusive(fromDate, toDate).flatMap((date) =>
+      buildMockSlots(doctorId, date).filter((slot) => !branchId || slot.branchId === branchId),
+    );
     return HttpResponse.json({
       items,
       page: 1,
-      pageSize: 50,
+      pageSize: 100,
       total: items.length,
     });
   }),

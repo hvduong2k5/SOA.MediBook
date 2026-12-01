@@ -135,9 +135,13 @@ describe('BookAppointmentPage wizard (#58)', () => {
     expect(
       await screen.findByRole('heading', { name: /BS\. CKII Nguyễn Minh An/ }, { timeout: 3000 }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('Ngày khám')).toHaveValue('2026-12-05');
+    // Native date input replaced by the MonthCalendar picker
+    expect(screen.getByRole('group', { name: 'Chọn ngày khám' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: '5 tháng 12, 2026' }),
+    ).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(screen.getByRole('button', { name: 'Quay lại' }));
+    await user.click(screen.getByRole('button', { name: /Quay lại/ }));
     expect(await screen.findByRole('heading', { name: 'Chọn bác sĩ' })).toBeInTheDocument();
   });
 
