@@ -89,6 +89,8 @@ channels:
       - q.scheduling.doctor-schedule-changed
     x-delivery-guarantee: at-least-once
     x-idempotency: eventId + scheduleId + scheduleVersion.
+    x-publisher-retry-delays-seconds: [5, 30, 300]
+    x-publisher-dead-letter-queue: dlq.provider.outbox
     subscribe:
       operationId: consumeDoctorScheduleChanged
       summary: Consume provider.doctor.schedule.changed.v1

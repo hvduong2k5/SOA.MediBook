@@ -1,6 +1,6 @@
 import { apiClient } from '@/api/client';
 import { generateUuid } from '@/lib/correlation';
-import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import type { ApiPage, DataEnvelope, PaginatedResponse } from '@/types/common';
 import type {
   Appointment,
   AppointmentHistoryEntry,
@@ -12,6 +12,20 @@ import type {
   SlotAvailabilityItem,
   SlotReservation,
 } from '@/api/types';
+
+type AvailabilityGroup = {
+  date: string;
+  branchId: string;
+  doctorId: string;
+  slots: { slotId: string; startsAt: string; endsAt: string; remainingCapacity: number }[];
+};
+
+const clinicClock = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'Asia/Ho_Chi_Minh',
+});
 
 export const appointmentsApi = {
   listAppointments(params?: {
@@ -77,22 +91,46 @@ export const appointmentsApi = {
     );
   },
 
-  getSlotAvailability(params: {
+  async getSlotAvailability(params: {
     doctorId: string;
     fromDate: string;
     toDate: string;
     branchId?: string;
+    specialtyId?: string;
   }): Promise<PaginatedResponse<SlotAvailabilityItem>> {
     const search = new URLSearchParams({
       doctorId: params.doctorId,
       fromDate: params.fromDate,
       toDate: params.toDate,
+      size: '100',
     });
     if (params.branchId) search.set('branchId', params.branchId);
-    return apiClient.get<PaginatedResponse<SlotAvailabilityItem>>(
-      `/api/v1/slots/availability?${search.toString()}`,
-      { skipAuth: true },
+    if (params.specialtyId) search.set('specialtyId', params.specialtyId);
+    const requestPage = (page: number) => {
+      search.set('page', String(page));
+      return apiClient.get<ApiPage<AvailabilityGroup>>(
+        `/api/v1/slots/availability?${search.toString()}`,
+        { skipAuth: true },
+      );
+    };
+    const first = await requestPage(0);
+    const groups = [...first.data];
+    for (let page = 1; page < first.meta.totalPages; page++) {
+      groups.push(...(await requestPage(page)).data);
+    }
+    const items = groups.flatMap(({ date, doctorId, branchId, slots }): SlotAvailabilityItem[] =>
+      slots.map(({ slotId, startsAt, endsAt, remainingCapacity }) => ({
+        slotId,
+        date,
+        doctorId,
+        branchId,
+        startTime: clinicClock.format(new Date(startsAt)),
+        endTime: clinicClock.format(new Date(endsAt)),
+        remaining: remainingCapacity,
+        status: 'AVAILABLE',
+      })),
     );
+    return { items, page: 1, pageSize: items.length, total: items.length };
   },
 
   createSlotReservation(

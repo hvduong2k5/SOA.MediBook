@@ -160,7 +160,30 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         );
         if (!row.rowCount)
           throw new ApiError(404, "RESOURCE_NOT_FOUND", "Resource not found");
-        await assertScope(client, resource, row.rows[0], context);
+        const current = row.rows[0];
+        await assertScope(client, resource, current, context);
+        const hasParameter = (name: string) => operation.parameters.some(
+          (parameter) => parameter.$ref === `#/components/parameters/${name}`,
+        );
+        const expectedUpdatedAt = hasParameter("ProviderExpectedUpdatedAt")
+          ? request.header("X-Expected-Updated-At")
+          : undefined;
+        const expectedVersion = hasParameter("ProviderExpectedScheduleVersion")
+          ? request.header("X-Expected-Schedule-Version")
+          : undefined;
+        if (
+          (expectedUpdatedAt !== undefined &&
+            current.updated_at instanceof Date &&
+            Date.parse(expectedUpdatedAt) !== current.updated_at.getTime()) ||
+          (expectedVersion !== undefined &&
+            current.schedule_version !== undefined &&
+            Number(expectedVersion) !== current.schedule_version)
+        )
+          throw new ApiError(
+            409,
+            "STALE_RESOURCE_VERSION",
+            "The resource has changed since it was read",
+          );
       } else {
         await assertScope(client, resource, this.toRow(body), context);
       }
@@ -245,7 +268,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           SET payload_hash=EXCLUDED.payload_hash,
               response_status=EXCLUDED.response_status,
               response_body=EXCLUDED.response_body,
-              expires_at=now() + INTERVAL '24 hours'
+              expires_at=EXCLUDED.expires_at
           WHERE idempotency_records.expires_at <= now()`,
           [principal!.sub, operationId, key, hash, status, response],
         );
@@ -270,6 +293,8 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     const op = context.operation.operationId;
     const isMe = op === "getMyDoctorProfile";
     const isAvailability = op === "getProviderAvailability";
+    const isMedicalService = resource.table === "medical_services";
+    const isPrice = resource.table === "service_prices";
     const principal = context.principal;
     let privateView = !publicRead;
     if (publicRead && principal?.tokenUse === "access") {
@@ -286,7 +311,9 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       context.grants = principal.grants.filter((g) =>
         required.includes(g.permission),
       );
-      privateView = context.grants.length > 0;
+      privateView = isMedicalService
+        ? context.grants.some((grant) => grant.scope === "GLOBAL")
+        : context.grants.length > 0;
     }
     const values: unknown[] = [];
     const bind = (value: unknown) => {
@@ -329,7 +356,14 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       } else if (key === "branchId" && resource.table === "doctors") {
         terms.push(`EXISTS(SELECT 1 FROM doctor_assignments da WHERE da.doctor_id=r.doctor_id AND da.branch_id=${bind(value)}
           AND da.valid_from <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND (da.valid_to IS NULL OR da.valid_to >= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))`);
-      } else if (key in propertyNames)
+      } else if (key === "branchId" && isMedicalService) {
+        const branch = bind(value);
+        terms.push(this.activeCatalogBranch(branch), this.serviceOfferedAt("r.medical_service_id", branch));
+      } else if (key === "branchId" && isPrice && !privateView) {
+        continue;
+      } else if (resource.table === "branches" && (key === "province" || key === "district")) {
+        terms.push(`lower(r.${key})=lower(${bind(value)})`);
+      } else if (Object.hasOwn(propertyNames, key))
         terms.push("r." + column(key) + "=" + bind(value));
     }
     if (query.keyword) {
@@ -371,20 +405,38 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       terms.push(
         `r.valid_from <= ${bind(query.validOn)} AND (r.valid_to IS NULL OR r.valid_to >= ${bind(query.validOn)})`,
       );
-    if (query.effectiveOn)
-      terms.push(`r.effective_from <= ${bind(query.effectiveOn)}
-      AND (r.effective_to IS NULL OR r.effective_to >= ${bind(query.effectiveOn)})
-      AND NOT EXISTS (SELECT 1 FROM service_prices newer WHERE newer.medical_service_id=r.medical_service_id
-        AND newer.currency=r.currency AND newer.effective_from>r.effective_from
-        AND newer.effective_from <= ${bind(query.effectiveOn)}
-        AND (newer.effective_to IS NULL OR newer.effective_to >= ${bind(query.effectiveOn)}))`);
+    if (isPrice && (query.effectiveOn || !privateView)) {
+      const date = query.effectiveOn
+        ? bind(query.effectiveOn) + "::date"
+        : "(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date";
+      terms.push(`daterange(r.effective_from,r.effective_to,'[]') @> ${date}`);
+      if (!privateView) {
+        terms.push(`EXISTS (SELECT 1 FROM medical_services s
+          WHERE s.medical_service_id=r.medical_service_id AND s.status='ACTIVE')`);
+        if (query.branchId) {
+          const branch = bind(query.branchId);
+          terms.push(this.activeCatalogBranch(branch), this.serviceOfferedAt("r.medical_service_id", branch));
+          terms.push(`(r.branch_id=${branch} OR (r.branch_id IS NULL AND NOT EXISTS (
+            SELECT 1 FROM service_prices local_price
+            WHERE local_price.medical_service_id=r.medical_service_id AND local_price.branch_id=${branch}
+              AND daterange(local_price.effective_from,local_price.effective_to,'[]') @> ${date}
+          )))`);
+        } else if (id) {
+          terms.push(`(r.branch_id IS NULL OR
+            (${this.activeCatalogBranch("r.branch_id")} AND ${this.serviceOfferedAt("r.medical_service_id", "r.branch_id")}))`);
+        } else {
+          terms.push("r.branch_id IS NULL");
+        }
+      }
+    }
+    const catalogResource = [
+      "hospitals", "branches", "specialties", "rooms", "doctors", "medical_services", "work_shifts",
+    ].includes(resource.table);
+    const defaultRoster = !id && !isMe && !query.status && !query.workStatus &&
+      ["specialties", "doctors"].includes(resource.table);
     if (
-      !id &&
-      !isMe &&
       resource.status &&
-      !query.status &&
-      !query.workStatus &&
-      ["specialties", "doctors"].includes(resource.table)
+      ((catalogResource && !privateView) || defaultRoster)
     ) {
       terms.push("r." + resource.status + "='ACTIVE'");
     }
@@ -419,12 +471,14 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           (holiday.holiday_date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh','[)')
           && tstzrange(r.starts_at,r.ends_at,'[)'))`);
     }
-    if (op === "listDoctorSpecialties")
-      return this.doctorSpecialties(request, context);
     const where = terms.length ? " WHERE " + terms.join(" AND ") : "";
+    const select = isMedicalService && privateView
+      ? `r.*, ARRAY(SELECT branch_id FROM medical_service_branches m
+          WHERE m.medical_service_id=r.medical_service_id ORDER BY branch_id) AS branch_ids`
+      : "r.*";
     if (id || isMe) {
       const result = await this.db.query(
-        `SELECT r.* FROM ${resource.table} r${where}`,
+        `SELECT ${select} FROM ${resource.table} r${where}`,
         values,
       );
       if (!result.rowCount) {
@@ -438,6 +492,8 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         }
         throw new ApiError(404, "RESOURCE_NOT_FOUND", "Resource not found");
       }
+      if (op === "listDoctorSpecialties")
+        return this.doctorSpecialties(result.rows[0].doctor_id, privateView);
       return {
         data: project(result.rows[0], resource, privateView),
         requestId: context.correlationId,
@@ -447,7 +503,8 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       query.sort ?? resource.sort + ",asc",
     ).split(",");
     if (
-      !(sort in propertyNames) ||
+      !Object.hasOwn(propertyNames, sort) ||
+      sort === "branchIds" ||
       !["asc", "desc"].includes(direction) ||
       String(query.sort ?? "").split(",").length > 2 ||
       (!privateView &&
@@ -466,7 +523,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     // all user-controlled values are passed as bound parameters via bind().
     // One statement keeps the count and page on the same PostgreSQL snapshot.
     const result = await this.db.query(
-      `WITH filtered AS (SELECT r.* FROM ${resource.table} r${where}),
+      `WITH filtered AS (SELECT ${select} FROM ${resource.table} r${where}),
       page AS (SELECT * FROM filtered ORDER BY ${column(sort)} ${direction}, ${resource.id} ASC
         LIMIT ${bind(isAvailability ? 2147483647 : size)} OFFSET ${bind(isAvailability ? 0 : page * size)})
       SELECT (SELECT count(*) FROM filtered)::int AS total,
@@ -503,17 +560,21 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     };
   }
 
-  private async doctorSpecialties(request: Request, context: RequestContext) {
-    const doctorId = request.params.doctorId;
-    const exists = await this.db.query(
-      "SELECT 1 FROM doctors WHERE doctor_id=$1",
-      [doctorId],
-    );
-    if (!exists.rowCount)
-      throw new ApiError(404, "RESOURCE_NOT_FOUND", "Doctor not found");
+  private activeCatalogBranch(branch: string): string {
+    return `EXISTS (SELECT 1 FROM branches b JOIN hospitals h USING (hospital_id)
+      WHERE b.branch_id=${branch} AND b.status='ACTIVE' AND h.status='ACTIVE')`;
+  }
+
+  private serviceOfferedAt(service: string, branch: string): string {
+    return `(NOT EXISTS (SELECT 1 FROM medical_service_branches m WHERE m.medical_service_id=${service})
+      OR EXISTS (SELECT 1 FROM medical_service_branches m WHERE m.medical_service_id=${service} AND m.branch_id=${branch}))`;
+  }
+
+  private async doctorSpecialties(doctorId: string, privateView: boolean) {
     const result = await this.db.query(
-      "SELECT * FROM doctor_specialties WHERE doctor_id=$1 ORDER BY specialty_id",
-      [doctorId],
+      `SELECT ds.* FROM doctor_specialties ds JOIN specialties s USING (specialty_id)
+       WHERE ds.doctor_id=$1 AND ($2 OR s.status='ACTIVE') ORDER BY ds.specialty_id`,
+      [doctorId, privateView],
     );
     return {
       data: result.rows.map(toWire),
@@ -543,6 +604,9 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         ).rows[0]
       : undefined;
     const input = this.toRow(body);
+    delete input.reason;
+    const serviceBranches: string[] | undefined = input.branch_ids;
+    delete input.branch_ids;
     if (context.operation.operationId.startsWith("change")) {
       for (const key of Object.keys(input))
         if (key !== "status") delete input[key];
@@ -560,15 +624,36 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       method,
       context.correlationId,
     );
-    let row: Row | undefined;
-    if (method === "DELETE") {
-      await client.query(
-        `DELETE FROM ${resource.table} WHERE ${resource.id}=$1`,
+    if (resource.table === "medical_services" && before) {
+      const branches = await client.query(
+        "SELECT branch_id FROM medical_service_branches WHERE medical_service_id=$1 ORDER BY branch_id",
         [id],
       );
+      before.branch_ids = branches.rows.map((branch) => branch.branch_id);
+    }
+    if (serviceBranches?.length) {
+      const branches = await client.query("SELECT 1 FROM branches WHERE branch_id=ANY($1::uuid[])", [serviceBranches]);
+      if (branches.rowCount !== serviceBranches.length)
+        throw new ApiError(422, "INVALID_SERVICE_BRANCH", "Unknown branch in service configuration");
+    }
+    let row: Row | undefined;
+    if (method === "DELETE") {
+      const futurePriceOnly = resource.table === "service_prices";
+      const deleted = await client.query(
+        `DELETE FROM ${resource.table} WHERE ${resource.id}=$1${futurePriceOnly
+          ? " AND effective_from > (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
+          : ""}`,
+        [id],
+      );
+      if (futurePriceOnly && !deleted.rowCount)
+        throw new ApiError(
+          409,
+          "SERVICE_PRICE_ALREADY_EFFECTIVE",
+          "Only future service prices can be deleted",
+        );
     } else if (id) {
       const entries = Object.entries(input);
-      if (!entries.length)
+      if (!entries.length && serviceBranches === undefined)
         throw new ApiError(422, "EMPTY_PATCH", "At least one field required");
       const sets = entries.map(([key], i) => key + "=$" + (i + 1));
       const timestamps = [
@@ -583,7 +668,10 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         "holidays",
         // service_prices intentionally has no updated_at column in the schema.
       ];
-      if (timestamps.includes(resource.table)) sets.push("updated_at=now()");
+      if (timestamps.includes(resource.table))
+        sets.push(
+          "updated_at=GREATEST(clock_timestamp(), date_trunc('milliseconds', updated_at) + interval '1 millisecond')",
+        );
       row = (
         await client.query(
           `UPDATE ${resource.table} SET ${sets.join(",")}
@@ -601,6 +689,16 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         )
       ).rows[0];
     }
+    if (row && resource.table === "medical_services") {
+      if (serviceBranches !== undefined) {
+        await client.query("DELETE FROM medical_service_branches WHERE medical_service_id=$1", [row.medical_service_id]);
+        await client.query(
+          "INSERT INTO medical_service_branches (medical_service_id, branch_id) SELECT $1, unnest($2::uuid[])",
+          [row.medical_service_id, serviceBranches],
+        );
+      }
+      row.branch_ids = serviceBranches ? [...serviceBranches].sort() : before?.branch_ids ?? [];
+    }
     await audit(client, resource, before, row, context, body.reason);
     return row ? project(row, resource, true) : undefined;
   }
@@ -614,13 +712,34 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     correlationId: string,
   ) {
     const row = { ...before, ...input };
+    if (resource.table === "service_prices" && row.branch_id && method !== "DELETE") {
+      const allowed = await client.query(
+        `SELECT 1 FROM branches WHERE branch_id=$2 AND ${this.serviceOfferedAt("$1", "$2")}`,
+        [row.medical_service_id, row.branch_id],
+      );
+      if (!allowed.rowCount)
+        throw new ApiError(422, "INVALID_SERVICE_BRANCH", "Medical service is not offered at this branch");
+    }
     if (
       resource.table === "doctors" &&
       input.user_id &&
       input.user_id !== before?.user_id
     )
       await this.checkIdentity(input.user_id, correlationId);
-    if (resource.table === "doctor_assignments") {
+    if (
+      before?.status === "ACTIVE" && input.status === "INACTIVE" &&
+      (resource.table === "hospitals" || resource.table === "branches")
+    ) {
+      const parent = resource.table === "hospitals" ? "b.hospital_id" : "b.branch_id";
+      const activeRoom = await client.query(
+        `SELECT 1 FROM rooms r JOIN branches b USING (branch_id)
+        WHERE r.status='ACTIVE' AND ${parent}=$1 LIMIT 1`,
+        [before[resource.id]],
+      );
+      if (activeRoom.rowCount)
+        throw new ApiError(409, "ACTIVE_ROOM_DEPENDENCY", "Deactivate affected rooms first");
+    }
+    if (resource.table === "doctor_assignments" && method !== "DELETE") {
       const related = await client.query(
         "SELECT 1 FROM doctor_specialties WHERE doctor_id=$1 AND specialty_id=$2",
         [row.doctor_id, row.specialty_id],
@@ -631,6 +750,14 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           "SPECIALTY_NOT_ASSIGNED",
           "Doctor specialty required",
         );
+      const active = await client.query(
+        `SELECT 1 FROM doctors d CROSS JOIN branches b CROSS JOIN specialties s
+         WHERE d.doctor_id=$1 AND b.branch_id=$2 AND s.specialty_id=$3
+           AND d.work_status='ACTIVE' AND b.status='ACTIVE' AND s.status='ACTIVE'`,
+        [row.doctor_id, row.branch_id, row.specialty_id],
+      );
+      if (!active.rowCount)
+        throw new ApiError(422, "INACTIVE_ASSIGNMENT_RESOURCE", "Assignment resources must be active");
       if (row.valid_to && row.valid_to < row.valid_from)
         throw new ApiError(
           422,
@@ -639,14 +766,14 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         );
       if (row.room_id) {
         const room = await client.query(
-          "SELECT 1 FROM rooms WHERE room_id=$1 AND branch_id=$2",
+          "SELECT 1 FROM rooms WHERE room_id=$1 AND branch_id=$2 AND status='ACTIVE'",
           [row.room_id, row.branch_id],
         );
         if (!room.rowCount)
           throw new ApiError(
             422,
             "ROOM_BRANCH_MISMATCH",
-            "Room must belong to branch",
+            "Room must be active and belong to branch",
           );
       }
     }
@@ -707,7 +834,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           );
       }
     }
-    if (resource.table === "holidays" && method !== "DELETE") {
+    if (resource.table === "holidays") {
       const conflict = await client.query(
         `SELECT 1 FROM doctor_schedules WHERE status='PUBLISHED' AND ends_at>now()
         AND ($1::uuid IS NULL OR branch_id=$1)
@@ -819,6 +946,12 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         "INVALID_PRIMARY_SPECIALTY",
         "Primary specialty must be included",
       );
+    const active = await client.query(
+      "SELECT 1 FROM specialties WHERE specialty_id=ANY($1::uuid[]) AND status='ACTIVE'",
+      [body.specialtyIds],
+    );
+    if (active.rowCount !== body.specialtyIds.length)
+      throw new ApiError(422, "INACTIVE_DOCTOR_SPECIALTY", "Specialties must exist and be active");
     await client.query("DELETE FROM doctor_specialties WHERE doctor_id=$1", [
       id,
     ]);

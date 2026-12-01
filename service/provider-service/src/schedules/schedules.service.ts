@@ -33,6 +33,8 @@ export class SchedulesService {
     const action = context.operation.operationId;
     if (action === "publishDoctorSchedule") input.status = "PUBLISHED";
     if (action === "cancelDoctorSchedule") input.status = "CANCELLED";
+    if (action === "updateDoctorSchedule" && !Object.keys(input).length)
+      throw new ApiError(422, "EMPTY_PATCH", "At least one field required");
     const schedule = { status: "DRAFT", ...before, ...input };
     await assertScope(client, resources["doctor-schedules"], schedule, context);
     if (before?.status === "CANCELLED") {
@@ -258,7 +260,7 @@ export class SchedulesService {
         context.operation.operationId === "decideDoctorLeave" &&
         before.status === body.decision
       )
-        return project(before, resource, true);
+        return { ...project(before, resource, true), affectedScheduleIds: await this.affectedSchedules(client, id!) };
       throw new ApiError(
         409,
         "LEAVE_ALREADY_DECIDED",
@@ -394,7 +396,21 @@ export class SchedulesService {
       }
     }
     await audit(client, resource, before, row, context, body.reason);
-    return project(row, resource, true);
+    const result = project(row, resource, true);
+    return decision
+      ? { ...result, affectedScheduleIds: await this.affectedSchedules(client, row.leave_id) }
+      : result;
+  }
+
+  private async affectedSchedules(client: PoolClient, leaveId: string): Promise<string[]> {
+    const result = await client.query<{ aggregate_id: string }>(
+      `SELECT aggregate_id FROM outbox_events
+       WHERE event_type='provider.doctor.schedule.changed.v1'
+         AND payload->'data'->>'changeType'='LEAVE_APPROVED' AND payload->'data'->>'leaveId'=$1
+       ORDER BY aggregate_id`,
+      [leaveId],
+    );
+    return result.rows.map((row) => row.aggregate_id);
   }
 
   private async event(

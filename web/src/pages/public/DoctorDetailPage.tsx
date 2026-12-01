@@ -35,13 +35,6 @@ const TITLE_TOKENS = new Set([
   'BSCKII',
 ]);
 
-const OPERATIONAL_STATUS = {
-  AVAILABLE: { label: 'Sẵn sàng', tone: 'success' as const },
-  BUSY: { label: 'Đang khám', tone: 'warning' as const },
-  ON_BREAK: { label: 'Nghỉ giữa ca', tone: 'neutral' as const },
-  OFF_DUTY: { label: 'Không trực', tone: 'neutral' as const },
-};
-
 const WEEKDAY_LABELS = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
 function todayIso(): string {
@@ -193,11 +186,7 @@ export function DoctorDetailPage() {
   const activeBranches = (branchesQuery.data?.items ?? []).filter(
     (branch) => branch.status === 'ACTIVE',
   );
-  // Bộ lọc cơ sở chỉ nên gồm nơi bác sĩ thực sự làm việc.
-  const doctorBranches = activeBranches.filter((branch) =>
-    doctor?.branchIds.includes(branch.id),
-  );
-  const branchOptions = (doctorBranches.length > 0 ? doctorBranches : activeBranches).map(
+  const branchOptions = activeBranches.map(
     (branch) => ({
       value: branch.id,
       label: branch.name,
@@ -209,9 +198,10 @@ export function DoctorDetailPage() {
   const primarySpecialtyName = primarySpecialty
     ? specialtyNameById.get(primarySpecialty.specialtyId)
     : undefined;
-  const primaryBranchName = doctor?.branchIds[0] ? branchNameById.get(doctor.branchIds[0]) : undefined;
-
   const schedules = schedulesQuery.data?.items ?? [];
+  const scheduledBranches = [...new Set(schedules.map((schedule) => schedule.branchId))]
+    .map((id) => branchNameById.get(id))
+    .filter(Boolean);
   const slotItems = slotsQuery.data?.items;
   const slots = slotItems ?? [];
 
@@ -253,7 +243,6 @@ export function DoctorDetailPage() {
     setRangeEnd(value < rangeStart ? rangeStart : value);
   };
 
-  const doctorStatus = OPERATIONAL_STATUS[doctor?.operationalStatus ?? 'AVAILABLE'];
   const scrollToSlots = () => {
     const target = document.getElementById('doctor-slot-grid');
     target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -323,7 +312,6 @@ export function DoctorDetailPage() {
                 </span>
                 <div className="doctor-profile-card__badges">
                   <StatusBadge label="Đang hoạt động" tone="success" />
-                  <StatusBadge label={doctorStatus.label} tone={doctorStatus.tone} />
                 </div>
               </div>
 
@@ -350,8 +338,8 @@ export function DoctorDetailPage() {
               {doctor.bio && <p className="doctor-profile-card__bio">{doctor.bio}</p>}
 
               <p className="doctor-profile-card__branch">
-                <span>Cơ sở làm việc chính:</span>{' '}
-                <strong>{primaryBranchName ?? 'Đang cập nhật'}</strong>
+                <span>Cơ sở theo lịch công bố:</span>{' '}
+                <strong>{scheduledBranches.join(', ') || 'Chưa có lịch công bố'}</strong>
               </p>
             </section>
 
@@ -496,7 +484,6 @@ export function DoctorDetailPage() {
                 <h2 id="doctor-slot-title" className="doctor-card__title">
                   Khung giờ còn chỗ
                 </h2>
-                <StatusBadge label={doctorStatus.label} tone={doctorStatus.tone} />
               </div>
               <p className="doctor-slot-card__selected">Ngày đang chọn: {formatDate(selectedDate)}</p>
 

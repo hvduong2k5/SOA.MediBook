@@ -5,12 +5,14 @@ on:
     branches: [main, dev]
     paths:
       - 'service/provider-service/**'
+      - 'service/scheduling-service/**'
       - 'api-contract/**'
       - '.github/workflows/provider-ci.yml'
   pull_request:
     branches: [main, dev]
     paths:
       - 'service/provider-service/**'
+      - 'service/scheduling-service/**'
       - 'api-contract/**'
       - '.github/workflows/provider-ci.yml'
 
@@ -62,7 +64,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: service/provider-service/package-lock.json
+          cache-dependency-path: |
+            service/provider-service/package-lock.json
+            service/scheduling-service/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -70,8 +74,15 @@ jobs:
       - name: Check OpenAPI contract
         run: npm run check:contract
 
+      - name: Install and build Scheduling for integration tests
+        working-directory: service/scheduling-service
+        run: |
+          npm ci
+          npm run build
+
       - name: Build and run tests
         env:
           PROVIDER_TEST_DB_URL: postgresql://postgres@127.0.0.1:5432/postgres
           PROVIDER_TEST_RABBITMQ_URL: amqp://guest:guest@127.0.0.1:5672
+          PROVIDER_TEST_SCHEDULING: '1'
         run: npm test

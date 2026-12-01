@@ -4455,7 +4455,7 @@ paths:
     get:
       operationId: listHospitals
       summary: Liệt kê hospitals
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -4629,7 +4629,7 @@ paths:
     get:
       operationId: getHospital
       summary: Lấy chi tiết hospital
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -4716,6 +4716,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: hospitalId
         required: true
@@ -4815,6 +4816,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: hospitalId
         required: true
@@ -4830,7 +4832,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
+              $ref: '#/components/schemas/ProviderCatalogStatusChangeRequest'
       responses:
         '200':
           description: Thành công.
@@ -4904,7 +4906,7 @@ paths:
     get:
       operationId: listBranches
       summary: Liệt kê branches
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -4950,6 +4952,27 @@ paths:
         schema:
           type: string
         description: ACTIVE/INACTIVE
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Tìm theo tên hoặc mã, không phân biệt chữ hoa thường.
+      - in: query
+        name: province
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Lọc theo tên tỉnh hoặc thành phố, không phân biệt chữ hoa thường.
+      - in: query
+        name: district
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Lọc theo tên quận hoặc huyện, không phân biệt chữ hoa thường.
       security: []
       responses:
         '200':
@@ -5085,7 +5108,7 @@ paths:
     get:
       operationId: getBranch
       summary: Lấy chi tiết branch
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -5172,6 +5195,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: branchId
         required: true
@@ -5271,6 +5295,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: branchId
         required: true
@@ -5286,7 +5311,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
+              $ref: '#/components/schemas/ProviderCatalogStatusChangeRequest'
       responses:
         '200':
           description: Thành công.
@@ -5360,7 +5385,7 @@ paths:
     get:
       operationId: listSpecialties
       summary: Liệt kê specialties
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -5540,7 +5565,7 @@ paths:
     get:
       operationId: getSpecialty
       summary: Lấy chi tiết specialty
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -5627,6 +5652,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: specialtyId
         required: true
@@ -5726,6 +5752,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: specialtyId
         required: true
@@ -5741,7 +5768,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
+              $ref: '#/components/schemas/ProviderCatalogStatusChangeRequest'
       responses:
         '200':
           description: Thành công.
@@ -5815,7 +5842,7 @@ paths:
     get:
       operationId: listRooms
       summary: Liệt kê rooms
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -5996,7 +6023,7 @@ paths:
     get:
       operationId: getRoom
       summary: Lấy chi tiết room
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6083,6 +6110,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: roomId
         required: true
@@ -6182,6 +6210,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedUpdatedAt'
       - in: path
         name: roomId
         required: true
@@ -6197,7 +6226,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/StatusChangeRequest'
+              $ref: '#/components/schemas/ProviderCatalogStatusChangeRequest'
       responses:
         '200':
           description: Thành công.
@@ -6271,7 +6300,7 @@ paths:
     get:
       operationId: listDoctors
       summary: Liệt kê doctors
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6465,7 +6494,7 @@ paths:
     get:
       operationId: getDoctor
       summary: Lấy chi tiết doctor
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6740,7 +6769,7 @@ paths:
     get:
       operationId: listDoctorSpecialties
       summary: Liệt kê chuyên khoa của bác sĩ
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7085,7 +7114,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực trùng với phân công cùng bác sĩ, chi nhánh và phòng, hoặc idempotency conflict. Hai phân công cùng bỏ trống phòng vẫn xung đột khi chồng lấn. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -7276,7 +7305,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực trùng với phân công cùng bác sĩ, chi nhánh và phòng, hoặc cập nhật làm ảnh hưởng lịch đã công bố. Hai phân công cùng bỏ trống phòng vẫn xung đột khi chồng lấn. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -7385,7 +7414,7 @@ paths:
     get:
       operationId: listMedicalServices
       summary: Liệt kê medical-services
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7437,6 +7466,19 @@ paths:
         schema:
           type: string
         description: ACTIVE/INACTIVE
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Tìm theo tên hoặc mã, không phân biệt chữ hoa thường.
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+        description: Lọc theo mã định danh chi nhánh.
       security: []
       responses:
         '200':
@@ -7572,7 +7614,7 @@ paths:
     get:
       operationId: getMedicalService
       summary: Lấy chi tiết medical-service
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7847,7 +7889,7 @@ paths:
     get:
       operationId: listServicePrices
       summary: Liệt kê service-prices
-      description: Chỉ trả giá niêm yết có hiệu lực tại thời điểm truy vấn; không trả cấu hình giá nội bộ hoặc giá chưa hiệu lực.
+      description: Giá công khai có hiệu lực tại effectiveOn hoặc ngày hiện tại theo Asia/Ho_Chi_Minh. Khi lọc chi nhánh, ưu tiên giá riêng đang hiệu lực và dùng giá mặc định nếu không có. Bỏ lọc chi nhánh để xem giá mặc định. Quản trị viên đọc các kỳ giá theo scope và lọc chính xác theo branchId khi có.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7894,6 +7936,12 @@ paths:
           type: string
           format: date
         description: Giá có hiệu lực tại ngày
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+        description: Lọc theo mã định danh chi nhánh.
       security: []
       responses:
         '200':
@@ -8001,7 +8049,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực chồng lấn với giá của cùng dịch vụ, kể cả khi khác tiền tệ, hoặc idempotency conflict. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -8029,7 +8077,7 @@ paths:
     get:
       operationId: getServicePrice
       summary: Lấy chi tiết service-price
-      description: Chỉ trả giá niêm yết có hiệu lực tại thời điểm truy vấn; không trả cấu hình giá nội bộ hoặc giá chưa hiệu lực.
+      description: Giá công khai chỉ hiển thị khi đang có hiệu lực theo ngày Asia/Ho_Chi_Minh. Quản trị viên đọc giá trong scope được cấp.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8177,7 +8225,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực chồng lấn với giá của cùng dịch vụ, kể cả khi khác tiền tệ. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -8258,7 +8306,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Chỉ được xóa giá có ngày bắt đầu sau ngày hiện tại theo Asia/Ho_Chi_Minh. Giá đã bắt đầu hiệu lực trả 409.
           content:
             application/json:
               schema:
@@ -8286,7 +8334,7 @@ paths:
     get:
       operationId: listWorkShifts
       summary: Liệt kê work-shifts
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8467,7 +8515,7 @@ paths:
     get:
       operationId: getWorkShift
       summary: Lấy chi tiết work-shift
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -9034,6 +9082,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedScheduleVersion'
       - in: path
         name: doctorScheduleId
         required: true
@@ -9135,6 +9184,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 schedule not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedScheduleVersion'
       - in: path
         name: scheduleId
         required: true
@@ -9230,6 +9280,7 @@ paths:
       x-idempotency-required: false
       x-empty-state: 404 schedule not found
       parameters:
+      - $ref: '#/components/parameters/ProviderExpectedScheduleVersion'
       - in: path
         name: scheduleId
         required: true
@@ -9727,7 +9778,7 @@ paths:
     post:
       operationId: decideDoctorLeave
       summary: Duyệt hoặc từ chối nghỉ phép
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: Khi duyệt nghỉ, trả affectedScheduleIds của các lịch đã công bố bị hủy do giao với khoảng nghỉ. Các phần còn lại được tạo lịch thay thế và đồng bộ qua event.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -16927,6 +16978,22 @@ components:
       required: true
       description: UUID dùng để replay an toàn cùng một mutation của principal/operation.
       schema: { type: string, minLength: 1, maxLength: 128 }
+    ProviderExpectedUpdatedAt:
+      in: header
+      name: X-Expected-Updated-At
+      required: false
+      description: updatedAt của bản ghi đã đọc. Trả 409 khi bản ghi đã thay đổi.
+      schema:
+        type: string
+        format: date-time
+    ProviderExpectedScheduleVersion:
+      in: header
+      name: X-Expected-Schedule-Version
+      required: false
+      description: scheduleVersion của lịch đã đọc. Trả 409 khi phiên bản đã thay đổi.
+      schema:
+        type: string
+        pattern: '^[1-9][0-9]{0,9}$'
     ProviderIdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -18272,10 +18339,26 @@ components:
           maxLength: 500
     ProviderReasonRequest:
       type: object
+      required:
+      - reason
       properties:
         reason:
           type: string
           minLength: 3
+          pattern: '\S'
+    ProviderCatalogStatusChangeRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - reason
+      properties:
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE]
+        reason:
+          type: string
+          pattern: '\S'
     CreateSlotReservationRequest:
       type: object
       required:
@@ -18778,6 +18861,22 @@ components:
       - roomName
       - status
       x-db-table: rooms
+    Credential:
+      type: object
+      additionalProperties: false
+      description: Chứng chỉ hành nghề lưu nội bộ tại Provider. Danh mục công khai không trả thông tin này.
+      required: [credentialId, doctorId, credentialType, credentialNumber, issuer, issuedAt, verificationStatus]
+      properties:
+        credentialId: { type: string, format: uuid }
+        doctorId: { type: string, format: uuid }
+        credentialType: { type: string, maxLength: 80 }
+        credentialNumber: { type: string, maxLength: 100 }
+        issuer: { type: string, maxLength: 200 }
+        issuedAt: { type: string, format: date }
+        expiresAt: { type: string, format: date }
+        verificationStatus: { type: string, enum: [PENDING, VERIFIED, REJECTED] }
+        verifiedByUserId: { type: string, format: uuid }
+        verifiedAt: { type: string, format: date-time }
     Doctors:
       type: object
       additionalProperties: false
@@ -18919,6 +19018,13 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Chi nhánh phục vụ, dành cho quản trị. Mảng rỗng áp dụng toàn hệ thống.
         medicalServiceId:
           type: string
           format: uuid
@@ -18969,6 +19075,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchId:
+          type: string
+          format: uuid
+          description: Giá riêng của chi nhánh. Bỏ trống để áp dụng giá mặc định toàn hệ thống.
         servicePriceId:
           type: string
           format: uuid
@@ -19125,6 +19235,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        affectedScheduleIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Lịch gốc bị hủy khi duyệt nghỉ, có trong response quyết định.
         leaveId:
           type: string
           format: uuid
@@ -19564,7 +19680,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      dependentRequired:
+        status: [reason]
       properties:
+        reason:
+          type: string
+          pattern: '\S'
         hospitalCode:
           type: string
           maxLength: 40
@@ -19652,7 +19773,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      dependentRequired:
+        status: [reason]
       properties:
+        reason:
+          type: string
+          pattern: '\S'
         hospitalId:
           type: string
           format: uuid
@@ -19727,7 +19853,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      dependentRequired:
+        status: [reason]
       properties:
+        reason:
+          type: string
+          pattern: '\S'
         specialtyCode:
           type: string
           maxLength: 40
@@ -19783,7 +19914,12 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      dependentRequired:
+        status: [reason]
       properties:
+        reason:
+          type: string
+          pattern: '\S'
         branchId:
           type: string
           format: uuid
@@ -19985,6 +20121,13 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Danh sách thay thế toàn bộ chi nhánh phục vụ. Mảng rỗng áp dụng toàn hệ thống.
         serviceCode:
           type: string
           maxLength: 50
@@ -20021,6 +20164,13 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Danh sách thay thế toàn bộ chi nhánh phục vụ. Mảng rỗng áp dụng toàn hệ thống.
         serviceCode:
           type: string
           maxLength: 50
@@ -20053,6 +20203,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchId:
+          type: string
+          format: uuid
+          description: Giá riêng của chi nhánh. Bỏ trống để áp dụng giá mặc định toàn hệ thống.
         medicalServiceId:
           type: string
           format: uuid
@@ -20216,7 +20370,18 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
+      if:
+        required: [status]
+        properties:
+          status:
+            const: CANCELLED
+      then:
+        required: [reason]
       properties:
+        reason:
+          type: string
+          minLength: 3
+          pattern: '\S'
         doctorId:
           type: string
           format: uuid

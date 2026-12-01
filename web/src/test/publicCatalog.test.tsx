@@ -47,6 +47,35 @@ function ddmmyyyyFor(isoDate: string): string {
 }
 
 describe('Public catalog & home (#55)', () => {
+  it('requests the first Provider page and reads the OpenAPI catalog DTOs', async () => {
+    const responses = {
+      hospitals: { hospitalId: 'hospital', hospitalCode: 'H1', hospitalName: 'Bệnh viện hợp đồng', status: 'ACTIVE' },
+      branches: { branchId: 'branch', hospitalId: 'hospital', branchCode: 'B1', branchName: 'Cơ sở hợp đồng', country: 'VN', openingHours: {}, status: 'ACTIVE' },
+      specialties: { specialtyId: 'specialty', specialtyCode: 'S1', specialtyName: 'Chuyên khoa hợp đồng', status: 'ACTIVE' },
+      doctors: { doctorId: 'doctor', doctorCode: 'D1', firstName: 'An', lastName: 'Nguyễn', workStatus: 'ACTIVE' },
+    };
+    server.use(
+      ...Object.entries(responses).map(([resource, data]) =>
+        http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/${resource}`, ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          if (query.get('page') !== '0' || query.has('pageSize') || !query.has('size')) {
+            return HttpResponse.json({}, { status: 400 });
+          }
+          return HttpResponse.json({
+            data: [data],
+            meta: { page: 0, size: Number(query.get('size')), totalElements: 1, totalPages: 1 },
+          });
+        }),
+      ),
+    );
+
+    renderCatalogRoute('/');
+    expect((await screen.findAllByText('Bệnh viện hợp đồng')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Cơ sở hợp đồng')).length).toBeGreaterThan(0);
+    expect(await screen.findByText('Chuyên khoa hợp đồng')).toBeInTheDocument();
+    expect(await screen.findByText('Nguyễn An')).toBeInTheDocument();
+  });
+
   it('allows Guest to browse HomePage without login and hides INACTIVE doctors', async () => {
     renderCatalogRoute('/');
 
@@ -96,8 +125,8 @@ describe('Public catalog & home (#55)', () => {
     expect(
       await screen.findByRole('heading', { name: 'BS. CKII Nguyễn Minh An' }),
     ).toBeInTheDocument();
-    expect(screen.getByText('Nội tổng quát (Chính)')).toBeInTheDocument();
-    expect(screen.getByText(/Cơ sở làm việc chính:/)).toBeInTheDocument();
+    expect(await screen.findByText('Nội tổng quát (Chính)')).toBeInTheDocument();
+    expect(screen.getByText(/Cơ sở theo lịch công bố/)).toBeInTheDocument();
 
     // Lịch PUBLISHED: fixture 01:00Z–04:30Z / 06:30Z–10:00Z = 08:00–11:30 / 13:30–17:00 ICT
     expect((await screen.findAllByText(/08:00 – 11:30/)).length).toBeGreaterThan(0);
@@ -118,28 +147,26 @@ describe('Public catalog & home (#55)', () => {
     expect(screen.queryByText(/Kinh nghiệm/)).not.toBeInTheDocument();
   });
 
+  it('renders a contract doctor profile without linked specialties or schedules', async () => {
+    const doctorId = '40000000-0000-4000-8000-000000000001';
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctors/${doctorId}/specialties`, () =>
+        HttpResponse.json({ data: [], meta: { page: 0, size: 0, totalElements: 0, totalPages: 0 } }),
+      ),
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
+        HttpResponse.json({ data: [], meta: { page: 0, size: 100, totalElements: 0, totalPages: 0 } }),
+      ),
+    );
+    renderCatalogRoute(`/doctors/${doctorId}`);
+    expect(await screen.findByRole('heading', { name: 'BS. CKII Nguyễn Minh An' })).toBeInTheDocument();
+    expect(await screen.findByText('Chưa có lịch công bố')).toBeInTheDocument();
+  });
+
   it('marks scheduled days without open slots as Hết slot and resets the selected day when filters change', async () => {
     const today = new Date().toISOString().slice(0, 10);
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () =>
-        HttpResponse.json({
-          items: [
-            {
-              slotId: 'slot-full-1',
-              doctorId: '40000000-0000-4000-8000-000000000001',
-              branchId: '20000000-0000-4000-8000-000000000001',
-              date: today,
-              startTime: '08:00',
-              endTime: '08:30',
-              remaining: 0,
-              status: 'AVAILABLE',
-              priceVnd: 250000,
-            },
-          ],
-          page: 1,
-          pageSize: 100,
-          total: 1,
-        }),
+        HttpResponse.json({ data: [], meta: { page: 0, size: 100, totalElements: 0, totalPages: 0 } }),
       ),
     );
     renderCatalogRoute('/doctors/40000000-0000-4000-8000-000000000001');
@@ -148,7 +175,7 @@ describe('Public catalog & home (#55)', () => {
     expect((await screen.findAllByText('Hết slot')).length).toBe(5);
     expect(screen.getAllByText('Không có lịch').length).toBe(2);
     expect(screen.queryByText('Còn slot')).not.toBeInTheDocument();
-    expect(await screen.findByText('Đã kín')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /08:00/ })).not.toBeInTheDocument();
 
     // Đổi Từ ngày +2 → selectedDate cũ ngoài range → reset về rangeStart mới
     const newStart = addDaysFor(today, 2);
@@ -160,7 +187,7 @@ describe('Public catalog & home (#55)', () => {
     // Không còn lịch công bố trong khoảng mới → toàn bộ 7 ô "Không có lịch"
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
-        HttpResponse.json({ items: [], page: 1, pageSize: 100, total: 0 }),
+        HttpResponse.json({ data: [], meta: { page: 0, size: 100, totalElements: 0, totalPages: 0 } }),
       ),
     );
     fireEvent.change(screen.getByLabelText('Đến ngày'), {
@@ -183,18 +210,16 @@ describe('Public catalog & home (#55)', () => {
           );
         }
         return HttpResponse.json({
-          items: [
+          data: [
             {
-              id: '30000000-0000-4000-8000-000000000001',
-              code: 'NOI_TQ',
-              name: 'Nội tổng quát',
+              specialtyId: '30000000-0000-4000-8000-000000000001',
+              specialtyCode: 'NOI_TQ',
+              specialtyName: 'Nội tổng quát',
               description: 'Khám sàng lọc',
               status: 'ACTIVE',
             },
           ],
-          page: 1,
-          pageSize: 20,
-          total: 1,
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
         });
       }),
     );

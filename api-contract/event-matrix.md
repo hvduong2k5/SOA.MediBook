@@ -44,6 +44,7 @@
 2. Outbox Publisher đọc các dòng chưa publish, gửi message tới RabbitMQ với publisher confirms.
 3. Chỉ đánh dấu `published_at` sau khi broker xác nhận đã nhận message.
 4. Nếu broker lỗi, bản ghi outbox được giữ lại để retry; không rollback giao dịch nghiệp vụ đã commit.
+   Provider thử lại sau 5 giây, 30 giây và 5 phút. Nếu cả ba lần thất bại, worker chuyển cùng event sang `dlq.provider.outbox` và chỉ đánh dấu dead-letter sau broker confirm.
 5. Các SQL bootstrap hiện tại chưa có bảng `outbox_events` ở mọi service. Cần bổ sung migration cho các service phát event (Consumer, Provider, Scheduling & Queue, Clinical; Identity chỉ khi có event nghiệp vụ riêng).
 
 ### 3.2 Envelope chuẩn

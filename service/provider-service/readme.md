@@ -18,7 +18,11 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U provider -d provider_db 
 npm start
 ```
 
-Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm các cột/bảng mới và giữ dữ liệu. Lịch seed tạo cho ngày sau ngày nạp đầu tiên, theo `Asia/Ho_Chi_Minh`. Seed có thể chạy lại. Sau khi ngày mẫu đã qua, tạo lịch mới qua API cho lần demo tiếp theo.
+Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm bảng `credentials`, giữ dữ liệu và nâng TTL idempotency lên 48 giờ. Lần nâng cấp gia hạn 24 giờ cho các bản ghi còn hiệu lực. Seed tạo danh mục mẫu và lịch `PUBLISHED` cho 14 ngày tiếp theo theo `Asia/Ho_Chi_Minh`. Chạy lại để bổ sung các ngày còn thiếu trong cửa sổ demo.
+
+Migration `003_effective_periods.sql` kiểm tra dữ liệu cũ trước khi thêm ràng buộc phân công và giá. Nếu có xung đột, migration rollback và báo ID của cặp bản ghi đầu tiên trong trường `DETAIL` của PostgreSQL. Đối soát các khoảng hiệu lực với dữ liệu nghiệp vụ rồi chạy lại migration. Migration khóa ghi và đọc hai bảng trong lúc đối soát và tạo ràng buộc, nên lên lịch chạy phù hợp với thời gian bảo trì của DB.
+
+Phân công chồng lấn khi cùng bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau. Giá chồng lấn khi cùng dịch vụ, kể cả khi khác đơn vị tiền tệ. Cả hai loại khoảng đều tính cả ngày kết thúc; bỏ trống ngày kết thúc nghĩa là hiệu lực vô thời hạn. Tạo hoặc cập nhật gây chồng lấn trả `409`. Chỉ xóa được giá có ngày bắt đầu sau ngày hiện tại theo `Asia/Ho_Chi_Minh`.
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8083/health
@@ -46,7 +50,17 @@ JWT chứa `sub`, `iss`, `aud`, `iat`, `exp`, `jti`, `tokenUse` và `grants`, he
 
 Mỗi grant gắn permission với scope, ví dụ `{ "permission": "doctor.schedule.manage.self", "scope": "SELF" }` hoặc `{ "permission": "doctor.assignment.manage", "scope": "BRANCH", "branchIds": ["UUID-v4"] }`. `ASSIGNED` dùng `doctorIds`. Quyền toàn hệ thống cần `GLOBAL` trên permission tương ứng.
 
+Khi thay đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng hoặc hủy lịch làm việc, gửi `reason`. Mutation thành công ghi actor, lý do, dữ liệu trước và sau vào audit. Bệnh viện và cơ sở còn phòng `ACTIVE` hoặc lịch tương lai đã công bố không thể chuyển sang `INACTIVE`.
+
+Để tránh ghi đè bản cập nhật mới, gửi `X-Expected-Updated-At` bằng `updatedAt` đọc từ API khi cập nhật danh mục hoặc `X-Expected-Schedule-Version` bằng `scheduleVersion` đã đọc khi cập nhật, publish, hủy lịch. Giá trị cũ trả `409 STALE_RESOURCE_VERSION`. Thiếu header giữ hành vi cập nhật trực tiếp.
+
 Adapter IAM gọi `GET /api/v1/identity/internal/users/{userId}` với service Bearer token, timeout 2 giây mỗi lần gọi và tối đa hai lần thử, nhận `{ data: { userId, status } }`. User phải tồn tại và `ACTIVE`. Đây là interface cần đội IAM cung cấp khi tích hợp.
+
+Danh mục công khai trả tài nguyên `ACTIVE` với phân trang `page` từ 0 và `size`. Các route giá công khai lọc theo ngày hiệu lực được yêu cầu hoặc ngày hiện tại tại `Asia/Ho_Chi_Minh`. Quản trị viên có thể xem các trạng thái và kỳ giá theo scope được cấp.
+
+Catalog hỗ trợ tìm tên hoặc mã cơ sở và dịch vụ. Cơ sở có bộ lọc tỉnh/thành và quận/huyện. Dịch vụ có thể khai báo `branchIds` khi tạo hoặc cập nhật. Dịch vụ toàn hệ thống dùng mảng rỗng. Giá có `branchId` tùy chọn khi tạo, với hiệu lực độc lập theo từng chi nhánh. Khi người dùng chọn chi nhánh, API ưu tiên giá riêng hiệu lực và dùng giá mặc định nếu chưa có giá riêng.
+
+Tạo và cập nhật phân công yêu cầu nguồn lực đang hoạt động. Duyệt nghỉ trả `affectedScheduleIds` để bên gọi biết các lịch gốc bị hủy. Provider chuyển lịch ảnh hưởng và lịch thay thế sang Scheduling qua outbox.
 
 ## Worker và RabbitMQ
 
@@ -61,7 +75,9 @@ npm run start:worker
 
 Broker local nghe cổng `56739`, user `provider`. Worker phát persistent message lên topic exchange `clinic.events`, routing key `provider.doctor.schedule.changed.v1`. Scheduling cần bind durable queue `q.scheduling.doctor-schedule-changed` trước khi nghiệm thu.
 
-Worker dùng lease 30 giây, publisher confirm 5 giây, xử lý return khi message thiếu route và retry với backoff tối đa 60 giây. Event chờ quá 5 phút tạo log `OUTBOX_DELAYED`. Khởi động lại worker tiếp tục các bản ghi chưa gửi và lease đã hết hạn. Giữ nguyên event ID khi retry.
+Seed Provider ghi event `PUBLISHED` cho lịch mẫu trong cùng transaction. Khởi động consumer Scheduling và worker Provider để sinh slot từ các lịch đó.
+
+Worker dùng lease 30 giây, publisher confirm 5 giây và xử lý return khi message thiếu route. Sau lần gửi đầu, worker thử lại sau 5 giây, 30 giây và 5 phút, giữ nguyên event ID. Nếu hết lượt, worker gửi event vào durable queue `dlq.provider.outbox`. Worker giữ bản ghi chờ chuyển DLQ nếu broker vẫn lỗi và ghi `dead_lettered_at` khi broker xác nhận. Log lỗi từng event có event ID, correlation ID và routing key. Bản ghi chưa xử lý quá 5 phút tạo log `OUTBOX_DELAYED`.
 
 ## Kiểm thử
 
@@ -71,6 +87,8 @@ npm run check:contract
 # Đặt PROVIDER_TEST_RABBITMQ_URL để chạy phần kiểm thử broker.
 npm test
 ```
+
+Để chạy thêm kiểm thử Provider → RabbitMQ → Scheduling, cài dependency và chạy `npm run build` trong `service/scheduling-service`. Sau đó đặt `PROVIDER_TEST_SCHEDULING=1` cùng hai URL kiểm thử rồi chạy lại `npm test` trong Provider. Suite tạo một database Scheduling riêng và dùng queue kiểm thử riêng cho consumer.
 
 Suite tự tạo DB tên `provider_test_*` rồi xóa đúng DB đó sau khi chạy. Chạy bootstrap, seed hai lần, migration hai lần, HTTP qua NestJS và validate response với OpenAPI. Test có JWKS và IAM fixture riêng.
 

@@ -12,13 +12,14 @@ Triển khai trên nhánh `feat/provider-service-nestjs`, NestJS 12, TypeScript 
 | Hồ sơ cá nhân | GET/PATCH `/doctors/me`, sửa displayName, biography và avatarUrl. Test kiểm tra field ngoài DTO và user chưa liên kết. |
 | Danh mục | Bệnh viện, chi nhánh, chuyên khoa, phòng, bác sĩ, chuyên khoa bác sĩ, phân công, ca, dịch vụ, giá, ngày nghỉ và audit log có operation theo contract. |
 | Lịch và nghỉ | Kiểm tra assignment, branch/room/shift, nguồn lực active, ngày nghỉ, overlap và chuyển trạng thái. Duyệt nghỉ hủy lịch gốc và tạo tối đa hai lịch thay thế trong transaction. |
-| Idempotency | Replay theo principal/operation/key, hash payload chuẩn hóa, expiry 24 giờ. Test hai request đồng thời và payload khác. |
-| Outbox | Ghi cùng transaction, lease và publisher confirm, mandatory return, backoff. Test dùng RabbitMQ thật, gồm retry và duplicate. |
+| Idempotency | Replay theo principal/operation/key, hash payload chuẩn hóa, expiry 48 giờ. Migration gia hạn các bản ghi còn hiệu lực thêm 24 giờ. |
+| Outbox | Ghi cùng transaction, lease và publisher confirm. Retry sau 5 giây, 30 giây và 5 phút. DLQ giữ nguyên event ID và payload. |
 
 ## Quyết định áp dụng
 
 - Danh sách dùng page từ 0, size mặc định 20 và tối đa 100. Sort dùng `field,asc|desc` theo field schema và khóa phụ ID. Query dùng allowlist cột và tham số SQL.
-- Chuyên khoa và bác sĩ mặc định ACTIVE. Public bác sĩ bỏ userId/licenseNumber, public lịch bỏ createdByUserId và chỉ trả PUBLISHED. Token có quyền quản trị được đọc projection riêng trong scope.
+- Danh mục công khai chỉ trả ACTIVE. Public bác sĩ bỏ userId/licenseNumber, public lịch bỏ createdByUserId và chỉ trả PUBLISHED. Token có quyền quản trị được đọc projection riêng trong scope.
+- Bộ lọc cơ sở dùng địa chỉ hành chính lưu trong Provider. Chưa có nguồn tọa độ xác thực cho bản đồ nên contract chưa có latitude/longitude. Dịch vụ có phạm vi toàn hệ thống hoặc danh sách chi nhánh, giá riêng có hiệu lực độc lập theo từng chi nhánh và ưu tiên hơn giá mặc định khi lọc chi nhánh.
 - Ngày nghiệp vụ và giờ ca dùng Asia/Ho_Chi_Minh. Ca dùng `HH:mm:ss`. Các khoảng thời điểm dùng `[start,end)`.
 - Bác sĩ có quyền self được tạo/cập nhật/publish/cancel lịch của mình. Published giữ nguyên doctor/specialty/branch. Cancelled là trạng thái cuối.
 - Yêu cầu nghỉ tạo PENDING. Duyệt/từ chối dùng operation decision. Khi quyết định đã có, cùng quyết định trả kết quả hiện tại, quyết định khác trả conflict.
@@ -28,21 +29,22 @@ Triển khai trên nhánh `feat/provider-service-nestjs`, NestJS 12, TypeScript 
 - Adapter IAM dùng timeout và trả 503 khi phụ thuộc không sẵn sàng. Key/JWT lấy từ cấu hình môi trường.
 - Test dùng Node test runner, PostgreSQL thật, HTTP NestJS, JWKS/IAM fixture và RabbitMQ thật.
 
-## Các phần cần runtime liên service để nghiệm thu
+## Kiểm thử tích hợp
 
 - [ ] Gateway route đúng prefix, truyền Bearer/correlation ID và áp policy rate limit với response 429 theo hợp đồng.
 - [ ] IAM phát token theo grants, cung cấp JWKS và interface nội bộ kiểm tra tài khoản được mô tả trong README.
-- [ ] Scheduling dùng service JWT lấy availability và sinh slot từ scheduleId với policy capacity của Scheduling.
-- [ ] Scheduling consume event, dedupe eventId, áp phiên bản và reconciliation khi thiếu event.
-- [ ] Khi lịch hủy/thu hẹp, Scheduling đóng OPEN tương lai, giải phóng HELD, đưa lịch CONFIRMED vào danh sách lễ tân theo branch.
-- [ ] Frontend chứng minh F006 cùng luồng chuyên khoa → bác sĩ → lịch → slot qua Gateway.
+- [x] Provider nhận service JWT để đọc working windows. Scheduling nhận event từ RabbitMQ và sinh slot theo booking policy.
+- [x] Luồng Provider → Scheduling thật đã kiểm tra lịch seed và lịch công bố qua API. Hủy lịch đóng slot, giải phóng HELD và giữ appointment CONFIRMED trong danh sách xử lý.
+- [x] Scheduling xử lý event lặp hoặc cũ theo event ID và phiên bản.
+- [ ] Nghiệm thu chuyên khoa → bác sĩ → lịch → slot qua Gateway của nhóm.
 
-Các service khác hiện mới có schema/tài liệu trong repo. Những mục này cần được xác minh với triển khai thực của các đội. [Lệnh chạy và cấu hình](readme.md) · [OpenAPI](../../api-contract/api-contract.yaml) · [AsyncAPI](../../api-contract/event-api.yaml)
+[Lệnh chạy và cấu hình](readme.md) · [OpenAPI](../../api-contract/api-contract.yaml) · [AsyncAPI](../../api-contract/event-api.yaml)
 
 ## Bằng chứng kiểm tra của lần triển khai này
 
 - Build TypeScript thành công.
-- `npm test` chạy 8 nhóm kiểm thử, 8 pass, 0 fail và 0 skip khi có cả PostgreSQL và RabbitMQ.
+- `npm test` với PostgreSQL, RabbitMQ và `PROVIDER_TEST_SCHEDULING=1` chạy cả kiểm thử HTTP, migration, seed, retry, DLQ và luồng Provider → Scheduling.
+- Đo tại localhost với seed demo, 30 request sau khi làm nóng cho mỗi endpoint. p95 danh sách bác sĩ 4,8 ms và chuyên khoa 5,0 ms.
 - Mỗi operation trong 67 operation có ít nhất một HTTP success được validate bằng schema response của OpenAPI.
 - `npm run check:contract` kiểm tra đủ operation, controller và các tham chiếu OpenAPI.
 - OpenAPI validator và AsyncAPI parser chạy qua, AsyncAPI có 0 lỗi.

@@ -427,7 +427,7 @@ Ràng buộc / quan hệ nội bộ:
 
 ## 3.3. Provider / Resource Service
 
-PostgreSQL `provider_db` có 15 bảng bootstrap và hai bảng hạ tầng bổ sung qua migration. [Bootstrap SQL](service/provider-service/provider_resource.sql) tạo schema và outbox.
+PostgreSQL `provider_db` có 15 bảng bootstrap. [Bootstrap SQL](service/provider-service/provider_resource.sql) tạo schema và outbox.
 
 | Bảng | Mục đích |
 | --- | --- |
@@ -436,10 +436,12 @@ PostgreSQL `provider_db` có 15 bảng bootstrap và hai bảng hạ tầng bổ
 | `specialties` | Danh mục chuyên khoa. |
 | `rooms` | Phòng khám thuộc một chi nhánh. |
 | `doctors` | Hồ sơ hành chính và chuyên môn của bác sĩ. |
+| `credentials` | Chứng chỉ hành nghề, đơn vị cấp, thời hạn và trạng thái xác minh của bác sĩ. |
 | `doctor_specialties` | Quan hệ bác sĩ và chuyên khoa chính/phụ. |
 | `doctor_assignments` | Phân công bác sĩ theo chuyên khoa, cơ sở, phòng và thời hạn. |
 | `medical_services` | Danh mục dịch vụ khám và cận lâm sàng. |
-| `service_prices` | Giá niêm yết theo ngày hiệu lực. |
+| `medical_service_branches` | Chi nhánh phục vụ của dịch vụ. Dịch vụ không có liên kết áp dụng toàn hệ thống. |
+| `service_prices` | Giá niêm yết theo ngày hiệu lực, mặc định toàn hệ thống hoặc riêng theo chi nhánh. |
 | `work_shifts` | Khung giờ của ca làm việc theo chi nhánh. |
 | `doctor_schedules` | Lịch làm việc theo bác sĩ, chi nhánh và khung giờ. |
 | `doctor_leaves` | Yêu cầu nghỉ phép và trạng thái duyệt. |
@@ -447,7 +449,7 @@ PostgreSQL `provider_db` có 15 bảng bootstrap và hai bảng hạ tầng bổ
 | `provider_audit_logs` | Lịch sử thay đổi dữ liệu nghiệp vụ Provider. |
 | `outbox_events` | Event chờ publisher gửi tới broker. |
 
-Migration trong `service/provider-service/migrations/` bổ sung `schema_migrations`, `idempotency_records`, phiên bản lịch, quan hệ lịch thay thế và timestamp cần cho API.
+Migration trong `service/provider-service/migrations/` bổ sung `credentials`, `schema_migrations`, `idempotency_records` với TTL 48 giờ, phiên bản lịch, quan hệ lịch thay thế và timestamp cần cho API. Phạm vi cơ sở của bác sĩ đi qua `doctor_assignments`; bảng `doctors` không có `branch_id`. Lịch đã công bố dùng exclusion constraint theo bác sĩ và khoảng thời gian, lịch nháp có thể chồng giờ.
 
 Provider cung cấp lịch làm việc qua API hoặc event. Scheduling & Queue lưu slot, reservation và sức chứa.
 

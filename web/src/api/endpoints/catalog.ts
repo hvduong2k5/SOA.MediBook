@@ -1,5 +1,5 @@
 import { apiClient } from '@/api/client';
-import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import type { ApiPage, DataEnvelope, PaginatedResponse } from '@/types/common';
 import type {
   Branch,
   Doctor,
@@ -7,13 +7,93 @@ import type {
   DoctorSpecialty,
   Hospital,
   MedicalService,
-  ProviderAvailabilitySlot,
   Specialty,
 } from '@/api/types';
 
 export interface PaginationParams {
   page?: number;
   pageSize?: number;
+}
+
+type HospitalDto = {
+  hospitalId: string;
+  hospitalCode: string;
+  hospitalName: string;
+  status: Hospital['status'];
+};
+type BranchDto = {
+  branchId: string;
+  hospitalId: string;
+  branchCode: string;
+  branchName: string;
+  addressLine?: string;
+  phone?: string;
+  status: Branch['status'];
+};
+type SpecialtyDto = {
+  specialtyId: string;
+  specialtyCode: string;
+  specialtyName: string;
+  description?: string;
+  status: Specialty['status'];
+};
+type DoctorDto = {
+  doctorId: string;
+  firstName: string;
+  lastName: string;
+  displayName?: string;
+  academicTitle?: string;
+  qualification?: string;
+  biography?: string;
+  workStatus: Doctor['status'];
+};
+type MedicalServiceDto = {
+  medicalServiceId: string;
+  serviceCode: string;
+  serviceName: string;
+  specialtyId?: string;
+  defaultDurationMinutes?: number;
+  description?: string;
+  status: MedicalService['status'];
+};
+
+function providerPagination(params?: PaginationParams) {
+  return { page: params?.page === undefined ? undefined : params.page - 1, size: params?.pageSize };
+}
+
+function providerList<T, U>(
+  path: string,
+  params: Record<string, string | number | undefined> | undefined,
+  mapItem: (item: T) => U,
+): Promise<PaginatedResponse<U>> {
+  return apiClient
+    .get<ApiPage<T>>(`/api/v1/provider/${path}${toQuery(params)}`, { skipAuth: true })
+    .then(({ data, meta }) => ({
+      items: data.map(mapItem),
+      page: meta.page + 1,
+      pageSize: meta.size,
+      total: meta.totalElements,
+    }));
+}
+
+function toSpecialty(dto: SpecialtyDto): Specialty {
+  return {
+    id: dto.specialtyId,
+    code: dto.specialtyCode,
+    name: dto.specialtyName,
+    description: dto.description,
+    status: dto.status,
+  };
+}
+
+function toDoctor(dto: DoctorDto): Doctor {
+  return {
+    id: dto.doctorId,
+    fullName: dto.displayName || `${dto.lastName} ${dto.firstName}`.trim(),
+    title: dto.academicTitle || dto.qualification,
+    bio: dto.biography,
+    status: dto.workStatus,
+  };
 }
 
 function toQuery(params?: Record<string, string | number | undefined>): string {
@@ -30,72 +110,91 @@ function toQuery(params?: Record<string, string | number | undefined>): string {
 
 export const catalogApi = {
   listHospitals(params?: PaginationParams): Promise<PaginatedResponse<Hospital>> {
-    return apiClient.get<PaginatedResponse<Hospital>>(
-      `/api/v1/provider/hospitals${toQuery({ page: params?.page, pageSize: params?.pageSize })}`,
-      { skipAuth: true },
-    );
+    return providerList('hospitals', providerPagination(params), (dto: HospitalDto) => ({
+      id: dto.hospitalId,
+      code: dto.hospitalCode,
+      name: dto.hospitalName,
+      status: dto.status,
+    }));
   },
 
   listBranches(
-    params?: PaginationParams & { hospitalId?: string },
+    params?: PaginationParams & {
+      hospitalId?: string;
+      keyword?: string;
+      province?: string;
+      district?: string;
+    },
   ): Promise<PaginatedResponse<Branch>> {
-    return apiClient.get<PaginatedResponse<Branch>>(
-      `/api/v1/provider/branches${toQuery({
-        page: params?.page,
-        pageSize: params?.pageSize,
+    return providerList(
+      'branches',
+      {
+        ...providerPagination(params),
         hospitalId: params?.hospitalId,
-      })}`,
-      { skipAuth: true },
+        keyword: params?.keyword,
+        province: params?.province,
+        district: params?.district,
+      },
+      (dto: BranchDto) => ({
+        id: dto.branchId,
+        hospitalId: dto.hospitalId,
+        code: dto.branchCode,
+        name: dto.branchName,
+        address: dto.addressLine ?? '',
+        phone: dto.phone,
+        status: dto.status,
+      }),
     );
   },
 
   listSpecialties(
     params?: PaginationParams & { keyword?: string },
   ): Promise<PaginatedResponse<Specialty>> {
-    return apiClient.get<PaginatedResponse<Specialty>>(
-      `/api/v1/provider/specialties${toQuery({
-        page: params?.page,
-        pageSize: params?.pageSize,
-        keyword: params?.keyword,
-      })}`,
-      { skipAuth: true },
+    return providerList(
+      'specialties',
+      { ...providerPagination(params), keyword: params?.keyword },
+      toSpecialty,
     );
   },
 
   getSpecialty(specialtyId: string): Promise<DataEnvelope<Specialty>> {
-    return apiClient.get<DataEnvelope<Specialty>>(
-      `/api/v1/provider/specialties/${encodeURIComponent(specialtyId)}`,
-      { skipAuth: true },
-    );
+    return apiClient
+      .get<DataEnvelope<SpecialtyDto>>(
+        `/api/v1/provider/specialties/${encodeURIComponent(specialtyId)}`,
+        { skipAuth: true },
+      )
+      .then((result) => ({ ...result, data: toSpecialty(result.data) }));
   },
 
   listDoctors(
     params?: PaginationParams & { branchId?: string; specialtyId?: string; keyword?: string },
   ): Promise<PaginatedResponse<Doctor>> {
-    return apiClient.get<PaginatedResponse<Doctor>>(
-      `/api/v1/provider/doctors${toQuery({
-        page: params?.page,
-        pageSize: params?.pageSize,
+    return providerList(
+      'doctors',
+      {
+        ...providerPagination(params),
         branchId: params?.branchId,
         specialtyId: params?.specialtyId,
         keyword: params?.keyword,
-      })}`,
-      { skipAuth: true },
+      },
+      toDoctor,
     );
   },
 
   getDoctor(doctorId: string): Promise<DataEnvelope<Doctor>> {
-    return apiClient.get<DataEnvelope<Doctor>>(
-      `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}`,
-      { skipAuth: true },
-    );
+    return apiClient
+      .get<DataEnvelope<DoctorDto>>(`/api/v1/provider/doctors/${encodeURIComponent(doctorId)}`, {
+        skipAuth: true,
+      })
+      .then((result) => ({ ...result, data: toDoctor(result.data) }));
   },
 
   // Contract chỉ khai báo path param doctorId (không có page/size) cho operation này.
   listDoctorSpecialties(doctorId: string): Promise<PaginatedResponse<DoctorSpecialty>> {
-    return apiClient.get<PaginatedResponse<DoctorSpecialty>>(
-      `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}/specialties`,
-      { skipAuth: true },
+    return providerList(
+      `doctors/${encodeURIComponent(doctorId)}/specialties`,
+      undefined,
+      (item: DoctorSpecialty) => item,
     );
   },
 
@@ -106,48 +205,33 @@ export const catalogApi = {
     to?: string;
     status?: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
   }): Promise<PaginatedResponse<DoctorSchedule>> {
-    return apiClient.get<PaginatedResponse<DoctorSchedule>>(
-      `/api/v1/provider/doctor-schedules${toQuery({
-        // Contract đánh số trang từ 0; bỏ trống `page` để dùng mặc định trang đầu.
-        size: 100,
-        doctorId: params.doctorId,
-        branchId: params.branchId,
-        from: params.from,
-        to: params.to,
-        status: params.status,
-      })}`,
-      { skipAuth: true },
+    return providerList(
+      'doctor-schedules',
+      { size: 100, ...params },
+      (item: DoctorSchedule) => item,
     );
   },
 
   listMedicalServices(
-    params?: PaginationParams & { specialtyId?: string; keyword?: string },
+    params?: PaginationParams & { specialtyId?: string; keyword?: string; branchId?: string },
   ): Promise<PaginatedResponse<MedicalService>> {
-    return apiClient.get<PaginatedResponse<MedicalService>>(
-      `/api/v1/provider/medical-services${toQuery({
-        page: params?.page,
-        pageSize: params?.pageSize,
+    return providerList(
+      'medical-services',
+      {
+        ...providerPagination(params),
         specialtyId: params?.specialtyId,
         keyword: params?.keyword,
-      })}`,
-      { skipAuth: true },
-    );
-  },
-
-  getProviderAvailability(params?: {
-    doctorId?: string;
-    branchId?: string;
-    fromDate?: string;
-    toDate?: string;
-  }): Promise<PaginatedResponse<ProviderAvailabilitySlot>> {
-    return apiClient.get<PaginatedResponse<ProviderAvailabilitySlot>>(
-      `/api/v1/provider/resources/availability${toQuery({
-        doctorId: params?.doctorId,
         branchId: params?.branchId,
-        fromDate: params?.fromDate,
-        toDate: params?.toDate,
-      })}`,
-      { skipAuth: true },
+      },
+      (dto: MedicalServiceDto) => ({
+        id: dto.medicalServiceId,
+        code: dto.serviceCode,
+        name: dto.serviceName,
+        specialtyId: dto.specialtyId,
+        durationMinutes: dto.defaultDurationMinutes,
+        description: dto.description,
+        status: dto.status,
+      }),
     );
   },
 };
