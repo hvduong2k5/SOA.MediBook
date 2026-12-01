@@ -153,21 +153,20 @@ describe('BookAppointmentPage wizard (#58)', () => {
       http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () => {
         slotFetches += 1;
         return HttpResponse.json({
-          items: [
+          data: [
             {
-              slotId: 'slot-conflict',
               doctorId: '40000000-0000-4000-8000-000000000001',
               branchId: '20000000-0000-4000-8000-000000000001',
               date: '2026-12-01',
-              startTime: '08:00',
-              endTime: '08:30',
-              remaining: 1,
-              status: 'AVAILABLE',
+              slots: [{
+                slotId: 'slot-conflict',
+                startsAt: '2026-12-01T01:00:00Z',
+                endsAt: '2026-12-01T01:30:00Z',
+                remainingCapacity: 1,
+              }],
             },
           ],
-          page: 1,
-          pageSize: 50,
-          total: 1,
+          meta: { page: 0, size: 100, totalElements: 1, totalPages: 1 },
         });
       }),
       http.post(`${env.VITE_API_BASE_URL}/api/v1/slot-reservations`, () => {

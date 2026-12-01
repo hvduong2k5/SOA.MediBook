@@ -10,6 +10,11 @@ export interface PaginatedResponse<T> {
   total: number;
 }
 
+export interface ApiPage<T> {
+  data: T[];
+  meta: { page: number; size: number; totalElements: number; totalPages: number };
+}
+
 export interface ProblemFieldError {
   field: string;
   message: string;

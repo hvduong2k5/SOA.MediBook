@@ -75,35 +75,17 @@ export interface Doctor {
   fullName: string;
   title?: string;
   bio?: string;
-  experienceYears?: number;
-  specialtyIds: string[];
-  branchIds: string[];
-  operationalStatus?: 'AVAILABLE' | 'BUSY' | 'ON_BREAK' | 'OFF_DUTY';
-  status: 'ACTIVE' | 'INACTIVE';
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
 }
 
 export interface MedicalService {
   id: string;
   code: string;
   name: string;
-  specialtyId: string;
-  durationMinutes: number;
-  priceVnd?: number;
+  specialtyId?: string;
+  durationMinutes?: number;
   description?: string;
   status: 'ACTIVE' | 'INACTIVE';
-}
-
-export interface ProviderAvailabilitySlot {
-  id: string;
-  doctorId: string;
-  branchId: string;
-  roomName?: string;
-  date: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
-  availableSlots: number;
-  totalSlots: number;
-  status: 'OPEN' | 'FULL' | 'CLOSED';
 }
 
 export interface DoctorSpecialty {

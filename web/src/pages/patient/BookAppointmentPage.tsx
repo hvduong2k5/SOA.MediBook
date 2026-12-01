@@ -108,26 +108,30 @@ export function BookAppointmentPage() {
     queryFn: () => catalogApi.listBranches({ page: 1, pageSize: 50 }),
   });
 
-  const availabilityQuery = useQuery({
-    queryKey: ['catalog', 'availability', 'booking', doctorId, selectedDate],
-    queryFn: () =>
-      catalogApi.getProviderAvailability({
-        doctorId,
-        fromDate: selectedDate,
-        toDate: selectedDate,
-      }),
-    enabled: Boolean(doctorId && selectedDate),
+  const deepDoctorSpecialtiesQuery = useQuery({
+    queryKey: ['catalog', 'doctor-specialties', deepDoctorId],
+    queryFn: () => catalogApi.listDoctorSpecialties(deepDoctorId),
+    enabled: Boolean(deepDoctorId && !specialtyId),
   });
+  const deepDoctorSpecialties = deepDoctorSpecialtiesQuery.data?.items;
+  const deepDoctorSpecialty =
+    deepDoctorSpecialties?.find((item) => item.isPrimary) ?? deepDoctorSpecialties?.[0];
+  const useDeepDoctorSpecialty = doctorId === deepDoctorId && !specialtyId;
+  const slotSpecialtyId =
+    specialtyId || (useDeepDoctorSpecialty ? deepDoctorSpecialty?.specialtyId : undefined);
 
   const slotsQuery = useQuery({
-    queryKey: ['slots', 'availability', doctorId, selectedDate],
+    queryKey: ['slots', 'availability', doctorId, slotSpecialtyId, selectedDate],
     queryFn: () =>
       appointmentsApi.getSlotAvailability({
         doctorId,
         fromDate: selectedDate,
         toDate: selectedDate,
+        specialtyId: slotSpecialtyId,
       }),
-    enabled: Boolean(doctorId && selectedDate),
+    enabled: Boolean(
+      doctorId && selectedDate && !(useDeepDoctorSpecialty && deepDoctorSpecialtiesQuery.isPending),
+    ),
   });
 
   const notificationsQuery = useQuery({
@@ -137,11 +141,10 @@ export function BookAppointmentPage() {
   });
 
   useEffect(() => {
-    const doc = deepDoctorQuery.data?.data;
-    if (doc && !specialtyId && doc.specialtyIds[0]) {
-      setSpecialtyId(doc.specialtyIds[0]);
+    if (useDeepDoctorSpecialty && deepDoctorSpecialty) {
+      setSpecialtyId(deepDoctorSpecialty.specialtyId);
     }
-  }, [deepDoctorQuery.data, specialtyId]);
+  }, [useDeepDoctorSpecialty, deepDoctorSpecialty]);
 
   useEffect(() => {
     if (!reservation) {
@@ -233,8 +236,8 @@ export function BookAppointmentPage() {
     (deepDoctorQuery.data?.data?.id === doctorId ? deepDoctorQuery.data.data : undefined);
   const selectedSlot = slots.find((s) => s.slotId === selectedSlotId);
   const branches = (branchesQuery.data?.items ?? []).filter((b) => b.status === 'ACTIVE');
-  const selectedBranch = branches.find((b) => b.id === selectedDoctor?.branchIds?.[0]);
   const durationSource = selectedSlot ?? slots.find((s) => s.status === 'AVAILABLE');
+  const selectedBranch = branches.find((branch) => branch.id === durationSource?.branchId);
   const slotDuration = durationMinutes(durationSource?.startTime, durationSource?.endTime);
   const priceSource = selectedSlot ?? durationSource;
 
@@ -538,13 +541,6 @@ export function BookAppointmentPage() {
                         )}
                       </div>
 
-                      {availabilityQuery.isSuccess && availabilityQuery.data.items.length > 0 && (
-                        <p className="patient-list-item__meta booking-picker__room">
-                          Phòng khám dự kiến:{' '}
-                          {availabilityQuery.data.items[0]?.roomName ?? 'Phòng khám'}
-                        </p>
-                      )}
-
                       {slotsQuery.isLoading && <Skeleton height="100px" />}
 
                       {slotsQuery.isError && (
@@ -631,12 +627,9 @@ export function BookAppointmentPage() {
                 <span className="booking-summary-card__doctor">
                   {selectedDoctor?.fullName ?? 'Chưa chọn bác sĩ'}
                 </span>
-                {(selectedDoctor?.title || selectedDoctor?.experienceYears) && (
+                {selectedDoctor?.title && (
                   <span className="booking-summary-card__chips">
-                    {selectedDoctor.title && <em>{selectedDoctor.title}</em>}
-                    {selectedDoctor.experienceYears ? (
-                      <em>{selectedDoctor.experienceYears} năm kinh nghiệm</em>
-                    ) : null}
+                    <em>{selectedDoctor.title}</em>
                   </span>
                 )}
               </div>

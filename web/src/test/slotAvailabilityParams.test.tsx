@@ -10,7 +10,10 @@ describe('Scheduling slot availability contract params', () => {
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, ({ request }) => {
         captured = request.url;
-        return HttpResponse.json({ items: [], page: 0, pageSize: 100, total: 0 });
+        return HttpResponse.json({
+          data: [],
+          meta: { page: 0, size: 100, totalElements: 0, totalPages: 0 },
+        });
       }),
     );
 
@@ -26,8 +29,8 @@ describe('Scheduling slot availability contract params', () => {
     expect(url.searchParams.get('fromDate')).toBe('2026-12-05');
     expect(url.searchParams.get('toDate')).toBe('2026-12-09');
     expect(url.searchParams.get('branchId')).toBe('20000000-0000-4000-8000-000000000001');
-    // Contract không có param `date`; một tuần chỉ trả về vài nhóm nên dùng phân trang mặc định.
     expect(url.searchParams.get('date')).toBeNull();
-    expect(url.searchParams.get('size')).toBeNull();
+    expect(url.searchParams.get('page')).toBe('0');
+    expect(url.searchParams.get('size')).toBe('100');
   });
 });

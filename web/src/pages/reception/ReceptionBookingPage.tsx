@@ -111,13 +111,14 @@ export function ReceptionBookingPage() {
   });
 
   const slotsQuery = useQuery({
-    queryKey: ['slots', 'availability', 'reception-booking', doctorId, selectedDate, branchId],
+    queryKey: ['slots', 'availability', 'reception-booking', doctorId, specialtyId, selectedDate, branchId],
     queryFn: () =>
       appointmentsApi.getSlotAvailability({
         doctorId,
         fromDate: selectedDate,
         toDate: selectedDate,
         branchId: branchId || undefined,
+        specialtyId: specialtyId || undefined,
       }),
     enabled: Boolean(patient && doctorId && selectedDate),
   });

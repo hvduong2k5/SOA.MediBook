@@ -33,7 +33,6 @@ import {
   mockDoctorSpecialties,
   mockHospitals,
   mockMedicalServices,
-  mockProviderAvailability,
   mockSpecialties,
 } from '@/mocks/fixtures/catalog';
 import {
@@ -57,6 +56,39 @@ import {
 } from '@/mocks/fixtures/patientDashboard';
 
 const base = env.VITE_API_BASE_URL;
+
+function mockApiPage<T>(data: T[], page = 0, size = 20) {
+  return {
+    data: data.slice(page * size, (page + 1) * size),
+    meta: { page, size, totalElements: data.length, totalPages: Math.ceil(data.length / size) },
+  };
+}
+
+function mockProviderPage<T>(request: Request, data: T[]) {
+  const query = new URL(request.url).searchParams;
+  return HttpResponse.json(mockApiPage(
+    data,
+    Number(query.get('page') ?? 0),
+    Number(query.get('size') ?? 20),
+  ));
+}
+
+function specialtyDto({ id, code, name, description, status }: (typeof mockSpecialties)[number]) {
+  return { specialtyId: id, specialtyCode: code, specialtyName: name, description, status };
+}
+
+function doctorDto(doctor: (typeof mockDoctors)[number]) {
+  return {
+    doctorId: doctor.id,
+    doctorCode: doctor.id,
+    firstName: doctor.fullName.split(' ').at(-1) ?? doctor.fullName,
+    lastName: doctor.fullName.split(' ').slice(0, -1).join(' '),
+    displayName: doctor.fullName,
+    academicTitle: doctor.title,
+    biography: doctor.bio,
+    workStatus: doctor.status,
+  };
+}
 
 function resolveUserFromToken(authHeader: string | null) {
   if (!authHeader?.startsWith('Bearer ')) return null;
@@ -253,28 +285,31 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  http.get(`${base}/api/v1/provider/hospitals`, () => {
-    const items = mockHospitals.filter((h) => h.status === 'ACTIVE');
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+  http.get(`${base}/api/v1/provider/hospitals`, ({ request }) => {
+    return mockProviderPage(request, mockHospitals.filter((h) => h.status === 'ACTIVE')
+      .map(({ id, code, name, status }) => ({
+        hospitalId: id, hospitalCode: code, hospitalName: name, status,
+      })));
   }),
 
   http.get(`${base}/api/v1/provider/branches`, ({ request }) => {
     const url = new URL(request.url);
     const hospitalId = url.searchParams.get('hospitalId');
+    const keyword = url.searchParams.get('keyword')?.toLowerCase();
+    const province = url.searchParams.get('province')?.toLowerCase();
+    const district = url.searchParams.get('district')?.toLowerCase();
     const items = mockBranches.filter(
-      (b) => b.status === 'ACTIVE' && (!hospitalId || b.hospitalId === hospitalId),
+      (branch) =>
+        branch.status === 'ACTIVE' &&
+        (!hospitalId || branch.hospitalId === hospitalId) &&
+        (!keyword || [branch.code, branch.name].some((value) => value.toLowerCase().includes(keyword))) &&
+        (!province || branch.province.toLowerCase() === province) &&
+        (!district || branch.district.toLowerCase() === district),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+    return mockProviderPage(request, items.map(({ id, code, name, address, ...branch }) => ({
+      ...branch, branchId: id, branchCode: code, branchName: name, addressLine: address,
+      country: 'VN', openingHours: {},
+    })));
   }),
 
   http.get(`${base}/api/v1/provider/specialties`, ({ request }) => {
@@ -285,14 +320,9 @@ export const handlers = [
         s.status === 'ACTIVE' &&
         (!keyword ||
           s.name.toLowerCase().includes(keyword) ||
-          (s.description ?? '').toLowerCase().includes(keyword)),
+          s.code.toLowerCase().includes(keyword)),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+    return mockProviderPage(request, items.map(specialtyDto));
   }),
 
   http.get(`${base}/api/v1/provider/specialties/:specialtyId`, ({ params }) => {
@@ -305,7 +335,7 @@ export const handlers = [
         { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    return HttpResponse.json({ data: item, requestId: 'mock-req-specialty' });
+    return HttpResponse.json({ data: specialtyDto(item), requestId: 'mock-req-specialty' });
   }),
 
   http.get(`${base}/api/v1/provider/doctors`, ({ request }) => {
@@ -323,12 +353,7 @@ export const handlers = [
           d.fullName.toLowerCase().includes(keyword) ||
           (d.title ?? '').toLowerCase().includes(keyword)),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+    return mockProviderPage(request, items.map(doctorDto));
   }),
 
   http.get(`${base}/api/v1/provider/doctors/:doctorId`, ({ params }) => {
@@ -341,16 +366,14 @@ export const handlers = [
         { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    return HttpResponse.json({ data: item, requestId: 'mock-req-doctor' });
+    return HttpResponse.json({ data: doctorDto(item), requestId: 'mock-req-doctor' });
   }),
 
   http.get(`${base}/api/v1/provider/doctors/:doctorId/specialties`, ({ params }) => {
     const items = mockDoctorSpecialties.filter((item) => item.doctorId === params.doctorId);
     return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 100,
-      total: items.length,
+      data: items,
+      meta: { page: 0, size: items.length, totalElements: items.length, totalPages: items.length ? 1 : 0 },
     });
   }),
 
@@ -368,51 +391,27 @@ export const handlers = [
         (!from || schedule.startsAt >= from) &&
         (!to || schedule.endsAt <= to),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 100,
-      total: items.length,
-    });
+    return mockProviderPage(request, items);
   }),
 
   http.get(`${base}/api/v1/provider/medical-services`, ({ request }) => {
     const url = new URL(request.url);
     const specialtyId = url.searchParams.get('specialtyId');
-    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
+    const branchId = url.searchParams.get('branchId');
+    const keyword = url.searchParams.get('keyword')?.toLowerCase();
+    if (branchId && !mockBranches.some((branch) => branch.id === branchId && branch.status === 'ACTIVE')) {
+      return mockProviderPage(request, []);
+    }
     const items = mockMedicalServices.filter(
       (m) =>
         m.status === 'ACTIVE' &&
         (!specialtyId || m.specialtyId === specialtyId) &&
-        (!keyword || m.name.toLowerCase().includes(keyword)),
+        (!keyword || [m.code, m.name].some((value) => value.toLowerCase().includes(keyword))),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
-  }),
-
-  http.get(`${base}/api/v1/provider/resources/availability`, ({ request }) => {
-    const url = new URL(request.url);
-    const doctorId = url.searchParams.get('doctorId');
-    const branchId = url.searchParams.get('branchId');
-    const fromDate = url.searchParams.get('fromDate');
-    const toDate = url.searchParams.get('toDate');
-    const items = mockProviderAvailability.filter(
-      (slot) =>
-        (!doctorId || slot.doctorId === doctorId) &&
-        (!branchId || slot.branchId === branchId) &&
-        (!fromDate || slot.date >= fromDate) &&
-        (!toDate || slot.date <= toDate),
-    );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 50,
-      total: items.length,
-    });
+    return mockProviderPage(request, items.map(({ id, code, name, durationMinutes, ...service }) => ({
+      ...service, medicalServiceId: id, serviceCode: code, serviceName: name,
+      defaultDurationMinutes: durationMinutes, serviceType: 'CONSULTATION',
+    })));
   }),
 
   http.get(env.VITE_SSE_URL, ({ request }) => {
@@ -1375,18 +1374,29 @@ export const handlers = [
     const url = new URL(request.url);
     const doctorId = url.searchParams.get('doctorId') ?? '40000000-0000-4000-8000-000000000001';
     const branchId = url.searchParams.get('branchId');
-    const single = url.searchParams.get('date');
-    const fromDate = url.searchParams.get('fromDate') ?? single ?? new Date().toISOString().slice(0, 10);
-    const toDate = url.searchParams.get('toDate') ?? single ?? fromDate;
-    const items = listDatesInclusive(fromDate, toDate).flatMap((date) =>
-      buildMockSlots(doctorId, date).filter((slot) => !branchId || slot.branchId === branchId),
-    );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 100,
-      total: items.length,
-    });
+    const specialtyId = url.searchParams.get('specialtyId');
+    const fromDate = url.searchParams.get('fromDate') ?? new Date().toISOString().slice(0, 10);
+    const toDate = url.searchParams.get('toDate') ?? fromDate;
+    const doctor = mockDoctors.find((item) => item.id === doctorId);
+    const data = doctor && (!specialtyId || doctor.specialtyIds.includes(specialtyId))
+      ? listDatesInclusive(fromDate, toDate).flatMap((date) => {
+          const slots = buildMockSlots(doctorId, date).filter(
+            (slot) => slot.remaining > 0 && (!branchId || slot.branchId === branchId),
+          );
+          if (!slots[0]) return [];
+          return [{
+            date, branchId: slots[0].branchId, doctorId, specialtyId,
+            slots: slots.map((slot) => ({
+              slotId: slot.slotId,
+              startsAt: new Date(`${date}T${slot.startTime}:00+07:00`).toISOString(),
+              endsAt: new Date(`${date}T${slot.endTime}:00+07:00`).toISOString(),
+              remainingCapacity: slot.remaining,
+            })),
+          }];
+        })
+      : [];
+    return HttpResponse.json(mockApiPage(data, Number(url.searchParams.get('page') ?? 0),
+      Number(url.searchParams.get('size') ?? 20)));
   }),
 
   http.post(`${base}/api/v1/slot-reservations`, async ({ request }) => {
