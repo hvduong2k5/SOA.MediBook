@@ -12,7 +12,7 @@ Triển khai trên nhánh `feat/provider-service-nestjs`, NestJS 12, TypeScript 
 | Hồ sơ cá nhân | GET/PATCH `/doctors/me`, sửa displayName, biography và avatarUrl. Test kiểm tra field ngoài DTO và user chưa liên kết. |
 | Danh mục | Bệnh viện, chi nhánh, chuyên khoa, phòng, bác sĩ, chuyên khoa bác sĩ, phân công, ca, dịch vụ, giá, ngày nghỉ và audit log có operation theo contract. |
 | Lịch và nghỉ | Kiểm tra assignment, branch/room/shift, nguồn lực active, ngày nghỉ, overlap và chuyển trạng thái. Duyệt nghỉ hủy lịch gốc và tạo tối đa hai lịch thay thế trong transaction. |
-| Idempotency | Replay theo principal/operation/key, hash payload chuẩn hóa, expiry 24 giờ. Test hai request đồng thời và payload khác. |
+| Idempotency | Replay theo principal/operation/key, hash payload chuẩn hóa, expiry 48 giờ. Migration gia hạn các bản ghi còn hiệu lực thêm 24 giờ. |
 | Outbox | Ghi cùng transaction, lease và publisher confirm, mandatory return, backoff. Test dùng RabbitMQ thật, gồm retry và duplicate. |
 
 ## Quyết định áp dụng

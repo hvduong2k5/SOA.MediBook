@@ -18,7 +18,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U provider -d provider_db 
 npm start
 ```
 
-Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm các cột/bảng mới và giữ dữ liệu. Lịch seed tạo cho ngày sau ngày nạp đầu tiên, theo `Asia/Ho_Chi_Minh`. Seed có thể chạy lại. Sau khi ngày mẫu đã qua, tạo lịch mới qua API cho lần demo tiếp theo.
+Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm bảng `credentials`, giữ dữ liệu và nâng TTL idempotency lên 48 giờ. Lần nâng cấp gia hạn 24 giờ cho các bản ghi còn hiệu lực. Seed tạo danh mục mẫu và lịch `PUBLISHED` cho 14 ngày tiếp theo theo `Asia/Ho_Chi_Minh`. Chạy lại để bổ sung các ngày còn thiếu trong cửa sổ demo.
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8083/health
