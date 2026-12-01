@@ -18,6 +18,8 @@
 - Với `DELETE`, success là `204 No Content`; không trả body.
 - Với các operation Provider yêu cầu idempotency, `Idempotency-Key` là header bắt buộc. Cùng principal, operation, key và payload trả kết quả ban đầu. Payload khác trả `409 IDEMPOTENCY_KEY_REUSED`.
 - `getProviderAvailability` trả mảng trực tiếp. Khi nguồn lực rỗng, response là `200 []`.
+- Tạo hoặc cập nhật phân công trả `409` nếu khoảng hiệu lực chồng lấn trong cùng bộ bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau.
+- Tạo hoặc cập nhật giá trả `409` nếu khoảng hiệu lực chồng lấn trong cùng dịch vụ, kể cả khi khác tiền tệ. Xóa giá trả `409` nếu ngày bắt đầu bằng hoặc trước ngày hiện tại theo `Asia/Ho_Chi_Minh`. Khoảng hiệu lực của phân công và giá tính cả ngày kết thúc, bỏ trống ngày kết thúc nghĩa là vô thời hạn.
 
 ## 2. Ma trận API
 

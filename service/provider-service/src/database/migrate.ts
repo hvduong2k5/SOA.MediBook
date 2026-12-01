@@ -16,12 +16,12 @@ export async function migrate(pool: Pool): Promise<void> {
       "SELECT to_regclass('public.doctors') AS existing",
     );
     if (!schema.rows[0].existing) {
-      await client.query(
-        await readFile(
-          new URL("../../provider_resource.sql", import.meta.url),
-          "utf8",
-        ),
+      const bootstrap = await readFile(
+        new URL("../../provider_resource.sql", import.meta.url),
+        "utf8",
       );
+      // The standalone script owns its transaction when run by psql.
+      await client.query(bootstrap.replace(/^BEGIN;\r?$/m, "").replace(/COMMIT;\s*$/, ""));
     }
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
       version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now()

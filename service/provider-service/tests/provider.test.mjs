@@ -119,8 +119,33 @@ before(async () => {
   await pool.query(seed);
   await pool.query(seed);
   const { migrate } = await import("../dist/database/migrate.js");
+  const duplicate = await pool.query(`INSERT INTO doctor_assignments
+    (doctor_id, specialty_id, branch_id, room_id, valid_from)
+    SELECT a.doctor_id, a.specialty_id, a.branch_id, a.room_id, a.valid_from
+    FROM doctor_assignments a JOIN doctors d USING (doctor_id) WHERE d.doctor_code='DEMO_DOCTOR'
+    RETURNING assignment_id`);
+  const assignmentId = duplicate.rows[0].assignment_id;
+  await assert.rejects(migrate(pool), {
+    code: "23P01",
+    detail: new RegExp(`doctor_assignments: .*${assignmentId}`),
+  });
+  assert.equal((await pool.query("SELECT to_regclass('schema_migrations') AS registry")).rows[0].registry, null);
+  await pool.query("DELETE FROM doctor_assignments WHERE assignment_id=$1", [assignmentId]);
+
+  const service = await pool.query(`INSERT INTO medical_services (service_code, service_name)
+    VALUES ('UPGRADE_TEST', 'Upgrade migration test') RETURNING medical_service_id`);
+  const serviceId = service.rows[0].medical_service_id;
+  const overlapping = await pool.query(`INSERT INTO service_prices (medical_service_id, amount, effective_from)
+    VALUES ($1, 100, DATE '2020-01-01'), ($1, 120, DATE '2021-01-01') RETURNING service_price_id`, [serviceId]);
+  const conflictingPrice = overlapping.rows[1].service_price_id;
+  await assert.rejects(migrate(pool), {
+    code: "23P01",
+    detail: new RegExp(`service_prices: .*${conflictingPrice}`),
+  });
+  await pool.query("DELETE FROM service_prices WHERE service_price_id=$1", [conflictingPrice]);
   await migrate(pool);
   await migrate(pool);
+  assert.equal((await pool.query("SELECT amount FROM service_prices WHERE service_price_id=$1", [overlapping.rows[0].service_price_id])).rows[0].amount, "100.00");
   assert.equal(
     (
       await pool.query(
@@ -359,7 +384,11 @@ test("catalog, doctor, assignment, shift CRUD cover their contract operations", 
     { isPrimary: true },
     { params: { doctorAssignmentId: ids.assignmentId } },
   );
-  const extra = await call("createDoctorAssignment", assignment);
+  const extra = await call("createDoctorAssignment", {
+    ...assignment,
+    validFrom: "2025-01-01",
+    validTo: "2025-12-31",
+  });
   await call("deleteDoctorAssignment", undefined, {
     params: { doctorAssignmentId: extra.data.assignmentId },
   });
@@ -369,6 +398,103 @@ test("catalog, doctor, assignment, shift CRUD cover their contract operations", 
   await call("deleteHoliday", undefined, {
     params: { holidayId: ids.holidayId },
   });
+});
+
+test("doctor assignments reject overlapping creates and updates", async () => {
+  const assignment = {
+    doctorId: ids.doctorId,
+    specialtyId: ids.specialtyId,
+    branchId: ids.branchId,
+  };
+  const result = await call("createDoctorAssignment", {
+    ...assignment, roomId: ids.roomId, validFrom: "2026-02-01",
+  }, { status: 409 });
+  assert.equal(result.error.code, "RESOURCE_CONFLICT");
+  const first = await call("createDoctorAssignment", {
+    ...assignment, validFrom: "2027-01-01", validTo: "2027-01-31",
+  });
+  await call("createDoctorAssignment", {
+    ...assignment, validFrom: "2027-01-31",
+  }, { status: 409 });
+  await call("createDoctorAssignment", {
+    ...assignment, validFrom: "2027-02-01",
+  });
+  await call("updateDoctorAssignment", { validTo: "2027-02-01" }, {
+    params: { doctorAssignmentId: first.data.assignmentId },
+    status: 409,
+  });
+  await call("updateDoctorAssignment", { validTo: "2026-12-31" }, {
+    params: { doctorAssignmentId: first.data.assignmentId },
+    status: 422,
+  });
+});
+
+let currentPriceId;
+test("service prices reject overlapping periods", async () => {
+  const price = { medicalServiceId: ids.medicalServiceId, amount: 100000 };
+  const current = await call("createServicePrice", {
+    ...price,
+    effectiveFrom: "2020-01-01",
+  });
+  currentPriceId = current.data.servicePriceId;
+  await call("createServicePrice", { ...price, currency: "USD", effectiveFrom: "2025-01-01" }, { status: 409 });
+  const previous = await call("createServicePrice", {
+    ...price, effectiveFrom: "2019-01-01", effectiveTo: "2019-12-31",
+  });
+  const params = { servicePriceId: previous.data.servicePriceId };
+  await call("updateServicePrice", { effectiveTo: "2020-01-01" }, { params, status: 409 });
+  await call("updateServicePrice", { effectiveTo: "2018-12-31" }, { params, status: 422 });
+  await call("deleteServicePrice", undefined, { params, status: 409 });
+});
+
+test("service prices reject deletion after the start date", async () => {
+  const params = { servicePriceId: currentPriceId };
+  const result = await call("deleteServicePrice", undefined, { params, status: 409 });
+  assert.equal(result.error.code, "SERVICE_PRICE_ALREADY_EFFECTIVE");
+  await call("getServicePrice", undefined, { params });
+});
+
+test("effective period constraints serialize conflicting writes on a fresh DB", async () => {
+  const freshDatabase = database + "_fresh";
+  await adminPool.query("CREATE DATABASE " + freshDatabase);
+  const freshUrl = new URL(url);
+  freshUrl.pathname = "/" + freshDatabase;
+  const freshPool = new Pool({ connectionString: freshUrl.toString() });
+  try {
+    const { migrate } = await import("../dist/database/migrate.js");
+    await migrate(freshPool);
+    await migrate(freshPool);
+    await freshPool.query(await readFile(new URL("../seeds/demo.sql", import.meta.url), "utf8"));
+    await freshPool.query(await readFile(new URL("../seeds/demo.sql", import.meta.url), "utf8"));
+    await freshPool.query(`INSERT INTO medical_services (service_code, service_name)
+      VALUES ('CONCURRENT_TEST', 'Concurrent writes test')`);
+    const first = await freshPool.connect();
+    const second = await freshPool.connect();
+    try {
+      const writes = [
+        (client, start) => client.query(`INSERT INTO doctor_assignments
+          (doctor_id, specialty_id, branch_id, valid_from)
+          SELECT a.doctor_id, a.specialty_id, a.branch_id, $1::date
+          FROM doctor_assignments a JOIN doctors d USING (doctor_id)
+          WHERE a.room_id IS NOT NULL AND d.doctor_code='DEMO_DOCTOR'`, [start]),
+        (client, start) => client.query(`INSERT INTO service_prices (medical_service_id, amount, effective_from)
+          SELECT medical_service_id, 100, $1::date FROM medical_services WHERE service_code='CONCURRENT_TEST'`, [start]),
+      ];
+      for (const write of writes) {
+        const results = await Promise.allSettled([write(first, "2026-01-01"), write(second, "2026-01-02")]);
+        const failed = results.filter(({ status }) => status === "rejected");
+        assert.equal(failed.length, 1);
+        assert.equal(failed[0].reason.code, "23P01");
+        assert.equal(results.find(({ status }) => status === "fulfilled").value.rowCount, 1);
+      }
+    } finally {
+      second.release();
+      first.release();
+    }
+  } finally {
+    await freshPool.end();
+    await adminPool.query("DROP DATABASE " + freshDatabase);
+  }
 });
 
 test("public fields, self profiles, scope and invalid requests", async () => {
@@ -521,6 +647,10 @@ test("schedule lifecycle, overlaps, approved leave splitting, availability and a
   await call("publishDoctorSchedule", undefined, {
     params: { scheduleId: id },
     token: selfToken,
+  });
+  await call("deleteDoctorAssignment", undefined, {
+    params: { doctorAssignmentId: ids.assignmentId },
+    status: 409,
   });
   const beforeFailure = (
     await pool.query(
