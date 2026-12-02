@@ -1,10 +1,13 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/api/errors';
 import { appointmentsApi } from '@/api/endpoints/appointments';
 import { patientsApi } from '@/api/endpoints/patients';
-import type { Appointment, AppointmentStatus } from '@/api/types';
+import { queueApi } from '@/api/endpoints/queue';
+import type { Appointment, AppointmentStatus, CheckIn } from '@/api/types';
 import {
+  Alert,
   Button,
   EmptyState,
   ErrorState,
@@ -20,6 +23,7 @@ import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { ictDayRange } from '@/lib/booking';
+import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
 
@@ -68,12 +72,18 @@ export function ReceptionCheckInPage() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
   const [date, setDate] = useState(todayLocalIso);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [checkInResult, setCheckInResult] = useState<CheckIn | null>(null);
+  const [alreadyCheckedIn, setAlreadyCheckedIn] = useState(false);
+  const [checkInError, setCheckInError] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateUuid());
+  const inFlightRef = useRef(false);
 
   const appointmentsQuery = useQuery({
     queryKey: ['reception', 'checkin', 'appointments', user?.branchId, date],
@@ -139,6 +149,71 @@ export function ReceptionCheckInPage() {
     () => results.find((appointment) => appointment.id === selectedId) ?? null,
     [results, selectedId],
   );
+
+  useEffect(() => {
+    setCheckInResult(null);
+    setAlreadyCheckedIn(false);
+    setCheckInError(null);
+    setIdempotencyKey(generateUuid());
+  }, [selectedId]);
+
+  const checkInMutation = useMutation({
+    mutationFn: (appointmentId: string) =>
+      queueApi.checkInPatient(
+        { appointmentId, checkInMethod: 'RECEPTION' },
+        idempotencyKey,
+      ),
+    onSuccess: (response) => {
+      setCheckInResult(response.data);
+      setAlreadyCheckedIn(false);
+      setCheckInError(null);
+      void queryClient.invalidateQueries({
+        queryKey: ['reception', 'checkin', 'appointments'],
+      });
+    },
+    onError: async (error) => {
+      if (error instanceof ApiError && error.code === 'INVALID_STATE_TRANSITION') {
+        try {
+          const existing = await queueApi.listCheckIns({
+            branchId: user?.branchId ?? undefined,
+            date,
+            pageSize: 50,
+          });
+          const previous = existing.items.find(
+            (item) => item.appointmentId === selectedAppointment?.id,
+          );
+          if (previous) {
+            setCheckInResult(previous);
+            setAlreadyCheckedIn(true);
+            setCheckInError(null);
+            return;
+          }
+        } catch {
+          // Không tải được check-in cũ: rơi xuống thông báo chung.
+        }
+        setCheckInError(
+          'Lịch hẹn đã được check-in trước đó. Tải lại danh sách để xem phiếu số thứ tự.',
+        );
+        return;
+      }
+      setCheckInError(
+        error instanceof ApiError
+          ? error.message
+          : 'Không thể check-in. Vui lòng thử lại.',
+      );
+    },
+  });
+
+  const handleCheckIn = () => {
+    if (!selectedAppointment || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setCheckInError(null);
+    checkInMutation.mutate(selectedAppointment.id, {
+      onSettled: () => {
+        inFlightRef.current = false;
+      },
+    });
+  };
 
   const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
 
@@ -390,13 +465,71 @@ export function ReceptionCheckInPage() {
                 )}
               </div>
 
-              <Button type="button" disabled={!isVerified}>
-                Xác nhận check-in
+              {checkInError && (
+                <Alert tone="danger" title="Không thể check-in">
+                  {checkInError}
+                </Alert>
+              )}
+
+              <Button
+                type="button"
+                disabled={!isVerified || checkInMutation.isPending || Boolean(checkInResult)}
+                onClick={handleCheckIn}
+              >
+                {checkInMutation.isPending ? 'Đang check-in…' : 'Xác nhận check-in'}
               </Button>
+              <p className="reception-checkin-panel__note">
+                Yêu cầu gửi kèm <code>Idempotency-Key</code> để tránh tạo trùng số thứ tự khi
+                bấm nhiều lần.
+              </p>
+
+              {checkInResult && (
+                <div className="reception-checkin-ticket" aria-label="Sau check-in">
+                  <h3 className="reception-checkin-ticket__title">SAU CHECK-IN</h3>
+                  {alreadyCheckedIn && (
+                    <Alert tone="info">Lịch hẹn đã được check-in trước đó.</Alert>
+                  )}
+                  <p className="reception-checkin-ticket__code">
+                    {`Phiếu ${checkInResult.queueTicket.ticketCode} · ${checkInResult.queueTicket.status}${
+                      checkInResult.queueTicket.position !== null
+                        ? ` · Vị trí ${String(checkInResult.queueTicket.position).padStart(2, '0')}`
+                        : ''
+                    }`}
+                  </p>
+                  <p className="reception-checkin-ticket__room">
+                    {checkInResult.queueTicket.roomName ?? 'Chưa xếp phòng'}
+                  </p>
+                  <div className="reception-checkin-ticket__actions">
+                    <Button type="button" variant="outline" onClick={() => window.print()}>
+                      In phiếu số thứ tự
+                    </Button>
+                    <Button type="button" variant="ghost" onClick={() => navigate('/reception/queue')}>
+                      Xem hàng đợi realtime
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
       </div>
+
+      {checkInResult && (
+        <div className="reception-print-sheet" aria-hidden="true">
+          <h2>Phiếu số thứ tự — MediBook</h2>
+          <p>Số thứ tự: {checkInResult.queueTicket.ticketCode}</p>
+          <p>Bệnh nhân: {selectedAppointment?.patientName ?? 'Bệnh nhân'}</p>
+          <p>Bác sĩ: {selectedAppointment?.doctorName ?? checkInResult.queueTicket.doctorName}</p>
+          <p>Phòng: {checkInResult.queueTicket.roomName ?? 'Chưa xếp phòng'}</p>
+          <p>
+            Vị trí:{' '}
+            {checkInResult.queueTicket.position !== null
+              ? String(checkInResult.queueTicket.position).padStart(2, '0')
+              : '—'}
+          </p>
+          <p>Thời gian check-in: {new Date(checkInResult.checkedInAt).toLocaleString('vi-VN')}</p>
+        </div>
+      )}
     </StaffShell>
   );
 }

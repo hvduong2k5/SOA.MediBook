@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
@@ -129,5 +129,119 @@ describe('ReceptionCheckInPage (#65) — tra cứu & xác minh', () => {
       await screen.findByText('Không thể tải danh sách lịch hẹn'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Thử lại' })).toBeInTheDocument();
+  });
+});
+
+const APPOINTMENT_ID = '70000000-0000-4000-8000-000000000128';
+
+function makeTicket(overrides: Record<string, unknown> = {}) {
+  return {
+    queueTicketId: '80000000-0000-4000-8000-0000000000aa',
+    appointmentId: APPOINTMENT_ID,
+    patientId: '00000000-0000-4000-8000-000000000201',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    source: 'APPOINTMENT',
+    ticketCode: 'A100',
+    ticketNumber: 100,
+    priorityScore: 300,
+    status: 'WAITING',
+    position: 3,
+    estimatedWaitMinutes: 30,
+    checkedInAt: new Date().toISOString(),
+    roomName: 'Phòng 101 - Tầng 1',
+    ...overrides,
+  };
+}
+
+describe('ReceptionCheckInPage (#65) — check-in & phiếu số thứ tự', () => {
+  it('check-in một lần duy nhất, hiện phiếu số thứ tự và in phiếu', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    let body: Record<string, unknown> | null = null;
+    let idempotencyKey: string | null = null;
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/check-ins`, async ({ request }) => {
+        calls += 1;
+        body = (await request.json()) as Record<string, unknown>;
+        idempotencyKey = request.headers.get('idempotency-key');
+        return HttpResponse.json(
+          {
+            data: {
+              checkInId: 'a0000000-0000-4000-8000-0000000000c1',
+              appointmentId: APPOINTMENT_ID,
+              patientId: '00000000-0000-4000-8000-000000000201',
+              checkedInAt: new Date().toISOString(),
+              checkInMethod: 'RECEPTION',
+              arrivalType: 'ON_TIME',
+              queueTicket: makeTicket(),
+            },
+          },
+          { status: 201 },
+        );
+      }),
+    );
+
+    renderPage();
+    await screen.findByText('AP-00128');
+    await user.click(screen.getByRole('button', { name: 'AP-00128' }));
+
+    await user.dblClick(screen.getByRole('button', { name: 'Xác nhận check-in' }));
+
+    expect(await screen.findByText(/Phiếu A100/)).toBeInTheDocument();
+    expect(screen.getByText(/Vị trí 03/)).toBeInTheDocument();
+    expect(screen.getByText('Phòng 101 - Tầng 1')).toBeInTheDocument();
+    await waitFor(() => expect(calls).toBe(1));
+    expect(body).toEqual({ appointmentId: APPOINTMENT_ID, checkInMethod: 'RECEPTION' });
+    expect(idempotencyKey).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'In phiếu số thứ tự' }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
+  });
+
+  it('check-in lại báo đã check-in và hiển thị phiếu cũ thay vì tạo mới', async () => {
+    const user = userEvent.setup();
+
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/check-ins`, () =>
+        HttpResponse.json(
+          {
+            status: 409,
+            code: 'INVALID_STATE_TRANSITION',
+            detail: 'Lịch hẹn đã được check-in.',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/check-ins`, () =>
+        HttpResponse.json({
+          items: [
+            {
+              checkInId: 'a0000000-0000-4000-8000-0000000000c2',
+              appointmentId: APPOINTMENT_ID,
+              patientId: '00000000-0000-4000-8000-000000000201',
+              checkedInAt: new Date().toISOString(),
+              checkInMethod: 'RECEPTION',
+              arrivalType: 'ON_TIME',
+              queueTicket: makeTicket({ ticketCode: 'A012', ticketNumber: 12, status: 'WAITING' }),
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          total: 1,
+        }),
+      ),
+    );
+
+    renderPage();
+    await screen.findByText('AP-00128');
+    await user.click(screen.getByRole('button', { name: 'AP-00128' }));
+    await user.click(screen.getByRole('button', { name: 'Xác nhận check-in' }));
+
+    expect(await screen.findByText(/đã được check-in trước đó/)).toBeInTheDocument();
+    expect(screen.getByText(/Phiếu A012/)).toBeInTheDocument();
   });
 });
