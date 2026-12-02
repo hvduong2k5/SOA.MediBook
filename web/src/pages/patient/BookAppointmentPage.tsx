@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { catalogApi } from '@/api/endpoints/catalog';
 import { appointmentsApi } from '@/api/endpoints/appointments';
-import { notificationsApi } from '@/api/endpoints/notifications';
 import type { Appointment, SlotAvailabilityItem, SlotReservation } from '@/api/types';
 import { generateUuid } from '@/lib/correlation';
 import { durationMinutes, isValidSlot, mapBookingError } from '@/lib/booking';
@@ -128,12 +127,6 @@ export function BookAppointmentPage() {
         toDate: selectedDate,
       }),
     enabled: Boolean(doctorId && selectedDate),
-  });
-
-  const notificationsQuery = useQuery({
-    queryKey: ['notifications', 'me'],
-    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 10 }),
-    enabled: Boolean(user),
   });
 
   useEffect(() => {
@@ -273,7 +266,6 @@ export function BookAppointmentPage() {
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, location.pathname);
-  const unreadCount = (notificationsQuery.data?.items ?? []).filter((n) => !n.isRead).length;
 
   const handleLogout = async () => {
     await logout();
@@ -316,19 +308,17 @@ export function BookAppointmentPage() {
 
   const headerRight = (
     <div className="patient-header-actions">
-      <StatusBadge
-        label={`Thông báo (${unreadCount})`}
-        tone={unreadCount > 0 ? 'warning' : 'neutral'}
-      />
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
   return (
-    <PatientShell navItems={navItems} headerRight={headerRight}>
+    <PatientShell
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      headerRight={headerRight}
+    >
       <PageHeader
         title="Đặt lịch khám online"
         subtitle="Chọn chuyên khoa, bác sĩ và thời gian khám phù hợp"

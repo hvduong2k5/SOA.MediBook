@@ -65,7 +65,7 @@ describe('NotificationsPage (#61)', () => {
     await user.click(screen.getByRole('button', { name: 'Đóng' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Thông báo (0)')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Chưa đọc (0)' })).toBeInTheDocument();
     });
   });
 

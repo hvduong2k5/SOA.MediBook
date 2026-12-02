@@ -59,10 +59,11 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
     { label: 'Tổng quan', href: '/patient/dashboard', active: active('/patient/dashboard') },
     { label: 'Lịch hẹn', href: '/patient/appointments', active: active('/patient/appointments') },
     { label: 'Theo dõi khám', href: '/patient/queue', active: active('/patient/queue') },
-    { label: 'Đặt lịch khám', href: '/patient/book', active: active('/patient/book') },
-    { label: 'Hồ sơ cá nhân', href: '/patient/profile', active: active('/patient/profile') },
-    { label: 'Lịch sử khám', href: '/patient/history', active: active('/patient/history') },
+    {
+      label: 'Hồ sơ',
+      href: '/patient/profile',
+      active: currentPath === '/patient/profile' || currentPath === '/patient/history',
+    },
     { label: 'Thông báo', href: '/patient/notifications', active: active('/patient/notifications') },
-    { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
   ];
 }
