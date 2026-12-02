@@ -29,29 +29,37 @@ export function hasRequiredAccess(
   return true;
 }
 
+export function getStaffRoleLabel(user: CurrentUser): string {
+  if (user.roles.includes('ADMIN')) return 'Quản trị';
+  if (user.roles.includes('DOCTOR')) return 'Bác sĩ';
+  if (user.roles.includes('RECEPTIONIST')) return 'Quầy tiếp đón';
+  return user.roles.join(', ');
+}
+
 export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavItem[] {
   const active = (href: string) => currentPath === href;
 
   if (user.roles.includes('ADMIN')) {
     return [
       { label: 'Danh mục nguồn lực', href: '/admin/catalog', active: active('/admin/catalog') },
-      { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
     ];
   }
 
   if (user.roles.includes('DOCTOR')) {
-    return [
-      { label: 'Hàng đợi khám', href: '/doctor/queue', active: active('/doctor/queue') },
-      { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
-    ];
+    return [{ label: 'Hàng đợi khám', href: '/doctor/queue', active: active('/doctor/queue') }];
   }
 
   if (user.roles.includes('RECEPTIONIST')) {
     return [
-      { label: 'Bảng điều phối', href: '/reception/queue', active: active('/reception/queue') },
-      { label: 'Check-in', href: '/reception/checkin', active: active('/reception/checkin') },
+      { label: 'Tổng quan', href: '/reception/queue', active: active('/reception/queue') },
       { label: 'Bệnh nhân', href: '/reception/patients', active: active('/reception/patients') },
-      { label: 'Đổi mật khẩu', href: '/account/password', active: active('/account/password') },
+      { label: 'Lịch hẹn', href: '/reception/book', active: active('/reception/book') },
+      { label: 'Tiếp nhận', href: '/reception/checkin', active: active('/reception/checkin') },
+      { label: 'Hàng đợi', href: '/reception/queue-board', disabled: true },
+      { label: 'Lịch bác sĩ', href: '/reception/doctor-schedules', disabled: true },
+      { label: 'Hồ sơ khám', href: '/reception/records', disabled: true },
+      { label: 'Danh mục', href: '/reception/catalog', disabled: true },
+      { label: 'Cấu hình', href: '/reception/settings', disabled: true },
     ];
   }
 
