@@ -24,7 +24,7 @@ import {
   StatusBadge,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
-import { getNavItemsForRole } from '@/features/auth/roles';
+import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { ictDayRange, isValidSlot, mapBookingError, timeRangesOverlap } from '@/lib/booking';
 import { generateUuid } from '@/lib/correlation';
@@ -300,14 +300,7 @@ export function ReceptionBookingPage() {
 
   const topbarRight = (
     <div className="patient-header-actions">
-      <span className="reception-branch-chip">🏥 {branchName}</span>
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <span className="reception-avatar" aria-hidden="true">
-        {getInitials(user.fullName)}
-      </span>
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
@@ -318,7 +311,14 @@ export function ReceptionBookingPage() {
       : `Tạm giữ nguyên tử đến ${formatCountdown(secondsLeft ?? 0)}.`;
 
   return (
-    <StaffShell roleLabel="Quầy tiếp đón" navItems={navItems} topbarRight={topbarRight}>
+    <StaffShell
+      roleLabel={user ? getStaffRoleLabel(user) : 'Quầy tiếp đón'}
+      pageTitle="Đặt lịch tại quầy"
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      topbarRight={topbarRight}
+    >
       <PageHeader
         title="Đặt lịch tại quầy"
         breadcrumbs={[

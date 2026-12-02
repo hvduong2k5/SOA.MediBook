@@ -1,8 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { QueryClient } from '@tanstack/react-query';
 import { StaffShell } from '@/components';
+import { AppProviders } from '@/app/providers';
+import { tokenStore } from '@/api/tokenStore';
+import { RouteGuard } from '@/features/auth/RouteGuard';
+import { ReceptionPatientsPage } from '@/pages/reception/ReceptionPatientsPage';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import type { CurrentUser } from '@/api/types';
 
@@ -106,6 +111,49 @@ describe('StaffShell — mockup quầy tiếp đón', () => {
     );
     expect(screen.queryByRole('button', { name: 'Tài khoản nhân viên' })).not.toBeInTheDocument();
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+});
+
+function renderPatientsPage() {
+  tokenStore.setTokens({
+    accessToken: 'mock-access:reception.demo@medibook.local',
+    refreshToken: 'mock-refresh:reception.demo@medibook.local',
+  });
+
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/reception/patients',
+        element: (
+          <RouteGuard roles={['RECEPTIONIST']}>
+            <ReceptionPatientsPage />
+          </RouteGuard>
+        ),
+      },
+      { path: '/login', element: <div>Login</div> },
+    ],
+    { initialEntries: ['/reception/patients'] },
+  );
+
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  return render(
+    <AppProviders queryClient={queryClient}>
+      <RouterProvider router={router} />
+    </AppProviders>,
+  );
+}
+
+describe('StaffShell — nối trang', () => {
+  it('trang Tra cứu bệnh nhân dùng header mới và không còn nút Đăng xuất trên topbar', async () => {
+    renderPatientsPage();
+
+    expect(await screen.findByText('MediBook')).toBeInTheDocument();
+    expect(screen.getByText('Menu chính')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Đăng xuất' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tài khoản nhân viên' })).toBeInTheDocument();
   });
 });
 
