@@ -1,0 +1,219 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { QueryClient } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import { server } from '@/mocks/server';
+import { env } from '@/lib/env';
+import { tokenStore } from '@/api/tokenStore';
+import { AppProviders } from '@/app/providers';
+import { RouteGuard } from '@/features/auth/RouteGuard';
+import { ReceptionWalkInPage } from '@/pages/reception/ReceptionWalkInPage';
+import { mockAppointments } from '@/mocks/fixtures/patientDashboard';
+
+function renderPage(initialEntry = '/reception/walk-in') {
+  tokenStore.setTokens({
+    accessToken: 'mock-access:reception.demo@medibook.local',
+    refreshToken: 'mock-refresh:reception.demo@medibook.local',
+  });
+
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/reception/walk-in',
+        element: (
+          <RouteGuard roles={['RECEPTIONIST']}>
+            <ReceptionWalkInPage />
+          </RouteGuard>
+        ),
+      },
+      { path: '/reception/checkin', element: <div>Check-in có lịch</div> },
+      { path: '/login', element: <div>Login</div> },
+    ],
+    { initialEntries: [initialEntry] },
+  );
+
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  return render(
+    <AppProviders queryClient={queryClient}>
+      <RouterProvider router={router} />
+    </AppProviders>,
+  );
+}
+
+describe('ReceptionWalkInPage (#66)', () => {
+  it('tải bệnh nhân thuộc cơ sở và hiển thị năng lực tiếp nhận hôm nay', async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Tiếp nhận bệnh nhân walk-in' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('PAT-000104')).toBeInTheDocument();
+    expect(screen.queryByText('BN-2026-0099')).not.toBeInTheDocument();
+
+    const availBox = screen.getByLabelText('Năng lực tiếp nhận');
+    expect(availBox).toBeInTheDocument();
+  });
+
+  it('tạo hồ sơ bệnh nhân walk-in mới không có userId và tự động chọn', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('PAT-000104');
+
+    await user.click(screen.getByRole('button', { name: '+ Tạo hồ sơ walk-in' }));
+    const dialog = await screen.findByRole('dialog');
+
+    await user.type(within(dialog).getByLabelText(/Họ và tên/i), 'Lê Thị Walk-In');
+    await user.type(within(dialog).getByLabelText(/Ngày sinh/i), '1995-04-12');
+    await user.type(within(dialog).getByLabelText(/Số điện thoại/i), '0988777666');
+    await user.click(within(dialog).getByRole('button', { name: 'Tạo hồ sơ' }));
+
+    expect(await screen.findByText(/Đã tạo hồ sơ bệnh nhân walk-in/i)).toBeInTheDocument();
+    expect(screen.getAllByText('Lê Thị Walk-In').length).toBeGreaterThan(0);
+  });
+
+  it('tạo phiếu WALK_IN priority 100, không sinh Appointment và in phiếu', async () => {
+    const user = userEvent.setup();
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+    const initialAppointmentsCount = mockAppointments.length;
+
+    renderPage();
+    await screen.findByText('PAT-000104');
+
+    await user.type(screen.getByLabelText(/Lý do khám/i), 'Sốt cao, cần khám gấp');
+    await user.click(screen.getByRole('button', { name: 'Tạo phiếu walk-in' }));
+
+    const slip = await screen.findByLabelText('Phiếu số thứ tự walk-in');
+    expect(within(slip).getByText('Nguồn: WALK_IN')).toBeInTheDocument();
+    expect(within(slip).getByText('Ưu tiên: 100')).toBeInTheDocument();
+    expect(within(slip).getByText('Không tạo Appointment')).toBeInTheDocument();
+
+    expect(mockAppointments.length).toBe(initialAppointmentsCount);
+
+    await user.click(within(slip).getByRole('button', { name: 'In phiếu walk-in' }));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    printSpy.mockRestore();
+  });
+
+  it('cảnh báo năng lực tiếp nhận khi hết slot nhưng không chặn cứng tạo phiếu WALK_IN', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/resources/availability`, () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 'avail-full-1',
+              doctorId: '40000000-0000-4000-8000-000000000001',
+              branchId: '20000000-0000-4000-8000-000000000001',
+              roomName: 'Phòng 101 - Tầng 1',
+              date: new Date().toISOString().slice(0, 10),
+              startTime: '08:00',
+              endTime: '11:30',
+              availableSlots: 0,
+              totalSlots: 10,
+              status: 'FULL',
+            },
+          ],
+          page: 1,
+          pageSize: 50,
+          total: 1,
+        }),
+      ),
+    );
+
+    renderPage();
+    await screen.findByText('PAT-000104');
+
+    expect(
+      await screen.findByText(/Năng lực tiếp nhận cơ sở sắp đầy|Chính sách cho phép tiếp nhận WALK_IN/i),
+    ).toBeInTheDocument();
+
+    const submitBtn = screen.getByRole('button', { name: 'Tạo phiếu walk-in' });
+    expect(submitBtn).toBeEnabled();
+
+    await user.click(submitBtn);
+    expect(await screen.findByLabelText('Phiếu số thứ tự walk-in')).toBeInTheDocument();
+  });
+
+  it('chống double-submit và giữ nguyên Idempotency-Key khi gửi trùng', async () => {
+    const user = userEvent.setup();
+    const seenKeys: string[] = [];
+    let resolveSlow!: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      resolveSlow = resolve;
+    });
+
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/walk-ins`, async ({ request }) => {
+        seenKeys.push(request.headers.get('idempotency-key') ?? '');
+        await slowGate;
+        return HttpResponse.json(
+          {
+            data: {
+              walkInTicketId: 'wi-1',
+              patientId: '30000000-0000-4000-8000-000000000001',
+              branchId: '20000000-0000-4000-8000-000000000001',
+              queueTicket: {
+                queueTicketId: 'qt-wi-1',
+                appointmentId: null,
+                patientId: '30000000-0000-4000-8000-000000000001',
+                source: 'WALK_IN',
+                ticketCode: 'W901',
+                ticketNumber: 901,
+                priorityScore: 100,
+                doctorName: 'BS. Nguyễn Minh An',
+                roomName: 'Phòng 101',
+                status: 'WAITING',
+                position: 1,
+                estimatedWaitMinutes: 10,
+                checkedInAt: new Date().toISOString(),
+              },
+            },
+            requestId: 'req-wi-1',
+          },
+          { status: 201 },
+        );
+      }),
+    );
+
+    renderPage();
+    await screen.findByText('PAT-000104');
+
+    const submitBtn = screen.getByRole('button', { name: 'Tạo phiếu walk-in' });
+    await user.dblClick(submitBtn);
+
+    await waitFor(() => {
+      expect(seenKeys).toHaveLength(1);
+    });
+    expect(seenKeys[0]).toBeTruthy();
+
+    resolveSlow();
+    expect(await screen.findByText('W901')).toBeInTheDocument();
+  });
+
+  it('hiển thị lỗi 422 khi không có bác sĩ phù hợp', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/walk-ins`, () =>
+        HttpResponse.json(
+          {
+            status: 422,
+            code: 'NO_ELIGIBLE_DOCTOR',
+            detail: 'Không có bác sĩ đang làm việc phù hợp tại cơ sở hôm nay.',
+          },
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+
+    renderPage();
+    await screen.findByText('PAT-000104');
+
+    await user.click(screen.getByRole('button', { name: 'Tạo phiếu walk-in' }));
+    expect(
+      await screen.findByText('Không có bác sĩ đang làm việc phù hợp tại cơ sở hôm nay.'),
+    ).toBeInTheDocument();
+  });
+});

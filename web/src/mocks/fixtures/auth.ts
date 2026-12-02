@@ -53,6 +53,7 @@ export const mockUsersByEmail: Record<string, CurrentUser> = {
       'appointment.book.all',
       'queue.read.all',
       'queue.checkin',
+      'queue.walkin.create',
       'queue.dispatch',
     ],
     branchId: '20000000-0000-4000-8000-000000000001',
