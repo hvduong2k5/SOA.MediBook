@@ -41,6 +41,7 @@ const STATUS_META: Record<AppointmentStatus, { label: string; tone: BadgeTone }>
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
   CANCELLED: { label: 'Đã hủy', tone: 'danger' },
   NO_SHOW: { label: 'Vắng mặt (NO_SHOW)', tone: 'neutral' },
+  EXPIRED: { label: 'Quá hạn check-in', tone: 'neutral' },
 };
 
 function mapAppointmentActionError(err: unknown): string {

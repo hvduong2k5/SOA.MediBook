@@ -224,6 +224,7 @@ export interface Appointment {
   specialtyName?: string;
   branchId: string;
   branchName?: string;
+  roomId?: string | null;
   roomName?: string;
   scheduledDate: string; // YYYY-MM-DD
   startTime: string; // HH:mm

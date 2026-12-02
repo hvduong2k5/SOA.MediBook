@@ -45,7 +45,9 @@ const QUEUE_STATUS_MAP: Record<
   CALLED: { label: 'Đã gọi số', tone: 'warning' },
   IN_PROGRESS: { label: 'Đang khám', tone: 'success' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
+  LATE: { label: 'Đến trễ', tone: 'warning' },
   NO_SHOW: { label: 'Vắng mặt', tone: 'danger' },
+  TRANSFERRED: { label: 'Chuyển tuyến', tone: 'neutral' },
   CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
 
