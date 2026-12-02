@@ -10,6 +10,7 @@ import type {
   CreateAppointmentRequest,
   CreatePatientRequest,
   CreateSlotReservationRequest,
+  CreateWalkInRequest,
   CurrentUser,
   LoginRequest,
   PatientProfile,
@@ -25,6 +26,7 @@ import type {
   UpsertEmergencyContactRequest,
   UpsertPatientAddressRequest,
   UpsertPatientContactRequest,
+  WalkInTicket,
 } from '@/api/types';
 import {
   makeMockTokensForEmail,
@@ -116,7 +118,7 @@ function canAccessAppointment(user: CurrentUser, apt: Appointment): boolean {
 const mockSlotReservations: SlotReservation[] = [];
 const mockIdempotencyCache = new Map<
   string,
-  Appointment | SlotReservation | PatientProfile | CheckIn
+  Appointment | SlotReservation | PatientProfile | CheckIn | WalkInTicket
 >();
 
 const GRACE_MINUTES = 15;
@@ -1335,6 +1337,170 @@ export const handlers = [
 
     return HttpResponse.json(
       { data: checkIn, requestId: 'mock-req-checkin' },
+      { status: 201 },
+    );
+  }),
+
+  http.post(`${base}/api/v1/walk-ins`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!user.permissions.includes('queue.walkin.create')) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Thiếu quyền queue.walkin.create.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const idempKey = request.headers.get('idempotency-key')?.trim();
+    if (!idempKey) {
+      return HttpResponse.json(
+        { status: 400, code: 'BAD_REQUEST', detail: 'Thiếu header Idempotency-Key.' },
+        { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const body = (await request.json()) as CreateWalkInRequest;
+    if (!body.patientId || !body.branchId) {
+      return HttpResponse.json(
+        { status: 400, code: 'BAD_REQUEST', detail: 'Thiếu patientId hoặc branchId.' },
+        { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (user.branchId && body.branchId !== user.branchId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không thể tiếp nhận walk-in ngoài cơ sở phân công.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const cacheKey = `walkin:${user.id}:${idempKey}`;
+    const cached = mockIdempotencyCache.get(cacheKey);
+    if (cached && 'walkInTicketId' in cached) {
+      if (
+        cached.patientId !== body.patientId ||
+        cached.branchId !== body.branchId ||
+        (cached.requestedDoctorId ?? undefined) !== body.requestedDoctorId ||
+        (cached.specialtyId ?? undefined) !== body.specialtyId
+      ) {
+        return HttpResponse.json(
+          {
+            status: 409,
+            code: 'IDEMPOTENCY_KEY_REUSED',
+            detail: 'Idempotency-Key đã dùng cho yêu cầu walk-in khác.',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      return HttpResponse.json(
+        { data: cached, requestId: 'mock-req-walkin-replay' },
+        { status: 201 },
+      );
+    }
+
+    const patient = mockPatientProfiles.find((p) => p.id === body.patientId);
+    if (!patient) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy bệnh nhân.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const today = localDateOf(new Date());
+    const waitingCountFor = (doctorId: string) =>
+      mockQueueTickets.filter(
+        (t) =>
+          t.doctorId === doctorId &&
+          (t.status === 'WAITING' || t.status === 'LATE') &&
+          localDateOf(t.checkedInAt) === today,
+      ).length;
+
+    const branchDoctors = mockDoctors.filter(
+      (d) =>
+        d.status === 'ACTIVE' &&
+        d.branchIds.includes(body.branchId) &&
+        (!body.specialtyId || d.specialtyIds.includes(body.specialtyId)),
+    );
+
+    let chosenDoctor = body.requestedDoctorId
+      ? branchDoctors.find((d) => d.id === body.requestedDoctorId)
+      : undefined;
+
+    if (body.requestedDoctorId && !chosenDoctor) {
+      return HttpResponse.json(
+        {
+          status: 422,
+          code: 'NO_ELIGIBLE_DOCTOR',
+          detail: 'Bác sĩ được yêu cầu không làm việc tại cơ sở hoặc không khớp chuyên khoa.',
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    if (!chosenDoctor) {
+      const eligible = branchDoctors
+        .filter((d) => d.operationalStatus !== 'OFF_DUTY' && d.operationalStatus !== 'ON_BREAK')
+        .sort((a, b) => waitingCountFor(a.id) - waitingCountFor(b.id));
+      chosenDoctor = eligible[0];
+    }
+
+    if (!chosenDoctor) {
+      return HttpResponse.json(
+        {
+          status: 422,
+          code: 'NO_ELIGIBLE_DOCTOR',
+          detail: 'Không có bác sĩ đang làm việc phù hợp tại cơ sở hôm nay.',
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const avail = mockProviderAvailability.find(
+      (slot) =>
+        slot.doctorId === chosenDoctor.id &&
+        slot.branchId === body.branchId &&
+        slot.date === today,
+    );
+    const checkedInAt = new Date().toISOString();
+    const ticketNumber = nextQueueNumber();
+    const position = queuePositionFor(chosenDoctor.id, checkedInAt);
+    const ticket: QueueTicket = {
+      queueTicketId: generateUuid(),
+      appointmentId: null,
+      patientId: patient.id,
+      doctorId: chosenDoctor.id,
+      branchId: body.branchId,
+      source: 'WALK_IN',
+      ticketCode: `W${String(ticketNumber).padStart(3, '0')}`,
+      ticketNumber,
+      priorityScore: 100,
+      roomId: null,
+      roomName: avail?.roomName ?? 'Phòng tiếp nhận 101',
+      doctorName: chosenDoctor.fullName,
+      status: 'WAITING',
+      position,
+      estimatedWaitMinutes: Math.max(5, position * 10),
+      checkedInAt,
+    };
+    mockQueueTickets.push(ticket);
+
+    const walkIn: WalkInTicket = {
+      walkInTicketId: generateUuid(),
+      patientId: patient.id,
+      branchId: body.branchId,
+      specialtyId: body.specialtyId ?? null,
+      requestedDoctorId: body.requestedDoctorId ?? null,
+      reason: body.reason?.trim() || null,
+      queueTicket: ticket,
+    };
+    mockIdempotencyCache.set(cacheKey, walkIn);
+
+    return HttpResponse.json(
+      { data: walkIn, requestId: 'mock-req-walkin' },
       { status: 201 },
     );
   }),

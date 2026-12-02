@@ -1,9 +1,17 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
+import { catalogApi } from '@/api/endpoints/catalog';
 import { patientsApi } from '@/api/endpoints/patients';
-import type { CreatePatientRequest, PatientProfile } from '@/api/types';
+import { queueApi } from '@/api/endpoints/queue';
+import type {
+  CreatePatientRequest,
+  CreateWalkInRequest,
+  PatientProfile,
+  QueueTicket,
+  WalkInTicket,
+} from '@/api/types';
 import {
   Alert,
   Button,
@@ -26,6 +34,13 @@ import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
 
+function todayLocalIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate(),
+  ).padStart(2, '0')}`;
+}
+
 function formatDateVi(isoOrYmd?: string): string {
   if (!isoOrYmd) return '—';
   const d = new Date(isoOrYmd);
@@ -39,7 +54,7 @@ function formatDateVi(isoOrYmd?: string): string {
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
-  if (parts.length === 0) return 'NG';
+  if (parts.length === 0) return 'BN';
   if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
   return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
@@ -61,25 +76,28 @@ function highlightMatch(text: string, query: string): ReactNode {
 export function ReceptionWalkInPage() {
   usePageMeta(
     'Tiếp nhận walk-in',
-    'Tiếp nhận bệnh nhân trực tiếp không tạo Appointment giả',
+    'Tiếp nhận bệnh nhân không có lịch hẹn, tạo ticket WALK_IN ưu tiên 100 và theo dõi năng lực bác sĩ.',
   );
 
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
+  const branchId = user?.branchId ?? '';
+  const today = todayLocalIso();
+  const initialPatientId = searchParams.get('patientId');
+
+  // Patient search & selection
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [selectedPatient, setSelectedPatient] = useState<PatientProfile | null>(null);
-  const [verifyIdentity, setVerifyIdentity] = useState(false);
-  const [verifyDuplicate, setVerifyDuplicate] = useState(false);
-  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const [selectedPatientId, setSelectedPatientId] = useState<string | null>(initialPatientId);
 
-  // Create walk-in modal state
+  // Create walk-in patient modal state
   const [createOpen, setCreateOpen] = useState(false);
-  const [createKey, setCreateKey] = useState(() => generateUuid());
+  const [createPatientKey, setCreatePatientKey] = useState(() => generateUuid());
   const [createForm, setCreateForm] = useState<CreatePatientRequest>({
     fullName: '',
     dateOfBirth: '',
@@ -89,29 +107,33 @@ export function ReceptionWalkInPage() {
   });
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // Detail modal state
-  const [editPhone, setEditPhone] = useState<string>('');
-  const [editAddress, setEditAddress] = useState<string>('');
-  const [newContactValue, setNewContactValue] = useState<string>('');
-  const [newAddressLine, setNewAddressLine] = useState<string>('');
-  const [newEmergencyName, setNewEmergencyName] = useState<string>('');
-  const [newEmergencyPhone, setNewEmergencyPhone] = useState<string>('');
-  const [detailOpen, setDetailOpen] = useState(false);
+  // Walk-in intake form state
+  const [specialtyId, setSpecialtyId] = useState('');
+  const [requestedDoctorId, setRequestedDoctorId] = useState('');
+  const [reason, setReason] = useState('');
+  const [walkInIdempKey, setWalkInIdempKey] = useState(() => generateUuid());
+  const [walkInError, setWalkInError] = useState<string | null>(null);
+  const [createdWalkIn, setCreatedWalkIn] = useState<WalkInTicket | null>(null);
+  const [refreshedTicket, setRefreshedTicket] = useState<QueueTicket | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
+    null,
+  );
+  const inFlightRef = useRef(false);
 
-  // Search debounce
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(searchInput.trim());
-    }, 250);
+    }, 200);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  // 1. List patients (BRANCH scope)
   const patientsQuery = useQuery({
-    queryKey: ['reception', 'patients', debouncedQuery, user?.branchId],
+    queryKey: ['reception', 'walkin', 'patients', debouncedQuery, branchId],
     queryFn: () =>
       patientsApi.listPatients({
         q: debouncedQuery || undefined,
-        branchId: user?.branchId ?? undefined,
+        branchId: branchId || undefined,
         page: 1,
         pageSize: 20,
       }),
@@ -120,148 +142,247 @@ export function ReceptionWalkInPage() {
   const patients = useMemo(() => patientsQuery.data?.items ?? [], [patientsQuery.data?.items]);
 
   useEffect(() => {
-    if (patients.length > 0 && !patients.some((p) => p.id === selectedPatient?.id)) {
-      setSelectedPatient(patients[0]!);
-      setVerifyIdentity(false);
-      setVerifyDuplicate(false);
+    if (
+      patients.length > 0 &&
+      (!selectedPatientId || !patients.some((p) => p.id === selectedPatientId))
+    ) {
+      setSelectedPatientId(patients[0]!.id);
     }
-  }, [patients, selectedPatient]);
+  }, [patients, selectedPatientId]);
+
+  // 2. Get selected patient detail
+  const patientDetailQuery = useQuery({
+    queryKey: ['reception', 'walkin', 'patient-detail', selectedPatientId],
+    queryFn: () => patientsApi.getPatient(selectedPatientId!),
+    enabled: Boolean(selectedPatientId),
+  });
 
   const selectedPatient: PatientProfile | null = useMemo(
-    () => patients.find((p) => p.id === selectedPatient?.id) ?? null,
-    [patients, selectedPatient],
+    () =>
+      patientDetailQuery.data?.data ??
+      patients.find((p) => p.id === selectedPatientId) ??
+      null,
+    [patientDetailQuery.data?.data, patients, selectedPatientId],
   );
 
-  // Detail modal queries
-  const patientDetailQuery = useQuery({
-    queryKey: ['reception', 'patient-detail', selectedPatient?.id],
-    queryFn: () => patientsApi.getPatient(selectedPatient!),
-    enabled: Boolean(selectedPatient),
+  // Catalog: branches, specialties, doctors
+  const branchesQuery = useQuery({
+    queryKey: ['catalog', 'branches'],
+    queryFn: () => catalogApi.listBranches({ page: 1, pageSize: 20 }),
   });
 
-  const contactsQuery = useQuery({
-    queryKey: ['reception', 'patient-contacts', selectedPatient?.id],
-    queryFn: () => patientsApi.listContacts(selectedPatient!),
-    enabled: Boolean(selectedPatient && detailOpen && selectedPatient?.id),
+  const specialtiesQuery = useQuery({
+    queryKey: ['catalog', 'specialties'],
+    queryFn: () => catalogApi.listSpecialties({ page: 1, pageSize: 50 }),
   });
 
-  const addressesQuery = useQuery({
-    queryKey: ['reception', 'patient-addresses', selectedPatient?.id],
-    queryFn: () => patientsApi.listAddresses(selectedPatient!),
-    enabled: Boolean(selectedPatient && detailOpen && selectedPatient?.id),
+  const doctorsQuery = useQuery({
+    queryKey: ['catalog', 'doctors', branchId, specialtyId],
+    queryFn: () =>
+      catalogApi.listDoctors({
+        branchId: branchId || undefined,
+        specialtyId: specialtyId || undefined,
+        page: 1,
+        pageSize: 50,
+      }),
   });
 
-  const emergencyQuery = useQuery({
-    queryKey: ['reception', 'patient-emergency', selectedPatient?.id],
-    queryFn: () => patientsApi.listEmergencyContacts(selectedPatient!),
-    enabled: Boolean(selectedPatient && detailOpen && selectedPatient?.id),
+  // 4. Get provider availability for capacity warning
+  const availabilityQuery = useQuery({
+    queryKey: ['reception', 'walkin', 'availability', branchId, today],
+    queryFn: () =>
+      catalogApi.getProviderAvailability({
+        branchId: branchId || undefined,
+        fromDate: today,
+        toDate: today,
+      }),
+    enabled: Boolean(branchId),
   });
 
-  useEffect(() => {
-    if (patientDetailQuery.data?.data) {
-      setEditPhone(patientDetailQuery.data!.phone ?? '');
-      setEditAddress(patientDetailQuery.data!.address ?? '');
+  // 6. List queue tickets today at branch
+  const queueTicketsQuery = useQuery({
+    queryKey: ['reception', 'walkin', 'queue-tickets', branchId, today],
+    queryFn: () =>
+      queueApi.listQueueTickets({
+        branchId: branchId || undefined,
+        date: today,
+        page: 1,
+        pageSize: 50,
+      }),
+    enabled: Boolean(branchId),
+  });
+
+  const activeBranchName = useMemo(() => {
+    const branch = (branchesQuery.data?.items ?? []).find((b) => b.id === branchId);
+    return branch?.name ?? 'Cơ sở đang phân công';
+  }, [branchesQuery.data?.items, branchId]);
+
+  const specialties = useMemo(
+    () => (specialtiesQuery.data?.items ?? []).filter((s) => s.status === 'ACTIVE'),
+    [specialtiesQuery.data?.items],
+  );
+
+  const doctors = useMemo(
+    () => (doctorsQuery.data?.items ?? []).filter((d) => d.status === 'ACTIVE'),
+    [doctorsQuery.data?.items],
+  );
+
+  const availabilitySlots = useMemo(
+    () => availabilityQuery.data?.items ?? [],
+    [availabilityQuery.data?.items],
+  );
+
+  const queueTickets = useMemo(
+    () => queueTicketsQuery.data?.items ?? [],
+    [queueTicketsQuery.data?.items],
+  );
+
+  const walkInTicketsToday = useMemo(
+    () => queueTickets.filter((t) => t.source === 'WALK_IN'),
+    [queueTickets],
+  );
+
+  const doctorWaitingCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ticket of queueTickets) {
+      if (ticket.doctorId && (ticket.status === 'WAITING' || ticket.status === 'LATE')) {
+        counts.set(ticket.doctorId, (counts.get(ticket.doctorId) ?? 0) + 1);
+      }
     }
-  }, [patientDetailQuery.data?.data]);
+    return counts;
+  }, [queueTickets]);
 
-  const duplicateMatches = useMemo(() => {
-    const nameNorm = createForm.fullName.trim().toLowerCase();
-    const phoneNorm = createForm.phone.trim();
-    const dob = createForm.dateOfBirth.trim();
-    if (!nameNorm && !phoneNorm) return [];
-    return patients.filter((p) => {
-      const phoneMatch = phoneNorm.length >= 6 && p.phone === phoneNorm;
-      const nameDobMatch =
-        nameNorm.length >= 3 &&
-        p.fullName.toLowerCase() === nameNorm &&
-        (!dob || p.dateOfBirth === dob);
-      return phoneMatch || nameDobMatch;
-    });
-  }, [createForm.dateOfBirth, createForm.fullName, createForm.phone, patients]);
+  const capacityWarning = useMemo(() => {
+    if (availabilityQuery.isLoading || availabilitySlots.length === 0) {
+      if (availabilityQuery.isSuccess && availabilitySlots.length === 0) {
+        return 'Chưa ghi nhận ca mở đặt trước hôm nay tại cơ sở; vẫn có thể tạo phiếu WALK_IN theo chính sách tiếp đón.';
+      }
+      return null;
+    }
 
-  const createMutation = useMutation({
+    if (requestedDoctorId) {
+      const docSlots = availabilitySlots.filter((s) => s.doctorId === requestedDoctorId);
+      const doc = doctors.find((d) => d.id === requestedDoctorId);
+      const waiting = doctorWaitingCounts.get(requestedDoctorId) ?? 0;
+      const totalAvail = docSlots.reduce((sum, s) => sum + s.availableSlots, 0);
+      if (docSlots.length === 0 || totalAvail === 0 || docSlots.every((s) => s.status !== 'OPEN')) {
+        return `Bác sĩ ${doc?.fullName ?? ''} đã hết slot đặt trước (${waiting} lượt đang chờ). Chính sách cho phép tiếp tục tạo phiếu WALK_IN ưu tiên 100.`;
+      }
+      if (waiting >= 3) {
+        return `Bác sĩ ${doc?.fullName ?? ''} đang có ${waiting} lượt chờ. Vẫn có thể tiếp nhận walk-in nếu cần.`;
+      }
+      return null;
+    }
+
+    const totalAvail = availabilitySlots.reduce((sum, s) => sum + s.availableSlots, 0);
+    if (totalAvail <= 2) {
+      return `Năng lực tiếp nhận cơ sở sắp đầy (còn ${totalAvail} slot trống). Chính sách cho phép tiếp nhận WALK_IN ưu tiên 100.`;
+    }
+    return null;
+  }, [
+    availabilityQuery.isLoading,
+    availabilityQuery.isSuccess,
+    availabilitySlots,
+    doctorWaitingCounts,
+    doctors,
+    requestedDoctorId,
+  ]);
+
+  // 3. Create patient mutation
+  const createPatientMutation = useMutation({
     mutationFn: (payload: CreatePatientRequest) =>
-      patientsApi.createPatient({ ...payload, branchId: user?.branchId ?? undefined }, createKey),
+      patientsApi.createPatient(
+        { ...payload, branchId: branchId || undefined },
+        createPatientKey,
+      ),
     onSuccess: (res) => {
       setCreateOpen(false);
       setCreateError(null);
-      setCreateKey(generateUuid());
+      setCreatePatientKey(generateUuid());
       setCreateForm({ fullName: '', dateOfBirth: '', gender: 'MALE', phone: '', address: '' });
+      setSelectedPatientId(res.data.id);
       setFeedback({
         tone: 'success',
-        text: `Đã tạo hồ sơ bệnh nhân mới: ${res.data.fullName} (${res.data.patientCode}).`,
+        text: `Đã tạo hồ sơ bệnh nhân walk-in: ${res.data.fullName} (${res.data.patientCode}).`,
       });
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patients'] });
+      void queryClient.invalidateQueries({ queryKey: ['reception', 'walkin', 'patients'] });
     },
     onError: (err) => {
-      if (err instanceof ApiError) {
-        setCreateError(err.message);
-      } else {
-        setCreateError('Không thể tạo hồ sơ bệnh nhân. Vui lòng thử lại.');
-      }
+      setCreateError(
+        err instanceof ApiError
+          ? err.message
+          : 'Không thể tạo hồ sơ bệnh nhân. Vui lòng thử lại.',
+      );
     },
   });
 
-  const updatePatientMutation = useMutation({
-    mutationFn: () =>
-      patientsApi.updatePatient(selectedPatient!.id, {
-        phone: editPhone.trim() || undefined,
-        address: editAddress.trim() || undefined,
-      }),
-    onSuccess: () => {
-      setFeedback({ tone: 'success', text: 'Đã cập nhật thông tin hồ sơ bệnh nhân.' });
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patients'] });
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patient-detail', selectedPatient?.id] });
+  // 5. Create walk-in ticket mutation (NO Appointment created)
+  const createWalkInMutation = useMutation({
+    mutationFn: (payload: CreateWalkInRequest) =>
+      queueApi.createWalkInTicket(payload, walkInIdempKey),
+    onSuccess: (res) => {
+      inFlightRef.current = false;
+      setWalkInError(null);
+      setCreatedWalkIn(res.data);
+      setRefreshedTicket(res.data.queueTicket);
+      setWalkInIdempKey(generateUuid());
+      setFeedback({
+        tone: 'success',
+        text: `Đã phát hành phiếu WALK_IN ${res.data.queueTicket.ticketCode} (priority ${res.data.queueTicket.priorityScore ?? 100}) — không tạo lịch hẹn.`,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['reception', 'walkin', 'queue-tickets'],
+      });
+    },
+    onError: (err) => {
+      inFlightRef.current = false;
+      setWalkInError(
+        err instanceof ApiError
+          ? err.message
+          : 'Không thể tạo phiếu walk-in. Vui lòng thử lại.',
+      );
     },
   });
 
-  const addContactMutation = useMutation({
-    mutationFn: () =>
-      patientsApi.createContact(selectedPatient!.id!, {
-        type: 'PHONE',
-        value: newContactValue.trim(),
-        label: 'Liên hệ bổ sung',
-      }),
-    onSuccess: () => {
-      setNewContactValue '';
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patient-contacts', selectedPatient?.id] });
+  // 7. Refresh single queue ticket
+  const refreshTicketMutation = useMutation({
+    mutationFn: (ticketId: string) => queueApi.getQueueTicket(ticketId),
+    onSuccess: (res) => {
+      setRefreshedTicket(res.data);
     },
   });
 
-  const addAddressMutation = useMutation({
-    mutationFn: () =>
-      patientsApi.createAddress(selectedPatient!.id!, {
-        line1: newAddressLine.trim(),
-        city: 'Đà Nẵng',
-      }),
-    onSuccess: () => {
-      setNewAddressLine '';
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patient-addresses', selectedPatient?.id] });
-    },
-  });
-
-  const addEmergencyMutation = useMutation({
-    mutationFn: () =>
-      patientsApi.createEmergencyContact(selectedPatient!.id!, {
-        fullName: newEmergencyName.trim(),
-        relationship: 'Người thân',
-        phone: newEmergencyPhone.trim(),
-      }),
-    onSuccess: () => {
-      setNewEmergencyName '';
-      setNewEmergencyPhone '';
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patient-emergency', selectedPatient?.id] });
-    },
-  });
-
-  const handleCreateSubmit = (e: FormEvent) => {
+  const handleCreatePatientSubmit = (e: FormEvent) => {
     e.preventDefault();
     setCreateError(null);
     if (!createForm.fullName.trim() || !createForm.dateOfBirth.trim() || !createForm.phone.trim()) {
       setCreateError('Vui lòng nhập đầy đủ họ tên, ngày sinh và số điện thoại.');
       return;
     }
-    createMutation.mutate(createForm);
+    createPatientMutation.mutate(createForm);
+  };
+
+  const handleCreateWalkIn = (e: FormEvent) => {
+    e.preventDefault();
+    if (inFlightRef.current || createWalkInMutation.isPending) return;
+    if (!selectedPatient) {
+      setWalkInError('Vui lòng chọn hoặc tạo hồ sơ bệnh nhân trước khi tiếp nhận walk-in.');
+      return;
+    }
+    if (!branchId) {
+      setWalkInError('Tài khoản lễ tân chưa được gán cơ sở làm việc.');
+      return;
+    }
+
+    inFlightRef.current = true;
+    setWalkInError(null);
+    createWalkInMutation.mutate({
+      patientId: selectedPatient.id,
+      branchId,
+      specialtyId: specialtyId || undefined,
+      requestedDoctorId: requestedDoctorId || undefined,
+      reason: reason.trim() || undefined,
+    });
   };
 
   const handleLogout = async () => {
@@ -269,33 +390,36 @@ export function ReceptionWalkInPage() {
     navigate('/login');
   };
 
-  const topbarRight = (
-    <div className="patient-header-actions">
-      <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-    </div>
-  );
-
   const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
-
-  // Tính canCheckin
-  const canCheckin = Boolean(selectedPatient && verifyIdentity && verifyDuplicate);
+  const activeTicket = refreshedTicket ?? createdWalkIn?.queueTicket ?? null;
 
   return (
     <StaffShell
-      roleLabel={getStaffRoleLabel(user)}
+      roleLabel={user ? getStaffRoleLabel(user) : 'Quầy tiếp đón'}
       pageTitle="Tiếp nhận walk-in"
       navItems={navItems}
       user={user}
       onLogout={handleLogout}
-      topbarRight={topbarRight}
+      topbarRight={
+        <div className="patient-header-actions">
+          <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
+        </div>
+      }
     >
       <PageHeader
-        title="Tiếp nhận walk-in"
-        subtitle="Tiếp nhận bệnh nhân trực tiếp, không tạo Appointment giả"
+        title="Tiếp nhận bệnh nhân walk-in"
+        subtitle="Phát hành phiếu hàng đợi WALK_IN (priority 100) trực tiếp tại quầy — không tạo Appointment giả"
         breadcrumbs={[
-          { label: 'Tiếp nhận', href: '/reception/queue' },
-          { label: 'Walk-in' },
+          { label: 'Tiếp nhận', href: '/reception/checkin' },
+          { label: 'Tiếp nhận walk-in' },
         ]}
+        actions={
+          <Link to="/reception/checkin">
+            <Button type="button" variant="outline" size="sm">
+              Check-in có lịch hẹn
+            </Button>
+          </Link>
+        }
       />
 
       {feedback && (
@@ -304,203 +428,404 @@ export function ReceptionWalkInPage() {
         </div>
       )}
 
-      <section className="patient-panel reception-search-card" aria-label="Tìm kiếm bệnh nhân">
-        <h2 className="patient-panel__title">Thông tin bệnh nhân</h2>
-
-        <div className="reception-search-bar">
-          <div className="reception-search-bar__input">
-            <Input
-              aria-label="Tìm kiếm bệnh nhân"
-              placeholder="Nhập tên, số điện thoại hoặc mã bệnh nhân (PAT-xxxxx)..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-            />
-          </div>
-          <div className="reception-search-bar__actions">
-            <Button type="button" onClick={() => setDebouncedQuery(searchInput.trim())}>
-              Tìm kiếm
-            </Button>
+      <div className="appointments-split">
+        {/* Cột trái: Tra cứu / chọn / tạo mới bệnh nhân */}
+        <section className="patient-panel" aria-label="Chọn bệnh nhân walk-in">
+          <div className="reception-section-head">
+            <h2 className="patient-panel__title">1. Thông tin bệnh nhân</h2>
             <Button
               type="button"
+              size="sm"
               variant="outline"
               onClick={() => {
                 setCreateError(null);
-                setCreateKey(generateUuid());
+                setCreatePatientKey(generateUuid());
                 setCreateOpen(true);
               }}
             >
-              + Tạo hồ sơ
+              + Tạo hồ sơ walk-in
             </Button>
           </div>
-        </div>
-      </section>
 
-      {patientsQuery.isError && (
-        <ErrorState
-          title="Không thể tải danh sách bệnh nhân"
-          description={patientsQuery.error instanceof Error ? patientsQuery.error.message : undefined}
-          onRetry={() => void patientsQuery.refetch()}
-        />
-      )}
+          <div className="reception-search-bar">
+            <div className="reception-search-bar__input">
+              <Input
+                aria-label="Tìm kiếm bệnh nhân walk-in"
+                placeholder="Nhập tên, SĐT hoặc mã PAT-xxxxx..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+              />
+            </div>
+            <Button type="button" onClick={() => setDebouncedQuery(searchInput.trim())}>
+              Tìm kiếm
+            </Button>
+          </div>
 
-      <div className="appointments-split">
-        <section className="patient-panel" aria-label="Danh sách kết quả bệnh nhân">
-          {patientsQuery.isLoading && <Skeleton height="220px" />}
+          {patientsQuery.isLoading && <Skeleton height="180px" />}
+
+          {patientsQuery.isError && (
+            <ErrorState
+              title="Không thể tải danh sách bệnh nhân"
+              onRetry={() => void patientsQuery.refetch()}
+            />
+          )}
 
           {patientsQuery.isSuccess && patients.length === 0 && (
             <EmptyState
-              title="Không tìm thấy bệnh nhân phù hợp"
-              description="Thử tìm theo mã bệnh nhân, họ tên hoặc số điện thoại khác, hoặc nhấn + Tạo hồ sơ cho bệnh nhân walk-in."
+              title="Không tìm thấy bệnh nhân"
+              description="Nhấn + Tạo hồ sơ walk-in để tiếp nhận bệnh nhân mới tại quầy."
             />
           )}
 
           {patients.length > 0 && (
-            <>
-              <div className="history-table-wrap">
-                <table className="history-table">
-                  <thead>
-                    <tr>
-                      <th>Bệnh nhân</th>
-                      <th>Mã</th>
-                      <th>Liên hệ</th>
-                      <th>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {patients.map((patient) => {
-                      const isSelected = patient.id === selectedPatient?.id;
-                      return (
-                        <tr
-                          key={patient.id}
-                          className={isSelected ? 'reception-row--selected' : undefined}
-                        >
-                          <td>
-                            <div className="reception-patient-cell">
-                              <span className="reception-avatar">{getInitials(patient.fullName)}</span>
-                              <strong>{highlightMatch(patient.fullName, debouncedQuery)}</strong>
-                            </div>
-                          </td>
-                          <td>{highlightMatch(patient.patientCode, debouncedQuery)}</td>
-                          <td>{highlightMatch(patient.phone ?? '—', debouncedQuery)}</td>
-                          <td>
-                            {isSelected ? (
-                              <StatusBadge label="Đã chọn" tone="info" />
-                            ) : (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => {
-                                  setSelectedPatient(patient.id);
-                                  setVerifyIdentity(false);
-                                  setVerifyDuplicate(false);
-                                }}
-                              >
-                                Chọn
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+            <div className="history-table-wrap">
+              <table className="history-table">
+                <thead>
+                  <tr>
+                    <th>Bệnh nhân</th>
+                    <th>Mã</th>
+                    <th>SĐT</th>
+                    <th>Chọn</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {patients.map((patient) => {
+                    const isSelected = patient.id === selectedPatientId;
+                    return (
+                      <tr
+                        key={patient.id}
+                        className={isSelected ? 'reception-row--selected' : undefined}
+                      >
+                        <td>
+                          <div className="reception-patient-cell">
+                            <span className="reception-avatar">{getInitials(patient.fullName)}</span>
+                            <strong>{highlightMatch(patient.fullName, debouncedQuery)}</strong>
+                          </div>
+                        </td>
+                        <td>{highlightMatch(patient.patientCode, debouncedQuery)}</td>
+                        <td>{highlightMatch(patient.phone ?? '—', debouncedQuery)}</td>
+                        <td>
+                          {isSelected ? (
+                            <StatusBadge label="Đã chọn" tone="info" />
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setSelectedPatientId(patient.id);
+                                setWalkInIdempKey(generateUuid());
+                              }}
+                            >
+                              Chọn
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {selectedPatient && (
+            <div className="appointments-detail-meta" aria-label="Bệnh nhân đang chọn">
+              <div className="reception-kv">
+                <span>Họ tên</span>
+                <strong>{selectedPatient.fullName}</strong>
               </div>
-              <p className="reception-table-footer">
-                Hiển thị <strong>{patients.length}</strong> kết quả phù hợp
-              </p>
-            </>
+              <div className="reception-kv">
+                <span>Mã bệnh nhân</span>
+                <strong>{selectedPatient.patientCode}</strong>
+              </div>
+              <div className="reception-kv">
+                <span>Ngày sinh</span>
+                <strong>{formatDateVi(selectedPatient.dateOfBirth)}</strong>
+              </div>
+              <div className="reception-kv">
+                <span>Cơ sở tiếp nhận</span>
+                <strong>{activeBranchName}</strong>
+              </div>
+            </div>
           )}
         </section>
 
-        <aside className="patient-panel" aria-label="Xác minh hồ sơ">
-          <h2 className="patient-panel__title">Xác minh hồ sơ</h2>
+        {/* Cột phải: Form intake + Năng lực tiếp nhận + Phiếu WALK_IN */}
+        <aside className="patient-panel" aria-label="Phiếu tiếp nhận walk-in">
+          <h2 className="patient-panel__title">2. Tiếp nhận & Phát hành phiếu WALK_IN</h2>
 
-          {!selectedPatient ? (
-            <EmptyState
-              title="Chưa chọn bệnh nhân"
-              description="Chọn một bệnh nhân từ danh sách bên trái để đối chiếu thông tin."
-            />
-          ) : (
-            <div className="reception-verify-body">
-              <div className="reception-verify-header">
-                <span className="reception-avatar reception-avatar--lg">
-                  {getInitials(selectedPatient!.fullName)}
-                </span>
+          <form className="reception-walkin-form" onSubmit={handleCreateWalkIn}>
+            <FormField id="walkin-specialty" label="Nhu cầu / Chuyên khoa">
+              <Select
+                id="walkin-specialty"
+                value={specialtyId}
+                onChange={(e) => {
+                  setSpecialtyId(e.target.value);
+                  setRequestedDoctorId('');
+                  setWalkInIdempKey(generateUuid());
+                }}
+                options={[
+                  { value: '', label: 'Tất cả chuyên khoa' },
+                  ...specialties.map((s) => ({ value: s.id, label: s.name })),
+                ]}
+              />
+            </FormField>
+
+            <FormField
+              id="walkin-doctor"
+              label="Bác sĩ tiếp nhận (tùy chọn)"
+              hint="Bỏ trống để hệ thống tự chọn bác sĩ đang làm việc có ít lượt chờ nhất."
+            >
+              <Select
+                id="walkin-doctor"
+                value={requestedDoctorId}
+                onChange={(e) => {
+                  setRequestedDoctorId(e.target.value);
+                  setWalkInIdempKey(generateUuid());
+                }}
+                options={[
+                  { value: '', label: 'Tự động phân bổ bác sĩ ít chờ nhất' },
+                  ...doctors.map((d) => ({
+                    value: d.id,
+                    label: `${d.fullName} (${doctorWaitingCounts.get(d.id) ?? 0} chờ)`,
+                  })),
+                ]}
+              />
+            </FormField>
+
+            <FormField id="walkin-reason" label="Lý do khám / Triệu chứng">
+              <Input
+                id="walkin-reason"
+                placeholder="Ví dụ: Sốt nhẹ, đau họng, khám tổng quát..."
+                maxLength={500}
+                value={reason}
+                onChange={(e) => {
+                  setReason(e.target.value);
+                  setWalkInIdempKey(generateUuid());
+                }}
+              />
+            </FormField>
+
+            {/* Năng lực tiếp nhận từ availability */}
+            <div className="reception-availability-box" aria-label="Năng lực tiếp nhận">
+              <div className="notifications-pref-heading">Năng lực tiếp nhận hôm nay</div>
+              {availabilityQuery.isLoading && <Skeleton height="64px" />}
+              {capacityWarning && <Alert tone="warning">{capacityWarning}</Alert>}
+              {availabilitySlots.length > 0 && (
+                <div className="reception-availability-grid">
+                  {availabilitySlots.map((slot) => {
+                    const doc = doctors.find((d) => d.id === slot.doctorId);
+                    const waiting = doctorWaitingCounts.get(slot.doctorId) ?? 0;
+                    return (
+                      <div key={slot.id} className="reception-availability-card">
+                        <div className="reception-availability-card__top">
+                          <strong>{doc?.fullName ?? 'Bác sĩ trực'}</strong>
+                          <StatusBadge
+                            label={slot.status === 'OPEN' ? 'Đang mở' : 'Đầy slot'}
+                            tone={slot.status === 'OPEN' ? 'success' : 'warning'}
+                          />
+                        </div>
+                        <div className="reception-availability-card__meta">
+                          <span>{slot.roomName ?? 'Phòng khám'}</span>
+                          <span>
+                            {slot.startTime}–{slot.endTime} · Còn {slot.availableSlots}/{slot.totalSlots} slot · {waiting} đang chờ
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {walkInError && <Alert tone="danger">{walkInError}</Alert>}
+
+            <div className="reception-verify-actions">
+              <Button
+                type="submit"
+                disabled={!selectedPatient || createWalkInMutation.isPending}
+              >
+                {createWalkInMutation.isPending ? 'Đang tạo phiếu...' : 'Tạo phiếu walk-in'}
+              </Button>
+            </div>
+          </form>
+
+          {activeTicket && (
+            <div className="reception-slip-card printable-slip" aria-label="Phiếu số thứ tự walk-in">
+              <div className="reception-slip-card__head">
                 <div>
-                  <div className="reception-verify-header__name">{selectedPatient!.fullName}</div>
-                  <StatusBadge label="Đã chọn" tone="success" />
+                  <span className="reception-slip-card__eyebrow">PHIẾU TIẾP NHẬN WALK_IN</span>
+                  <div className="reception-slip-card__number">{activeTicket.ticketCode}</div>
+                </div>
+                <div className="reception-slip-card__badges">
+                  <StatusBadge label="Nguồn: WALK_IN" tone="info" />
+                  <StatusBadge
+                    label={`Ưu tiên: ${activeTicket.priorityScore ?? 100}`}
+                    tone="warning"
+                  />
                 </div>
               </div>
 
               <div className="appointments-detail-meta">
                 <div className="reception-kv">
-                  <span>Mã bệnh nhân</span>
-                  <strong>{selectedPatient!.patientCode}</strong>
+                  <span>Bác sĩ</span>
+                  <strong>{activeTicket.doctorName ?? '—'}</strong>
                 </div>
                 <div className="reception-kv">
-                  <span>Ngày sinh</span>
-                  <strong>{formatDateVi(selectedPatient!.dateOfBirth)}</strong>
+                  <span>Phòng khám</span>
+                  <strong>{activeTicket.roomName ?? '—'}</strong>
                 </div>
                 <div className="reception-kv">
-                  <span>Số điện thoại</span>
-                  <strong>{selectedPatient!.phone ?? '—'}</strong>
+                  <span>Vị trí hàng đợi</span>
+                  <strong>{activeTicket.position ?? '—'}</strong>
                 </div>
                 <div className="reception-kv">
-                  <span>Cơ sở xử lý</span>
-                  <strong>Đà Nẵng</strong>
+                  <span>Dự kiến chờ</span>
+                  <strong>
+                    {activeTicket.estimatedWaitMinutes != null
+                      ? `${activeTicket.estimatedWaitMinutes} phút`
+                      : '—'}
+                  </strong>
+                </div>
+                <div className="reception-kv">
+                  <span>Lịch hẹn (Appointment)</span>
+                  <strong>Không tạo Appointment</strong>
                 </div>
               </div>
 
-              <div className="reception-checklist">
-                <div className="notifications-pref-heading">Checklist xác minh</div>
-                <label className="reception-check-item">
-                  <input
-                    type="checkbox"
-                    checked={verifyIdentity}
-                    onChange={(e) => setVerifyIdentity(e.target.checked)}
-                  />
-                  <span>Đối chiếu thông tin (Họ tên, ngày sinh, CCCD)</span>
-                </label>
-                <label className="reception-check-item">
-                  <input
-                    type="checkbox"
-                    checked={verifyDuplicate}
-                    onChange={(e) => setVerifyDuplicate(e.target.checked)}
-                  />
-                  <span>Kiểm tra trùng lặp hồ sơ chi nhánh</span>
-                </label>
-              </div>
-
-              <div className="reception-verify-actions">
-                <Button type="button" onClick={() => setDetailOpen(true)}>
-                  Mở hồ sơ
-                </Button>
+              <div className="reception-verify-actions no-print">
                 <Button
                   type="button"
+                  size="sm"
                   variant="outline"
-                  disabled={!canCheckin}
-                  onClick={() =>
-                    navigate('/reception/walk-in/create', {
-                      state: { patient: selectedPatient },
-                    })
-                  }
+                  disabled={refreshTicketMutation.isPending}
+                  onClick={() => refreshTicketMutation.mutate(activeTicket.queueTicketId)}
                 >
-                  Tạo phiếu walk-in
+                  Làm mới trạng thái
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!canCheckin}
-                  onClick={() => navigate(`/reception/queue?patientId=${selectedPatient!.id}`)}
-                >
-                  Tiếp nhận vào hàng đợi khám
+                <Button type="button" size="sm" onClick={() => window.print()}>
+                  In phiếu walk-in
                 </Button>
               </div>
             </div>
           )}
         </aside>
       </div>
+
+      {/* Danh sách phiếu WALK_IN hôm nay */}
+      <section className="patient-panel" aria-label="Danh sách phiếu walk-in hôm nay">
+        <h2 className="patient-panel__title">Phiếu WALK_IN hôm nay ({walkInTicketsToday.length})</h2>
+        {queueTicketsQuery.isLoading && <Skeleton height="100px" />}
+        {queueTicketsQuery.isSuccess && walkInTicketsToday.length === 0 && (
+          <EmptyState
+            title="Chưa có phiếu walk-in nào hôm nay"
+            description="Các phiếu tiếp nhận trực tiếp không có lịch hẹn sẽ hiển thị tại đây."
+          />
+        )}
+        {walkInTicketsToday.length > 0 && (
+          <div className="history-table-wrap">
+            <table className="history-table">
+              <thead>
+                <tr>
+                  <th>Số thứ tự</th>
+                  <th>Nguồn</th>
+                  <th>Ưu tiên</th>
+                  <th>Bác sĩ / Phòng</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                {walkInTicketsToday.map((ticket) => (
+                  <tr key={ticket.queueTicketId}>
+                    <td>
+                      <strong>{ticket.ticketCode}</strong>
+                    </td>
+                    <td>
+                      <StatusBadge label={ticket.source ?? 'WALK_IN'} tone="info" />
+                    </td>
+                    <td>{ticket.priorityScore ?? 100}</td>
+                    <td>
+                      {ticket.doctorName ?? '—'} · {ticket.roomName ?? '—'}
+                    </td>
+                    <td>
+                      <StatusBadge label={ticket.status} tone="warning" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Modal tạo hồ sơ bệnh nhân walk-in mới */}
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Tạo hồ sơ bệnh nhân walk-in"
+      >
+        <form className="reception-modal-form" onSubmit={handleCreatePatientSubmit}>
+          {createError && <Alert tone="danger">{createError}</Alert>}
+          <FormField id="walkin-new-name" label="Họ và tên" required>
+            <Input
+              id="walkin-new-name"
+              value={createForm.fullName}
+              onChange={(e) => setCreateForm((prev) => ({ ...prev, fullName: e.target.value }))}
+              placeholder="Nguyễn Văn A"
+            />
+          </FormField>
+          <FormField id="walkin-new-dob" label="Ngày sinh" required>
+            <Input
+              id="walkin-new-dob"
+              type="date"
+              value={createForm.dateOfBirth}
+              onChange={(e) => setCreateForm((prev) => ({ ...prev, dateOfBirth: e.target.value }))}
+            />
+          </FormField>
+          <FormField id="walkin-new-gender" label="Giới tính" required>
+            <Select
+              id="walkin-new-gender"
+              value={createForm.gender}
+              onChange={(e) =>
+                setCreateForm((prev) => ({
+                  ...prev,
+                  gender: e.target.value as CreatePatientRequest['gender'],
+                }))
+              }
+              options={[
+                { value: 'MALE', label: 'Nam' },
+                { value: 'FEMALE', label: 'Nữ' },
+                { value: 'OTHER', label: 'Khác' },
+              ]}
+            />
+          </FormField>
+          <FormField id="walkin-new-phone" label="Số điện thoại" required>
+            <Input
+              id="walkin-new-phone"
+              value={createForm.phone}
+              onChange={(e) => setCreateForm((prev) => ({ ...prev, phone: e.target.value }))}
+              placeholder="0901234567"
+            />
+          </FormField>
+          <FormField id="walkin-new-address" label="Địa chỉ">
+            <Input
+              id="walkin-new-address"
+              value={createForm.address ?? ''}
+              onChange={(e) => setCreateForm((prev) => ({ ...prev, address: e.target.value }))}
+              placeholder="Số nhà, đường, quận/huyện..."
+            />
+          </FormField>
+          <div className="reception-verify-actions">
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+              Hủy
+            </Button>
+            <Button type="submit" disabled={createPatientMutation.isPending}>
+              {createPatientMutation.isPending ? 'Đang lưu...' : 'Tạo hồ sơ'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </StaffShell>
   );
 }

@@ -315,6 +315,24 @@ export interface ReasonRequest {
   reason?: string;
 }
 
+export interface CreateWalkInRequest {
+  patientId: string;
+  branchId: string;
+  specialtyId?: string;
+  requestedDoctorId?: string;
+  reason?: string;
+}
+
+export interface WalkInTicket {
+  walkInTicketId: string;
+  patientId: string;
+  branchId: string;
+  specialtyId?: string | null;
+  requestedDoctorId?: string | null;
+  reason?: string | null;
+  queueTicket: QueueTicket;
+}
+
 export interface AppNotification {
   id: string;
   recipientUserId: string;

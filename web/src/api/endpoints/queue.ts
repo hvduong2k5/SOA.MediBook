@@ -4,8 +4,10 @@ import type { DataEnvelope, PaginatedResponse } from '@/types/common';
 import type {
   CheckIn,
   CheckInRequest,
+  CreateWalkInRequest,
   QueueTicket,
   ReasonRequest,
+  WalkInTicket,
 } from '@/api/types';
 
 export const queueApi = {
@@ -99,5 +101,14 @@ export const queueApi = {
       `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/mark-no-show`,
       payload,
     );
+  },
+
+  createWalkInTicket(
+    payload: CreateWalkInRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<DataEnvelope<WalkInTicket>> {
+    return apiClient.post<DataEnvelope<WalkInTicket>>('/api/v1/walk-ins', payload, {
+      idempotencyKey,
+    });
   },
 };

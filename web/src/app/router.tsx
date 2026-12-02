@@ -18,6 +18,7 @@ import { MedicalHistoryPage } from '@/pages/patient/MedicalHistoryPage';
 import { ReceptionPatientsPage } from '@/pages/reception/ReceptionPatientsPage';
 import { ReceptionBookingPage } from '@/pages/reception/ReceptionBookingPage';
 import { ReceptionCheckInPage } from '@/pages/reception/ReceptionCheckInPage';
+import { ReceptionWalkInPage } from '@/pages/reception/ReceptionWalkInPage';
 import { RoleLandingPage } from '@/pages/RoleLandingPage';
 
 /**
