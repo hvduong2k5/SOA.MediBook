@@ -143,6 +143,14 @@ export function StaffShell({
 
   return (
     <div className="shell-staff">
+      {mobileOpen && (
+        <button
+          type="button"
+          className="shell-staff__backdrop"
+          aria-label="Đóng menu điều hướng"
+          onClick={closeMobile}
+        />
+      )}
       <aside
         id="staff-mobile-nav"
         className={`shell-staff__sidebar ${mobileOpen ? 'shell-staff__sidebar--open' : ''}`.trim()}
@@ -203,6 +211,26 @@ export function StaffShell({
 
       <div className="shell-staff__content">
         <header className="shell-staff__topbar">
+          <button
+            type="button"
+            className="shell-staff__menu-toggle"
+            aria-label="Mở menu điều hướng"
+            aria-expanded={mobileOpen}
+            aria-controls="staff-mobile-nav"
+            onClick={() => setMobileOpen((open) => !open)}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
           <div className="shell-staff__page-title">{title}</div>
           <div className="shell-staff__topbar-right">
             <span className="shell-staff__branch">
