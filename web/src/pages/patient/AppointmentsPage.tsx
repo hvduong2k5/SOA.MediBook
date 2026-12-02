@@ -27,7 +27,7 @@ import {
   type DataTableColumn,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
-import { getNavItemsForRole } from '@/features/auth/roles';
+import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { usePageMeta } from '@/lib/seo';
 import './PatientPages.css';
@@ -259,15 +259,6 @@ export function AppointmentsPage() {
 
   const realtimeBadge = (
     <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-  );
-
-  const headerActions = (
-    <div className="patient-header-actions">
-      {realtimeBadge}
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
-    </div>
   );
 
   const isForbiddenError =
@@ -623,7 +614,14 @@ export function AppointmentsPage() {
   }
 
   return (
-    <StaffShell roleLabel={user.roles.join(', ')} navItems={navItems} topbarRight={headerActions}>
+    <StaffShell
+      roleLabel={getStaffRoleLabel(user)}
+      pageTitle="Danh sách lịch hẹn"
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      topbarRight={realtimeBadge}
+    >
       {content}
     </StaffShell>
   );

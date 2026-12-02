@@ -7,7 +7,7 @@ import { authApi } from '@/api/endpoints/auth';
 import { Alert, Button, FormField, Input, PageHeader, PatientShell, StaffShell } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { mapAuthError } from '@/features/auth/errorMessages';
-import { getNavItemsForRole } from '@/features/auth/roles';
+import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import './AuthPages.css';
 
 const changePasswordSchema = z
@@ -126,12 +126,6 @@ export function ChangePasswordPage() {
     </>
   );
 
-  const logoutBtn = (
-    <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-      Đăng xuất
-    </Button>
-  );
-
   if (user.roles.includes('PATIENT') && user.roles.length === 1) {
     return (
       <PatientShell navItems={navItems} user={user} onLogout={handleLogout}>
@@ -141,7 +135,13 @@ export function ChangePasswordPage() {
   }
 
   return (
-    <StaffShell roleLabel={user.roles.join(', ')} navItems={navItems} topbarRight={logoutBtn}>
+    <StaffShell
+      roleLabel={getStaffRoleLabel(user)}
+      pageTitle="Đổi mật khẩu"
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+    >
       {content}
     </StaffShell>
   );

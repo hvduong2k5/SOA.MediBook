@@ -22,7 +22,7 @@ import {
   type BadgeTone,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
-import { getNavItemsForRole } from '@/features/auth/roles';
+import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { ictDayRange } from '@/lib/booking';
 import { generateUuid } from '@/lib/correlation';
@@ -342,9 +342,6 @@ export function ReceptionCheckInPage() {
   const topbarRight = (
     <div className="patient-header-actions">
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
@@ -385,9 +382,11 @@ export function ReceptionCheckInPage() {
 
   return (
     <StaffShell
-      roleLabel="Quầy tiếp đón"
-      contextLabel="Cơ sở: Đà Nẵng"
+      roleLabel={user ? getStaffRoleLabel(user) : 'Quầy tiếp đón'}
+      pageTitle="Tiếp nhận & check-in"
       navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
       topbarRight={topbarRight}
     >
       <PageHeader
