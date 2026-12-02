@@ -1,8 +1,11 @@
 import { http, HttpResponse } from 'msw';
 import { env } from '@/lib/env';
+import { generateUuid } from '@/lib/correlation';
 import type {
   Appointment,
   CancelAppointmentRequest,
+  CheckIn,
+  CheckInRequest,
   ConvertSlotReservationRequest,
   CreateAppointmentRequest,
   CreatePatientRequest,
@@ -10,6 +13,8 @@ import type {
   CurrentUser,
   LoginRequest,
   PatientProfile,
+  QueueTicket,
+  ReasonRequest,
   RefreshRequest,
   RegisterRequest,
   RescheduleAppointmentRequest,
@@ -39,6 +44,7 @@ import {
 import {
   mockAppointmentHistory,
   mockAppointments,
+  mockCheckIns,
   mockEmergencyContacts,
   mockEncounterDiagnoses,
   mockFollowUpRecommendations,
@@ -108,7 +114,55 @@ function canAccessAppointment(user: CurrentUser, apt: Appointment): boolean {
 }
 
 const mockSlotReservations: SlotReservation[] = [];
-const mockIdempotencyCache = new Map<string, Appointment | SlotReservation | PatientProfile>();
+const mockIdempotencyCache = new Map<
+  string,
+  Appointment | SlotReservation | PatientProfile | CheckIn
+>();
+
+const GRACE_MINUTES = 15;
+
+function localDateOf(value: Date | string): string {
+  const date = typeof value === 'string' ? new Date(value) : value;
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function appointmentStart(appointment: Appointment): Date {
+  return new Date(`${appointment.scheduledDate}T${appointment.startTime}:00`);
+}
+
+function minutesLate(appointment: Appointment): number {
+  return Math.floor((Date.now() - appointmentStart(appointment).getTime()) / 60_000);
+}
+
+function nextQueueNumber(): number {
+  return (
+    mockQueueTickets.reduce((max, ticket) => Math.max(max, ticket.ticketNumber), 0) + 1
+  );
+}
+
+function compareQueueTickets(a: QueueTicket, b: QueueTicket): number {
+  const byPriority = (b.priorityScore ?? 0) - (a.priorityScore ?? 0);
+  if (byPriority !== 0) return byPriority;
+  const byCheckedIn =
+    new Date(a.checkedInAt).getTime() - new Date(b.checkedInAt).getTime();
+  if (byCheckedIn !== 0) return byCheckedIn;
+  return a.ticketNumber - b.ticketNumber;
+}
+
+function queuePositionFor(doctorId: string | undefined, checkedInAt: string): number {
+  const day = localDateOf(checkedInAt);
+  return (
+    mockQueueTickets.filter(
+      (ticket) =>
+        ticket.doctorId === doctorId &&
+        (ticket.status === 'WAITING' || ticket.status === 'LATE') &&
+        localDateOf(ticket.checkedInAt) === day,
+    ).length + 1
+  );
+}
 
 function listDatesInclusive(fromDate: string, toDate: string, limit = 7): string[] {
   const dates: string[] = [];
@@ -1041,8 +1095,366 @@ export const handlers = [
         { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
+    const canViewTicket =
+      user.roles.includes('ADMIN') ||
+      (user.roles.includes('RECEPTIONIST') &&
+        (!ticket.branchId || !user.branchId || ticket.branchId === user.branchId)) ||
+      (user.roles.includes('DOCTOR') &&
+        (!ticket.doctorId || ticket.doctorId === user.doctorId));
+    if (!canViewTicket) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem phiếu hàng đợi này.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
     return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-get' });
   }),
+
+  http.get(`${base}/api/v1/queue-tickets`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const url = new URL(request.url);
+    const branchId = url.searchParams.get('branchId');
+    const doctorId = url.searchParams.get('doctorId');
+    const roomId = url.searchParams.get('roomId');
+    const status = url.searchParams.get('status');
+    const date = url.searchParams.get('date');
+    const page = Number(url.searchParams.get('page') ?? '1');
+    const pageSize = Number(url.searchParams.get('pageSize') ?? '20');
+
+    const items = mockQueueTickets
+      .filter((ticket) => {
+        if (user.roles.includes('ADMIN')) return true;
+        if (user.roles.includes('RECEPTIONIST')) {
+          return !user.branchId || ticket.branchId === user.branchId;
+        }
+        if (user.roles.includes('DOCTOR')) return ticket.doctorId === user.doctorId;
+        return ticket.patientId === user.patientId;
+      })
+      .filter(
+        (ticket) =>
+          (!branchId || ticket.branchId === branchId) &&
+          (!doctorId || ticket.doctorId === doctorId) &&
+          (!roomId || ticket.roomId === roomId) &&
+          (!status || ticket.status === status) &&
+          (!date || localDateOf(ticket.checkedInAt) === date),
+      )
+      .sort(compareQueueTickets);
+    const start = (Math.max(1, page) - 1) * pageSize;
+    return HttpResponse.json({
+      items: items.slice(start, start + pageSize),
+      page,
+      pageSize,
+      total: items.length,
+    });
+  }),
+
+  http.get(`${base}/api/v1/check-ins`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const url = new URL(request.url);
+    const branchId = url.searchParams.get('branchId');
+    const doctorId = url.searchParams.get('doctorId');
+    const date = url.searchParams.get('date');
+    const sort = url.searchParams.get('sort') ?? 'checkedInAt,asc';
+    const page = Number(url.searchParams.get('page') ?? '1');
+    const pageSize = Number(url.searchParams.get('pageSize') ?? '20');
+
+    const items = mockCheckIns
+      .filter((checkIn) => {
+        const apt = mockAppointments.find((a) => a.id === checkIn.appointmentId);
+        if (!apt || !canAccessAppointment(user, apt)) return false;
+        if (branchId && apt.branchId !== branchId) return false;
+        if (doctorId && apt.doctorId !== doctorId) return false;
+        if (date && localDateOf(checkIn.checkedInAt) !== date) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const delta =
+          new Date(a.checkedInAt).getTime() - new Date(b.checkedInAt).getTime();
+        return sort.endsWith('desc') ? -delta : delta;
+      });
+    const start = (Math.max(1, page) - 1) * pageSize;
+    return HttpResponse.json({
+      items: items.slice(start, start + pageSize),
+      page,
+      pageSize,
+      total: items.length,
+    });
+  }),
+
+  http.post(`${base}/api/v1/check-ins`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!user.roles.some((r) => r === 'RECEPTIONIST' || r === 'DOCTOR' || r === 'ADMIN')) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền check-in bệnh nhân.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const idempotencyKey = request.headers.get('idempotency-key');
+    if (!idempotencyKey) {
+      return HttpResponse.json(
+        {
+          status: 400,
+          code: 'VALIDATION_ERROR',
+          detail: 'Thiếu header Idempotency-Key.',
+        },
+        { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as CheckInRequest;
+    const cacheKey = `checkin:${user.id}:${idempotencyKey}`;
+    const cached = mockIdempotencyCache.get(cacheKey);
+    if (cached && 'checkInId' in cached) {
+      if (cached.appointmentId !== body.appointmentId) {
+        return HttpResponse.json(
+          {
+            status: 409,
+            code: 'IDEMPOTENCY_KEY_REUSED',
+            detail: 'Idempotency-Key đã dùng cho lịch hẹn khác.',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      return HttpResponse.json(
+        { data: cached, requestId: 'mock-req-checkin-replay' },
+        { status: 201 },
+      );
+    }
+
+    const apt = mockAppointments.find((a) => a.id === body.appointmentId);
+    if (!apt) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy lịch hẹn.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!canAccessAppointment(user, apt)) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Lịch hẹn ngoài phạm vi cơ sở được phân công.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (apt.status !== 'PENDING' && apt.status !== 'CONFIRMED') {
+      return HttpResponse.json(
+        {
+          status: 409,
+          code: 'INVALID_STATE_TRANSITION',
+          detail: 'Lịch hẹn không còn ở trạng thái có thể check-in.',
+        },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (mockCheckIns.some((checkIn) => checkIn.appointmentId === apt.id)) {
+      return HttpResponse.json(
+        {
+          status: 409,
+          code: 'INVALID_STATE_TRANSITION',
+          detail: 'Lịch hẹn đã được check-in.',
+        },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (localDateOf(new Date()) !== apt.scheduledDate) {
+      return HttpResponse.json(
+        {
+          status: 422,
+          code: 'GRACE_PERIOD_EXCEEDED',
+          detail: 'Chỉ được check-in trong ngày khám.',
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const late = minutesLate(apt);
+    if (late > GRACE_MINUTES) {
+      return HttpResponse.json(
+        {
+          status: 422,
+          code: 'GRACE_PERIOD_EXCEEDED',
+          detail: 'Bệnh nhân đến quá thời gian grace 15 phút; vui lòng tiếp nhận walk-in.',
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+
+    const arrivalType = late > 0 ? 'LATE_WITHIN_GRACE' : 'ON_TIME';
+    const checkedInAt = new Date().toISOString();
+    const doctorIndex = mockDoctors.findIndex((doctor) => doctor.id === apt.doctorId);
+    const prefix = String.fromCharCode(65 + Math.max(0, doctorIndex));
+    const ticketNumber = nextQueueNumber();
+    const position = queuePositionFor(apt.doctorId, checkedInAt);
+    const ticket: QueueTicket = {
+      queueTicketId: generateUuid(),
+      appointmentId: apt.id,
+      patientId: apt.patientId,
+      doctorId: apt.doctorId,
+      branchId: apt.branchId,
+      source: 'APPOINTMENT',
+      ticketCode: `${prefix}${String(ticketNumber).padStart(3, '0')}`,
+      ticketNumber,
+      priorityScore: arrivalType === 'ON_TIME' ? 300 : 200,
+      roomId: apt.roomId ?? null,
+      roomName: apt.roomName,
+      doctorName: apt.doctorName,
+      status: 'WAITING',
+      position,
+      estimatedWaitMinutes: (position - 1) * 15,
+      checkedInAt,
+    };
+    const checkIn: CheckIn = {
+      checkInId: generateUuid(),
+      appointmentId: apt.id,
+      patientId: apt.patientId,
+      checkedInAt,
+      checkInMethod: body.checkInMethod ?? 'RECEPTION',
+      arrivalType,
+      queueTicket: ticket,
+    };
+
+    apt.status = 'CHECKED_IN';
+    apt.queueTicketId = ticket.queueTicketId;
+    mockQueueTickets.push(ticket);
+    mockCheckIns.push(checkIn);
+    mockIdempotencyCache.set(cacheKey, checkIn);
+
+    return HttpResponse.json(
+      { data: checkIn, requestId: 'mock-req-checkin' },
+      { status: 201 },
+    );
+  }),
+
+  http.post(
+    `${base}/api/v1/queue-tickets/:queueTicketId/mark-late`,
+    async ({ request, params }) => {
+      const user = resolveUserFromToken(request.headers.get('authorization'));
+      if (!user) {
+        return HttpResponse.json(
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+          { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      const ticket = mockQueueTickets.find(
+        (t) => t.queueTicketId === String(params.queueTicketId),
+      );
+      if (!ticket) {
+        return HttpResponse.json(
+          { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy số thứ tự.' },
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (user.roles.includes('RECEPTIONIST') && user.branchId && ticket.branchId !== user.branchId) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Số thứ tự ngoài phạm vi cơ sở.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      const apt = ticket.appointmentId
+        ? mockAppointments.find((a) => a.id === ticket.appointmentId)
+        : undefined;
+      if (ticket.source !== 'APPOINTMENT' || !apt) {
+        return HttpResponse.json(
+          {
+            status: 409,
+            code: 'INVALID_STATE_TRANSITION',
+            detail: 'Chỉ đánh dấu trễ cho lượt khám có lịch hẹn.',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (ticket.status !== 'WAITING' && ticket.status !== 'CALLED') {
+        return HttpResponse.json(
+          {
+            status: 409,
+            code: 'INVALID_STATE_TRANSITION',
+            detail: 'Số thứ tự không còn ở trạng thái chờ.',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (minutesLate(apt) > GRACE_MINUTES) {
+        return HttpResponse.json(
+          {
+            status: 422,
+            code: 'GRACE_PERIOD_EXCEEDED',
+            detail: 'Đã quá thời gian grace 15 phút.',
+          },
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      await request.json().catch(() => ({} as ReasonRequest));
+      ticket.status = 'LATE';
+      ticket.priorityScore = 200;
+      return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-late' });
+    },
+  ),
+
+  http.post(
+    `${base}/api/v1/queue-tickets/:queueTicketId/mark-no-show`,
+    async ({ request, params }) => {
+      const user = resolveUserFromToken(request.headers.get('authorization'));
+      if (!user) {
+        return HttpResponse.json(
+          { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+          { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      const ticket = mockQueueTickets.find(
+        (t) => t.queueTicketId === String(params.queueTicketId),
+      );
+      if (!ticket) {
+        return HttpResponse.json(
+          { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy số thứ tự.' },
+          { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (user.roles.includes('RECEPTIONIST') && user.branchId && ticket.branchId !== user.branchId) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Số thứ tự ngoài phạm vi cơ sở.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      if (
+        ticket.status === 'COMPLETED' ||
+        ticket.status === 'CANCELLED' ||
+        ticket.status === 'NO_SHOW' ||
+        ticket.status === 'TRANSFERRED'
+      ) {
+        return HttpResponse.json(
+          {
+            status: 409,
+            code: 'INVALID_STATE_TRANSITION',
+            detail: 'Số thứ tự đã kết thúc, không thể đánh dấu không đến.',
+          },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      await request.json().catch(() => ({} as ReasonRequest));
+      ticket.status = 'NO_SHOW';
+      ticket.position = null;
+      ticket.estimatedWaitMinutes = null;
+      if (ticket.appointmentId) {
+        const apt = mockAppointments.find((a) => a.id === ticket.appointmentId);
+        if (apt) apt.status = 'EXPIRED';
+      }
+      return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-no-show' });
+    },
+  ),
 
   http.get(`${base}/api/v1/notifications`, ({ request }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
