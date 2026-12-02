@@ -152,6 +152,14 @@ const router = createBrowserRouter([
     ),
   },
   {
+    path: '/reception/walk-in',
+    element: (
+      <RouteGuard roles={['RECEPTIONIST']}>
+        <ReceptionWalkInPage />
+      </RouteGuard>
+    ),
+  },
+  {
     path: '/admin/catalog',
     element: (
       <RouteGuard roles={['ADMIN']}>
