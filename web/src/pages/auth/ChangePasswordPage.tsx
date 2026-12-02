@@ -134,7 +134,7 @@ export function ChangePasswordPage() {
 
   if (user.roles.includes('PATIENT') && user.roles.length === 1) {
     return (
-      <PatientShell navItems={navItems} headerRight={logoutBtn}>
+      <PatientShell navItems={navItems} user={user} onLogout={handleLogout}>
         {content}
       </PatientShell>
     );

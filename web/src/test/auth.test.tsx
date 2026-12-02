@@ -146,7 +146,8 @@ describe('Auth flow (#53)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Dashboard bệnh nhân' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+    await user.click(screen.getByRole('button', { name: 'Tài khoản bệnh nhân' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
     });

@@ -17,6 +17,7 @@ import { QueueTrackerPage } from '@/pages/patient/QueueTrackerPage';
 import { MedicalHistoryPage } from '@/pages/patient/MedicalHistoryPage';
 import { ReceptionPatientsPage } from '@/pages/reception/ReceptionPatientsPage';
 import { ReceptionBookingPage } from '@/pages/reception/ReceptionBookingPage';
+import { ReceptionCheckInPage } from '@/pages/reception/ReceptionCheckInPage';
 import { RoleLandingPage } from '@/pages/RoleLandingPage';
 
 /**
@@ -123,6 +124,14 @@ const router = createBrowserRouter([
           title="Bảng điều phối quầy tiếp nhận"
           subtitle="Check-in, tiếp nhận walk-in và điều phối hàng đợi"
         />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/reception/checkin',
+    element: (
+      <RouteGuard roles={['RECEPTIONIST']}>
+        <ReceptionCheckInPage />
       </RouteGuard>
     ),
   },

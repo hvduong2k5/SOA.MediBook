@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
@@ -52,7 +52,9 @@ describe('PatientDashboardPage (#56)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Dashboard bệnh nhân' }, { timeout: 3000 }),
     ).toBeInTheDocument();
-    expect(await screen.findByText(/BN-2026-0001/, {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(
+      await screen.findByText('Mã BN: BN-2026-0001', {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
     expect(await screen.findByText('A012')).toBeInTheDocument();
     expect(await screen.findByText('Xác nhận lịch hẹn')).toBeInTheDocument();
     expect(await screen.findByText(/Tăng huyết áp độ 1/)).toBeInTheDocument();
@@ -156,7 +158,8 @@ describe('PatientDashboardPage (#56)', () => {
 
     renderDashboard();
 
-    expect(await screen.findByText('Thông báo (1)')).toBeInTheDocument();
+    const nav = await screen.findByRole('navigation', { name: 'Cổng bệnh nhân' });
+    expect(await within(nav).findByText('1')).toBeInTheDocument();
     expect((await screen.findAllByText('#3')).length).toBeGreaterThanOrEqual(1);
 
     // Wait for SSE stream to open, then push SSE events
@@ -170,7 +173,7 @@ describe('PatientDashboardPage (#56)', () => {
       ),
     );
 
-    expect(await screen.findByText('Thông báo (2)')).toBeInTheDocument();
+    expect(await within(nav).findByText('2')).toBeInTheDocument();
     expect((await screen.findAllByText('#1')).length).toBeGreaterThanOrEqual(1);
   });
 });

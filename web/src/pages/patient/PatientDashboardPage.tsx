@@ -45,7 +45,9 @@ const QUEUE_STATUS_MAP: Record<
   CALLED: { label: 'Đã gọi số', tone: 'warning' },
   IN_PROGRESS: { label: 'Đang khám', tone: 'success' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
+  LATE: { label: 'Đến trễ', tone: 'warning' },
   NO_SHOW: { label: 'Vắng mặt', tone: 'danger' },
+  TRANSFERRED: { label: 'Chuyển tuyến', tone: 'neutral' },
   CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
 
@@ -120,19 +122,17 @@ export function PatientDashboardPage() {
 
   const headerRight = (
     <div className="patient-header-actions">
-      <StatusBadge
-        label={`Thông báo (${unreadCount})`}
-        tone={unreadCount > 0 ? 'warning' : 'neutral'}
-      />
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
   return (
-    <PatientShell navItems={navItems} headerRight={headerRight}>
+    <PatientShell
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      headerRight={headerRight}
+    >
       <div className="dashboard-hero">
         <PageHeader
           title="Dashboard bệnh nhân"

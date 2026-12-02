@@ -2,6 +2,7 @@ import type {
   AppNotification,
   Appointment,
   AppointmentHistoryEntry,
+  CheckIn,
   EmergencyContact,
   EncounterDiagnosis,
   FollowUpRecommendation,
@@ -22,6 +23,22 @@ export const DEMO_PATIENT_ID = '00000000-0000-4000-8000-000000000201';
 export const DEMO_PATIENT_USER_ID = '00000000-0000-4000-8000-000000000101';
 export const OTHER_PATIENT_ID = '00000000-0000-4000-8000-000000000299';
 export const OTHER_PATIENT_USER_ID = '00000000-0000-4000-8000-000000000199';
+
+function localDateIso(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function localTimePlus(minutes: number): string {
+  const date = new Date(Date.now() + minutes * 60_000);
+  const hour = String(date.getHours()).padStart(2, '0');
+  const minute = String(date.getMinutes()).padStart(2, '0');
+  return `${hour}:${minute}`;
+}
+
+const TODAY = localDateIso();
 
 export const mockPatientProfiles: PatientProfile[] = [
   {
@@ -164,6 +181,109 @@ export const mockAppointments: Appointment[] = [
     reason: 'Lịch của bệnh nhân khác (không được lộ)',
     status: 'CONFIRMED',
   },
+  {
+    id: '70000000-0000-4000-8000-000000000128',
+    appointmentCode: 'AP-00128',
+    patientId: DEMO_PATIENT_ID,
+    patientName: 'Nguyễn Văn Demo',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    specialtyName: 'Nội tổng quát',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    roomName: 'Phòng 101 - Tầng 1',
+    scheduledDate: TODAY,
+    startTime: localTimePlus(10),
+    endTime: localTimePlus(40),
+    source: 'ONLINE',
+    reason: 'Khám định kỳ',
+    status: 'CONFIRMED',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000131',
+    appointmentCode: 'AP-00131',
+    patientId: '00000000-0000-4000-8000-000000000202',
+    patientName: 'Trần Văn Nam',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    specialtyName: 'Nội tổng quát',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    roomName: 'Phòng 101 - Tầng 1',
+    scheduledDate: TODAY,
+    startTime: localTimePlus(20),
+    endTime: localTimePlus(50),
+    source: 'RECEPTION',
+    status: 'CONFIRMED',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000135',
+    appointmentCode: 'AP-00135',
+    patientId: '00000000-0000-4000-8000-000000000203',
+    patientName: 'Lê Thu Hà',
+    doctorId: '40000000-0000-4000-8000-000000000002',
+    doctorName: 'ThS. BS Trần Thu Hà',
+    specialtyName: 'Tim mạch',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    roomName: 'Phòng 202 - Tim mạch',
+    scheduledDate: TODAY,
+    startTime: localTimePlus(30),
+    endTime: localTimePlus(60),
+    source: 'ONLINE',
+    status: 'PENDING',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000199',
+    appointmentCode: 'AP-PAST',
+    patientId: DEMO_PATIENT_ID,
+    patientName: 'Nguyễn Văn Demo',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    specialtyName: 'Nội tổng quát',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    roomName: 'Phòng 101 - Tầng 1',
+    scheduledDate: TODAY,
+    startTime: localTimePlus(-60),
+    endTime: localTimePlus(-30),
+    source: 'ONLINE',
+    status: 'CONFIRMED',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000136',
+    appointmentCode: 'AP-LATE',
+    patientId: DEMO_PATIENT_ID,
+    patientName: 'Nguyễn Văn Demo',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    specialtyName: 'Nội tổng quát',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    roomName: 'Phòng 101 - Tầng 1',
+    scheduledDate: TODAY,
+    startTime: localTimePlus(-5),
+    endTime: localTimePlus(25),
+    source: 'ONLINE',
+    status: 'CONFIRMED',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000198',
+    appointmentCode: 'AP-OTHER-BRANCH',
+    patientId: OTHER_PATIENT_ID,
+    patientName: 'Trần Thị Người Lạ',
+    doctorId: '40000000-0000-4000-8000-000000000003',
+    doctorName: 'BS. Lê Quốc Bảo',
+    specialtyName: 'Nhi khoa',
+    branchId: '20000000-0000-4000-8000-000000000002',
+    branchName: 'Cơ sở 2 — Cầu Giấy, Hà Nội',
+    roomName: 'Phòng 203',
+    scheduledDate: TODAY,
+    startTime: localTimePlus(10),
+    endTime: localTimePlus(40),
+    source: 'ONLINE',
+    status: 'CONFIRMED',
+  },
 ];
 
 export const mockAppointmentHistory: AppointmentHistoryEntry[] = [
@@ -216,6 +336,8 @@ export const mockQueueTickets: QueueTicket[] = [
     checkedInAt: new Date().toISOString(),
   },
 ];
+
+export const mockCheckIns: CheckIn[] = [];
 
 export const mockNotifications: AppNotification[] = [
   {

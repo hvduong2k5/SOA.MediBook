@@ -1,6 +1,12 @@
 import { apiClient } from '@/api/client';
+import { generateUuid } from '@/lib/correlation';
 import type { DataEnvelope, PaginatedResponse } from '@/types/common';
-import type { QueueTicket } from '@/api/types';
+import type {
+  CheckIn,
+  CheckInRequest,
+  QueueTicket,
+  ReasonRequest,
+} from '@/api/types';
 
 export const queueApi = {
   listMyQueueTickets(params?: {
@@ -16,9 +22,82 @@ export const queueApi = {
     );
   },
 
+  listQueueTickets(params?: {
+    branchId?: string;
+    doctorId?: string;
+    roomId?: string;
+    status?: string;
+    date?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<PaginatedResponse<QueueTicket>> {
+    const search = new URLSearchParams();
+    if (params?.branchId) search.set('branchId', params.branchId);
+    if (params?.doctorId) search.set('doctorId', params.doctorId);
+    if (params?.roomId) search.set('roomId', params.roomId);
+    if (params?.status) search.set('status', params.status);
+    if (params?.date) search.set('date', params.date);
+    if (params?.page) search.set('page', String(params.page));
+    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    const qs = search.toString();
+    return apiClient.get<PaginatedResponse<QueueTicket>>(
+      `/api/v1/queue-tickets${qs ? `?${qs}` : ''}`,
+    );
+  },
+
   getQueueTicket(queueTicketId: string): Promise<DataEnvelope<QueueTicket>> {
     return apiClient.get<DataEnvelope<QueueTicket>>(
       `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}`,
+    );
+  },
+
+  listCheckIns(params?: {
+    branchId?: string;
+    doctorId?: string;
+    date?: string;
+    page?: number;
+    pageSize?: number;
+    sort?: string;
+  }): Promise<PaginatedResponse<CheckIn>> {
+    const search = new URLSearchParams();
+    if (params?.branchId) search.set('branchId', params.branchId);
+    if (params?.doctorId) search.set('doctorId', params.doctorId);
+    if (params?.date) search.set('date', params.date);
+    if (params?.page) search.set('page', String(params.page));
+    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    if (params?.sort) search.set('sort', params.sort);
+    const qs = search.toString();
+    return apiClient.get<PaginatedResponse<CheckIn>>(
+      `/api/v1/check-ins${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  checkInPatient(
+    payload: CheckInRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<DataEnvelope<CheckIn>> {
+    return apiClient.post<DataEnvelope<CheckIn>>('/api/v1/check-ins', payload, {
+      idempotencyKey,
+    });
+  },
+
+  markQueueTicketLate(
+    queueTicketId: string,
+    payload: ReasonRequest = {},
+  ): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/mark-late`,
+      payload,
+    );
+  },
+
+  markQueueTicketNoShow(
+    queueTicketId: string,
+    payload: ReasonRequest = {},
+  ): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/mark-no-show`,
+      payload,
     );
   },
 };

@@ -53,7 +53,12 @@ export function RoleLandingPage({ title, subtitle, shell }: RoleLandingPageProps
 
   if (shell === 'patient') {
     return (
-      <PatientShell navItems={navItems} headerRight={headerActions}>
+      <PatientShell
+        navItems={navItems}
+        user={user}
+        onLogout={handleLogout}
+        headerRight={<RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />}
+      >
         {body}
       </PatientShell>
     );

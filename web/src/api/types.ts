@@ -211,7 +211,8 @@ export type AppointmentStatus =
   | 'IN_PROGRESS'
   | 'COMPLETED'
   | 'CANCELLED'
-  | 'NO_SHOW';
+  | 'NO_SHOW'
+  | 'EXPIRED';
 
 export interface Appointment {
   id: string;
@@ -223,6 +224,7 @@ export interface Appointment {
   specialtyName?: string;
   branchId: string;
   branchName?: string;
+  roomId?: string | null;
   roomName?: string;
   scheduledDate: string; // YYYY-MM-DD
   startTime: string; // HH:mm
@@ -230,6 +232,7 @@ export interface Appointment {
   source?: 'ONLINE' | 'RECEPTION';
   reason?: string;
   status: AppointmentStatus;
+  queueTicketId?: string | null;
 }
 
 export interface AppointmentHistoryEntry {
@@ -255,26 +258,61 @@ export interface CancelAppointmentRequest {
   reason: string;
 }
 
+export type QueueTicketSource = 'APPOINTMENT' | 'WALK_IN';
+
 export type QueueTicketStatus =
   | 'WAITING'
   | 'CALLED'
   | 'IN_PROGRESS'
   | 'COMPLETED'
+  | 'LATE'
   | 'NO_SHOW'
+  | 'TRANSFERRED'
   | 'CANCELLED';
 
 export interface QueueTicket {
   queueTicketId: string;
+  appointmentId?: string | null;
   patientId: string;
+  doctorId?: string;
+  branchId?: string;
+  source?: QueueTicketSource;
   ticketCode: string;
   ticketNumber: number;
   priorityScore?: number;
+  roomId?: string | null;
   roomName?: string;
   doctorName?: string;
   status: QueueTicketStatus;
   position: number | null;
   estimatedWaitMinutes: number | null;
   checkedInAt: string;
+  calledAt?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+}
+
+export type CheckInMethod = 'ONLINE' | 'RECEPTION' | 'SELF_SERVICE';
+export type ArrivalType = 'ON_TIME' | 'LATE_WITHIN_GRACE';
+
+export interface CheckIn {
+  checkInId: string;
+  appointmentId: string;
+  patientId: string;
+  checkedInAt: string;
+  checkInMethod: CheckInMethod;
+  arrivalType: ArrivalType;
+  queueTicket: QueueTicket;
+  createdAt?: string;
+}
+
+export interface CheckInRequest {
+  appointmentId: string;
+  checkInMethod?: CheckInMethod;
+}
+
+export interface ReasonRequest {
+  reason?: string;
 }
 
 export interface AppNotification {
