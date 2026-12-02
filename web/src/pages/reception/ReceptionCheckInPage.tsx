@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { appointmentsApi } from '@/api/endpoints/appointments';
 import { patientsApi } from '@/api/endpoints/patients';
 import { queueApi } from '@/api/endpoints/queue';
-import type { Appointment, AppointmentStatus, CheckIn } from '@/api/types';
+import type { Appointment, AppointmentStatus, CheckIn, QueueTicket } from '@/api/types';
 import {
   Alert,
   Button,
   EmptyState,
   ErrorState,
+  FormField,
   Input,
+  Modal,
   PageHeader,
   RealtimeConnectionBadge,
   Skeleton,
@@ -27,8 +29,15 @@ import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
 
-const STATUS_META: Record<AppointmentStatus, { label: string; tone: BadgeTone }> = {
-  PENDING: { label: 'Chờ xác nhận', tone: 'warning' },
+const GRACE_MINUTES = 15;
+
+function minutesSinceStart(appointment: Appointment): number {
+  const start = new Date(`${appointment.scheduledDate}T${appointment.startTime}:00`);
+  if (Number.isNaN(start.getTime())) return 0;
+  return Math.floor((Date.now() - start.getTime()) / 60_000);
+}
+
+const STATUS_META: Record<AppointmentStatus, { label: string; tone: BadgeTone }> = {  PENDING: { label: 'Chờ xác nhận', tone: 'warning' },
   CONFIRMED: { label: 'Đã xác nhận', tone: 'info' },
   CHECKED_IN: { label: 'Đã check-in', tone: 'success' },
   IN_PROGRESS: { label: 'Đang khám', tone: 'info' },
@@ -80,9 +89,15 @@ export function ReceptionCheckInPage() {
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checkInResult, setCheckInResult] = useState<CheckIn | null>(null);
+  const [existingTicket, setExistingTicket] = useState<QueueTicket | null>(null);
   const [alreadyCheckedIn, setAlreadyCheckedIn] = useState(false);
   const [checkInError, setCheckInError] = useState<string | null>(null);
+  const [walkInSuggested, setWalkInSuggested] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(() => generateUuid());
+  const [reasonAction, setReasonAction] = useState<'late' | 'no-show' | null>(null);
+  const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const [ticketError, setTicketError] = useState<string | null>(null);
   const inFlightRef = useRef(false);
 
   const appointmentsQuery = useQuery({
@@ -152,10 +167,42 @@ export function ReceptionCheckInPage() {
 
   useEffect(() => {
     setCheckInResult(null);
+    setExistingTicket(null);
     setAlreadyCheckedIn(false);
     setCheckInError(null);
+    setWalkInSuggested(false);
+    setTicketError(null);
+    setReasonAction(null);
+    setReason('');
+    setReasonError(null);
     setIdempotencyKey(generateUuid());
   }, [selectedId]);
+
+  useEffect(() => {
+    const ticketId = selectedAppointment?.queueTicketId;
+    if (!ticketId) {
+      setExistingTicket(null);
+      return;
+    }
+    let cancelled = false;
+    queueApi
+      .getQueueTicket(ticketId)
+      .then((response) => {
+        if (!cancelled) setExistingTicket(response.data);
+      })
+      .catch(() => {
+        if (!cancelled) setExistingTicket(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAppointment?.queueTicketId]);
+
+  const activeTicket = checkInResult?.queueTicket ?? existingTicket;
+  const minutesLate =
+    selectedAppointment !== null ? minutesSinceStart(selectedAppointment) : 0;
+  const graceExceeded = minutesLate > GRACE_MINUTES;
+  const isLateWithinGrace = minutesLate > 0 && !graceExceeded;
 
   const checkInMutation = useMutation({
     mutationFn: (appointmentId: string) =>
@@ -167,6 +214,7 @@ export function ReceptionCheckInPage() {
       setCheckInResult(response.data);
       setAlreadyCheckedIn(false);
       setCheckInError(null);
+      setWalkInSuggested(false);
       void queryClient.invalidateQueries({
         queryKey: ['reception', 'checkin', 'appointments'],
       });
@@ -196,6 +244,13 @@ export function ReceptionCheckInPage() {
         );
         return;
       }
+      if (error instanceof ApiError && error.code === 'GRACE_PERIOD_EXCEEDED') {
+        setWalkInSuggested(true);
+        setCheckInError(
+          'Bệnh nhân đã quá 15 phút grace period kể từ giờ hẹn nên không thể check-in theo lịch. Vui lòng tiếp nhận theo hình thức walk-in.',
+        );
+        return;
+      }
       setCheckInError(
         error instanceof ApiError
           ? error.message
@@ -213,6 +268,68 @@ export function ReceptionCheckInPage() {
         inFlightRef.current = false;
       },
     });
+  };
+
+  const applyTicketUpdate = (ticket: QueueTicket) => {
+    setExistingTicket(ticket);
+    setCheckInResult((previous) =>
+      previous ? { ...previous, queueTicket: ticket } : previous,
+    );
+  };
+
+  const closeReasonModal = () => {
+    setReasonAction(null);
+    setReason('');
+    setReasonError(null);
+  };
+
+  const lateMutation = useMutation({
+    mutationFn: (payload: { ticketId: string; reason: string }) =>
+      queueApi.markQueueTicketLate(payload.ticketId, { reason: payload.reason }),
+    onSuccess: (response) => {
+      applyTicketUpdate(response.data);
+      setTicketError(null);
+      closeReasonModal();
+    },
+    onError: (error) => {
+      setTicketError(
+        error instanceof ApiError
+          ? error.message
+          : 'Không thể đánh dấu bệnh nhân đến trễ.',
+      );
+    },
+  });
+
+  const noShowMutation = useMutation({
+    mutationFn: (payload: { ticketId: string; reason: string }) =>
+      queueApi.markQueueTicketNoShow(payload.ticketId, { reason: payload.reason }),
+    onSuccess: (response) => {
+      applyTicketUpdate(response.data);
+      setTicketError(null);
+      closeReasonModal();
+    },
+    onError: (error) => {
+      setTicketError(
+        error instanceof ApiError
+          ? error.message
+          : 'Không thể đánh dấu bệnh nhân không đến.',
+      );
+    },
+  });
+
+  const handleReasonSubmit = () => {
+    if (!activeTicket || !reasonAction) return;
+    const trimmed = reason.trim();
+    if (!trimmed) {
+      setReasonError('Vui lòng nhập lý do.');
+      return;
+    }
+    setReasonError(null);
+    if (reasonAction === 'late') {
+      lateMutation.mutate({ ticketId: activeTicket.queueTicketId, reason: trimmed });
+    } else {
+      noShowMutation.mutate({ ticketId: activeTicket.queueTicketId, reason: trimmed });
+    }
   };
 
   const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
@@ -458,22 +575,57 @@ export function ReceptionCheckInPage() {
               </ul>
 
               <div className="reception-checkin-panel__status">
-                {isVerified ? (
+                {graceExceeded ? (
+                  <StatusBadge label="Quá grace period" tone="danger" />
+                ) : isLateWithinGrace ? (
+                  <StatusBadge label="Trong grace period" tone="warning" />
+                ) : isVerified ? (
                   <StatusBadge label="Sẵn sàng check-in" tone="success" />
                 ) : (
                   <StatusBadge label="Cần kiểm tra lại" tone="warning" />
                 )}
               </div>
 
+              {graceExceeded && (
+                <Alert tone="warning" title="Đã quá 15 phút grace period">
+                  Bệnh nhân đến sau thời gian grace nên không thể check-in theo lịch.{' '}
+                  <Link to="/reception/queue">Tiếp nhận walk-in</Link> để giữ chỗ trong hàng đợi.
+                </Alert>
+              )}
+
+              {isLateWithinGrace && (
+                <Alert tone="warning" title="Bệnh nhân đến trễ">
+                  Đã qua giờ hẹn nhưng vẫn trong 15 phút grace. Có thể check-in; hệ thống ghi nhận
+                  trạng thái LATE_WITHIN_GRACE và ưu tiên sau bệnh nhân đúng giờ.
+                </Alert>
+              )}
+
               {checkInError && (
                 <Alert tone="danger" title="Không thể check-in">
                   {checkInError}
+                  {walkInSuggested && (
+                    <>
+                      {' '}
+                      <Link to="/reception/queue">Tiếp nhận walk-in</Link>
+                    </>
+                  )}
+                </Alert>
+              )}
+
+              {ticketError && (
+                <Alert tone="danger" title="Không thể cập nhật số thứ tự">
+                  {ticketError}
                 </Alert>
               )}
 
               <Button
                 type="button"
-                disabled={!isVerified || checkInMutation.isPending || Boolean(checkInResult)}
+                disabled={
+                  !isVerified ||
+                  graceExceeded ||
+                  checkInMutation.isPending ||
+                  Boolean(activeTicket)
+                }
                 onClick={handleCheckIn}
               >
                 {checkInMutation.isPending ? 'Đang check-in…' : 'Xác nhận check-in'}
@@ -483,21 +635,21 @@ export function ReceptionCheckInPage() {
                 bấm nhiều lần.
               </p>
 
-              {checkInResult && (
+              {activeTicket && (
                 <div className="reception-checkin-ticket" aria-label="Sau check-in">
                   <h3 className="reception-checkin-ticket__title">SAU CHECK-IN</h3>
                   {alreadyCheckedIn && (
                     <Alert tone="info">Lịch hẹn đã được check-in trước đó.</Alert>
                   )}
                   <p className="reception-checkin-ticket__code">
-                    {`Phiếu ${checkInResult.queueTicket.ticketCode} · ${checkInResult.queueTicket.status}${
-                      checkInResult.queueTicket.position !== null
-                        ? ` · Vị trí ${String(checkInResult.queueTicket.position).padStart(2, '0')}`
+                    {`Phiếu ${activeTicket.ticketCode} · ${activeTicket.status}${
+                      activeTicket.position !== null
+                        ? ` · Vị trí ${String(activeTicket.position).padStart(2, '0')}`
                         : ''
                     }`}
                   </p>
                   <p className="reception-checkin-ticket__room">
-                    {checkInResult.queueTicket.roomName ?? 'Chưa xếp phòng'}
+                    {activeTicket.roomName ?? 'Chưa xếp phòng'}
                   </p>
                   <div className="reception-checkin-ticket__actions">
                     <Button type="button" variant="outline" onClick={() => window.print()}>
@@ -507,6 +659,38 @@ export function ReceptionCheckInPage() {
                       Xem hàng đợi realtime
                     </Button>
                   </div>
+
+                  {(activeTicket.status === 'WAITING' || activeTicket.status === 'LATE') && (
+                    <div className="reception-checkin-ticket__queue-actions">
+                      {!graceExceeded && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setReason('');
+                            setReasonError(null);
+                            setReasonAction('late');
+                          }}
+                        >
+                          Đánh dấu đến trễ
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!graceExceeded}
+                        onClick={() => {
+                          setReason('');
+                          setReasonError(null);
+                          setReasonAction('no-show');
+                        }}
+                      >
+                        Đánh dấu không đến
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -514,22 +698,66 @@ export function ReceptionCheckInPage() {
         </section>
       </div>
 
-      {checkInResult && (
+      {activeTicket && (
         <div className="reception-print-sheet" aria-hidden="true">
           <h2>Phiếu số thứ tự — MediBook</h2>
-          <p>Số thứ tự: {checkInResult.queueTicket.ticketCode}</p>
+          <p>Số thứ tự: {activeTicket.ticketCode}</p>
           <p>Bệnh nhân: {selectedAppointment?.patientName ?? 'Bệnh nhân'}</p>
-          <p>Bác sĩ: {selectedAppointment?.doctorName ?? checkInResult.queueTicket.doctorName}</p>
-          <p>Phòng: {checkInResult.queueTicket.roomName ?? 'Chưa xếp phòng'}</p>
+          <p>Bác sĩ: {selectedAppointment?.doctorName ?? activeTicket.doctorName}</p>
+          <p>Phòng: {activeTicket.roomName ?? 'Chưa xếp phòng'}</p>
           <p>
             Vị trí:{' '}
-            {checkInResult.queueTicket.position !== null
-              ? String(checkInResult.queueTicket.position).padStart(2, '0')
+            {activeTicket.position !== null
+              ? String(activeTicket.position).padStart(2, '0')
               : '—'}
           </p>
-          <p>Thời gian check-in: {new Date(checkInResult.checkedInAt).toLocaleString('vi-VN')}</p>
+          <p>
+            Thời gian check-in:{' '}
+            {new Date(checkInResult?.checkedInAt ?? activeTicket.checkedInAt).toLocaleString(
+              'vi-VN',
+            )}
+          </p>
         </div>
       )}
+
+      <Modal
+        open={reasonAction !== null}
+        title={
+          reasonAction === 'late'
+            ? 'Đánh dấu bệnh nhân đến trễ'
+            : 'Đánh dấu bệnh nhân không đến'
+        }
+        onClose={closeReasonModal}
+        footer={
+          <>
+            <Button type="button" variant="outline" onClick={closeReasonModal}>
+              Hủy
+            </Button>
+            <Button
+              type="button"
+              onClick={handleReasonSubmit}
+              disabled={lateMutation.isPending || noShowMutation.isPending}
+            >
+              Xác nhận
+            </Button>
+          </>
+        }
+      >
+        <FormField id="checkin-reason" label="Lý do" required error={reasonError ?? undefined}>
+          <Input
+            id="checkin-reason"
+            aria-label="Lý do"
+            value={reason}
+            maxLength={500}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder={
+              reasonAction === 'late'
+                ? 'VD: Bệnh nhân kẹt xe, đến muộn 10 phút'
+                : 'VD: Bệnh nhân không có mặt khi gọi số'
+            }
+          />
+        </FormField>
+      </Modal>
     </StaffShell>
   );
 }

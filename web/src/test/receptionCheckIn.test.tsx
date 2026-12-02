@@ -10,6 +10,7 @@ import { tokenStore } from '@/api/tokenStore';
 import { AppProviders } from '@/app/providers';
 import { RouteGuard } from '@/features/auth/RouteGuard';
 import { ReceptionCheckInPage } from '@/pages/reception/ReceptionCheckInPage';
+import { mockAppointments } from '@/mocks/fixtures/patientDashboard';
 
 function renderPage() {
   tokenStore.setTokens({
@@ -243,5 +244,179 @@ describe('ReceptionCheckInPage (#65) — check-in & phiếu số thứ tự', ()
 
     expect(await screen.findByText(/đã được check-in trước đó/)).toBeInTheDocument();
     expect(screen.getByText(/Phiếu A012/)).toBeInTheDocument();
+  });
+});
+
+describe('ReceptionCheckInPage (#65) — grace, trễ & không đến', () => {
+  it('chặn check-in khi quá 15 phút và đề xuất tiếp nhận walk-in', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('AP-PAST');
+
+    await user.click(screen.getByRole('button', { name: 'AP-PAST' }));
+
+    const panel = screen.getByRole('region', { name: 'Xác minh & check-in' });
+    expect(within(panel).getByText(/quá 15 phút/)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Xác nhận check-in' })).toBeDisabled();
+    expect(within(panel).getByRole('link', { name: 'Tiếp nhận walk-in' })).toHaveAttribute(
+      'href',
+      '/reception/queue',
+    );
+  });
+
+  it('cảnh báo đến trễ trong grace nhưng vẫn cho check-in', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('AP-LATE');
+
+    await user.click(screen.getByRole('button', { name: 'AP-LATE' }));
+
+    const panel = screen.getByRole('region', { name: 'Xác minh & check-in' });
+    expect(within(panel).getByText(/đến trễ/)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Xác nhận check-in' })).toBeEnabled();
+  });
+
+  it('map lỗi 422 GRACE_PERIOD_EXCEEDED từ server sang hướng dẫn walk-in', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/check-ins`, () =>
+        HttpResponse.json(
+          {
+            status: 422,
+            code: 'GRACE_PERIOD_EXCEEDED',
+            detail: 'Bệnh nhân đến quá grace period.',
+          },
+          { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+
+    renderPage();
+    await screen.findByText('AP-00128');
+    await user.click(screen.getByRole('button', { name: 'AP-00128' }));
+    await user.click(screen.getByRole('button', { name: 'Xác nhận check-in' }));
+
+    expect(await screen.findByText(/quá 15 phút/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Tiếp nhận walk-in' })).toBeInTheDocument();
+    expect(screen.queryByText(/Phiếu /)).not.toBeInTheDocument();
+  });
+
+  it('đánh dấu đến trễ bắt buộc nhập lý do và gửi đúng payload', async () => {
+    const user = userEvent.setup();
+    let lateBody: Record<string, unknown> | null = null;
+
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/check-ins`, () =>
+        HttpResponse.json(
+          {
+            data: {
+              checkInId: 'a0000000-0000-4000-8000-0000000000c3',
+              appointmentId: APPOINTMENT_ID,
+              patientId: '00000000-0000-4000-8000-000000000201',
+              checkedInAt: new Date().toISOString(),
+              checkInMethod: 'RECEPTION',
+              arrivalType: 'LATE_WITHIN_GRACE',
+              queueTicket: makeTicket(),
+            },
+          },
+          { status: 201 },
+        ),
+      ),
+      http.post(
+        `${env.VITE_API_BASE_URL}/api/v1/queue-tickets/:queueTicketId/mark-late`,
+        async ({ request }) => {
+          lateBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({
+            data: makeTicket({ status: 'LATE', priorityScore: 200 }),
+            requestId: 'mock-req-late',
+          });
+        },
+      ),
+    );
+
+    renderPage();
+    await screen.findByText('AP-00128');
+    await user.click(screen.getByRole('button', { name: 'AP-00128' }));
+    await user.click(screen.getByRole('button', { name: 'Xác nhận check-in' }));
+    await screen.findByText(/Phiếu A100/);
+
+    await user.click(screen.getByRole('button', { name: 'Đánh dấu đến trễ' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+    expect(await within(dialog).findByText('Vui lòng nhập lý do.')).toBeInTheDocument();
+
+    await user.type(within(dialog).getByLabelText('Lý do'), 'Kẹt xe');
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+
+    await waitFor(() => expect(lateBody).toEqual({ reason: 'Kẹt xe' }));
+    expect(await screen.findByText(/Phiếu A100 · LATE/)).toBeInTheDocument();
+  });
+
+  it('chỉ bật đánh dấu không đến sau grace và hiện phiếu đã check-in trước đó', async () => {
+    const user = userEvent.setup();
+    let noShowBody: Record<string, unknown> | null = null;
+    const pastAppointment = mockAppointments.find((item) => item.appointmentCode === 'AP-PAST')!;
+
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/appointments`, () =>
+        HttpResponse.json({
+          items: [
+            {
+              ...pastAppointment,
+              status: 'CHECKED_IN',
+              queueTicketId: '80000000-0000-4000-8000-0000000000bb',
+            },
+          ],
+          page: 1,
+          pageSize: 50,
+          total: 1,
+        }),
+      ),
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets/:queueTicketId`, () =>
+        HttpResponse.json({
+          data: makeTicket({
+            queueTicketId: '80000000-0000-4000-8000-0000000000bb',
+            ticketCode: 'C050',
+            ticketNumber: 50,
+            position: 2,
+          }),
+          requestId: 'mock-req-queue-old',
+        }),
+      ),
+      http.post(
+        `${env.VITE_API_BASE_URL}/api/v1/queue-tickets/:queueTicketId/mark-no-show`,
+        async ({ request }) => {
+          noShowBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({
+            data: makeTicket({
+              queueTicketId: '80000000-0000-4000-8000-0000000000bb',
+              ticketCode: 'C050',
+              ticketNumber: 50,
+              status: 'NO_SHOW',
+              position: null,
+            }),
+            requestId: 'mock-req-no-show',
+          });
+        },
+      ),
+    );
+
+    renderPage();
+    await screen.findByText('AP-PAST');
+    await user.click(screen.getByRole('button', { name: 'AP-PAST' }));
+
+    expect(await screen.findByText(/Phiếu C050/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Đánh dấu đến trễ' })).not.toBeInTheDocument();
+
+    const noShowButton = screen.getByRole('button', { name: 'Đánh dấu không đến' });
+    expect(noShowButton).toBeEnabled();
+    await user.click(noShowButton);
+
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Lý do'), 'Không đến');
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
+
+    await waitFor(() => expect(noShowBody).toEqual({ reason: 'Không đến' }));
+    expect(await screen.findByText(/Phiếu C050 · NO_SHOW/)).toBeInTheDocument();
   });
 });
