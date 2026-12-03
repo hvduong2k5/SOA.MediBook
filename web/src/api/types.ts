@@ -135,16 +135,86 @@ export interface DoctorSpecialty {
   isPrimary: boolean;
 }
 
+export type DoctorScheduleStatus = 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+export type DoctorLeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
 export interface DoctorSchedule {
   scheduleId: string;
   doctorId: string;
   specialtyId?: string;
   branchId: string;
   roomId?: string;
+  shiftId?: string;
   startsAt: string; // ISO date-time UTC
   endsAt: string; // ISO date-time UTC
-  status: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+  status: DoctorScheduleStatus;
   publishedAt?: string;
+}
+
+export interface DoctorLeave {
+  leaveId: string;
+  doctorId: string;
+  startsAt: string;
+  endsAt: string;
+  reason?: string;
+  status: DoctorLeaveStatus;
+  requestedByUserId?: string;
+  reviewedByUserId?: string;
+  reviewedAt?: string;
+}
+
+export interface CreateDoctorScheduleRequest {
+  doctorId: string;
+  specialtyId: string;
+  branchId: string;
+  roomId?: string;
+  shiftId?: string;
+  startsAt: string;
+  endsAt: string;
+  status?: DoctorScheduleStatus;
+}
+
+export interface PatchDoctorScheduleRequest {
+  doctorId?: string;
+  specialtyId?: string;
+  branchId?: string;
+  roomId?: string;
+  shiftId?: string;
+  startsAt?: string;
+  endsAt?: string;
+  status?: DoctorScheduleStatus;
+}
+
+export interface CreateDoctorLeaveRequest {
+  doctorId: string;
+  startsAt: string;
+  endsAt: string;
+  reason?: string;
+  status?: 'PENDING';
+}
+
+export interface PatchDoctorLeaveRequest {
+  doctorId?: string;
+  startsAt?: string;
+  endsAt?: string;
+  reason?: string;
+  status?: DoctorLeaveStatus;
+}
+
+export interface LeaveDecisionRequest {
+  decision: 'APPROVED' | 'REJECTED';
+  reason?: string;
+}
+
+export interface WorkShift {
+  shiftId: string;
+  branchId: string;
+  shiftCode: string;
+  shiftName: string;
+  startsAtTime: string;
+  endsAtTime: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
 }
 
 export interface PatientProfile {
