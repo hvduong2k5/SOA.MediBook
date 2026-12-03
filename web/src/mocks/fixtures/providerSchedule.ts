@@ -216,3 +216,18 @@ export function resetProviderScheduleFixtures(): void {
   leaves = [];
   seeded = false;
 }
+
+export function fixedSchedule(overrides?: Partial<DoctorSchedule>): DoctorSchedule {
+  const defaultSchedule: DoctorSchedule = {
+    scheduleId: '00000000-0000-4000-8000-000000000001',
+    doctorId: PROVIDER_SCHEDULE_DOCTOR_AN_ID,
+    branchId: PROVIDER_SCHEDULE_BRANCH_ID,
+    specialtyId: PROVIDER_SCHEDULE_SPECIALTY_ID,
+    roomId: PROVIDER_SCHEDULE_ROOM_ID,
+    shiftId: PROVIDER_SCHEDULE_SHIFT_AM_ID,
+    startsAt: ictDateTimeUtc(ictToday(), '08:00'),
+    endsAt: ictDateTimeUtc(addDaysIso(ictToday(), 1), '00:00'),
+    status: 'PUBLISHED',
+  };
+  return { ...defaultSchedule, ...overrides };
+}

@@ -13,6 +13,8 @@ import {
   PROVIDER_SCHEDULE_BRANCH_ID,
   PROVIDER_SCHEDULE_DOCTOR_AN_ID,
   PROVIDER_SCHEDULE_DOCTOR_HA_ID,
+  PROVIDER_SCHEDULE_SPECIALTY_ID,
+  fixedSchedule,
   resetProviderScheduleFixtures,
 } from '@/mocks/fixtures/providerSchedule';
 import {
@@ -193,5 +195,178 @@ describe('DoctorSchedulesPage (#68)', () => {
     );
     renderPage('mock-access:doctor.demo@medibook.local');
     expect(await screen.findByText('Tài khoản chưa được gán cơ sở')).toBeInTheDocument();
+  });
+
+  it('tạo nháp: gửi đúng UTC, specialty và Idempotency-Key', async () => {
+    let captured: { body: unknown; key: string | null } | null = null;
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, async ({ request }) => {
+        captured = { body: await request.json(), key: request.headers.get('idempotency-key') };
+        return HttpResponse.json(
+          { data: { ...fixedSchedule(), scheduleId: 'bbbbbbbb-0000-4000-8000-000000000001' } },
+          { status: 201 },
+        );
+      }),
+    );
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await screen.findByTestId('schedule-form');
+    await userEvent.selectOptions(
+      screen.getByLabelText('Ca làm việc'),
+      screen.getByRole('option', { name: 'Ca sáng 08:00–12:00' }),
+    );
+    fireEvent.change(screen.getByLabelText('Ngày áp dụng'), { target: { value: '2026-12-10' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+
+    await waitFor(() => expect(captured).not.toBeNull());
+    expect(captured!.key).toBeTruthy();
+    expect(captured!.body).toMatchObject({
+      doctorId: PROVIDER_SCHEDULE_DOCTOR_AN_ID,
+      branchId: PROVIDER_SCHEDULE_BRANCH_ID,
+      specialtyId: PROVIDER_SCHEDULE_SPECIALTY_ID,
+      startsAt: '2026-12-10T01:00:00.000Z',
+      endsAt: '2026-12-10T05:00:00.000Z',
+      status: 'DRAFT',
+    });
+  });
+
+  it('lưu & phát hành gọi create rồi publish đúng scheduleId', async () => {
+    const createdId = 'bbbbbbbb-0000-4000-8000-000000000002';
+    const calls: string[] = [];
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, async () => {
+        calls.push('create');
+        return HttpResponse.json({ data: { ...fixedSchedule(), scheduleId: createdId } }, { status: 201 });
+      }),
+      http.post(
+        `${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/${createdId}/publish`,
+        () => {
+          calls.push(`publish:${createdId}`);
+          return HttpResponse.json({ data: { ...fixedSchedule(), scheduleId: createdId, status: 'PUBLISHED' } });
+        },
+      ),
+    );
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await screen.findByTestId('schedule-form');
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu & phát hành' }));
+    await waitFor(() => expect(calls).toEqual(['create', `publish:${createdId}`]));
+  });
+
+  it('cancel thiếu lý do bị chặn, có lý do gửi reason và lịch biến khỏi lưới', async () => {
+    const schedule = fixedSchedule({ status: 'PUBLISHED' });
+    let cancelled = false;
+    let cancelBody: { reason?: string } | null = null;
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
+        HttpResponse.json({
+          items: cancelled ? [] : [schedule],
+          page: 1,
+          pageSize: 100,
+          total: cancelled ? 0 : 1,
+        }),
+      ),
+      http.post(
+        `${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/:id/cancel`,
+        async ({ request, params }) => {
+          cancelBody = (await request.json()) as { reason?: string };
+          cancelled = true;
+          return HttpResponse.json({ data: { ...schedule, scheduleId: params.id, status: 'CANCELLED' } });
+        },
+      ),
+    );
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByTestId(`schedule-block-${schedule.scheduleId}`));
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ lịch' }));
+    expect(await screen.findByText('Lý do huỷ là bắt buộc')).toBeInTheDocument();
+    expect(cancelBody).toBeNull();
+    await userEvent.type(screen.getByLabelText('Lý do huỷ'), 'Bác sĩ hội thảo');
+    await userEvent.click(screen.getByRole('button', { name: 'Xác nhận huỷ' }));
+    await waitFor(() => expect(cancelBody).toEqual({ reason: 'Bác sĩ hội thảo' }));
+    await waitFor(() =>
+      expect(screen.queryByTestId(`schedule-block-${schedule.scheduleId}`)).not.toBeInTheDocument(),
+    );
+  });
+
+  it('modal huỷ đếm đúng lịch hẹn còn hiệu lực', async () => {
+    const schedule = fixedSchedule({ status: 'PUBLISHED' });
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
+        HttpResponse.json({ items: [schedule], page: 1, pageSize: 100, total: 1 }),
+      ),
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/appointments`, () =>
+        HttpResponse.json({
+          items: [
+            { id: '1', doctorId: schedule.doctorId, scheduledDate: ictToday(), status: 'CONFIRMED' },
+            { id: '2', doctorId: schedule.doctorId, scheduledDate: ictToday(), status: 'CANCELLED' },
+          ],
+          page: 1,
+          pageSize: 100,
+          total: 2,
+        }),
+      ),
+    );
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByTestId(`schedule-block-${schedule.scheduleId}`));
+    await userEvent.click(screen.getByRole('button', { name: 'Huỷ lịch' }));
+    expect(await screen.findByTestId('affected-appointments-count')).toHaveTextContent('1');
+  });
+
+  it('409 trùng lịch hiện banner, form giữ nguyên', async () => {
+    server.use(
+      http.post(
+        `${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`,
+        () =>
+          HttpResponse.json(
+            { status: 409, code: 'CONFLICT', detail: 'Trùng lịch' },
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          ),
+      ),
+    );
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await screen.findByTestId('schedule-form');
+    await userEvent.selectOptions(
+      screen.getByLabelText('Ca làm việc'),
+      screen.getByRole('option', { name: 'Ca sáng 08:00–12:00' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    expect(await screen.findByTestId('schedule-form-error')).toHaveTextContent('trùng giờ');
+    expect(screen.getByTestId('schedule-form')).toBeInTheDocument();
+  });
+
+  it('sửa DRAFT gửi PATCH đúng field thay đổi', async () => {
+    const schedule = fixedSchedule();
+    let patchBody: Record<string, unknown> | null = null;
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
+        HttpResponse.json({ items: [schedule], page: 1, pageSize: 100, total: 1 }),
+      ),
+      http.patch(
+        `${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/:id`,
+        async ({ request }) => {
+          patchBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ data: { ...schedule, ...patchBody } });
+        },
+      ),
+    );
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByTestId(`schedule-block-${schedule.scheduleId}`));
+    await userEvent.selectOptions(
+      screen.getByLabelText('Phòng khám'),
+      screen.getByRole('option', { name: 'Phòng 205 - Tim mạch' }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    await waitFor(() => expect(patchBody).not.toBeNull());
+    expect(Object.keys(patchBody!)).toEqual(['roomId']);
+  });
+
+  it('sửa PUBLISHED hiện ghi chú DoctorScheduleChanged', async () => {
+    const schedule = fixedSchedule({ status: 'PUBLISHED' });
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
+        HttpResponse.json({ items: [schedule], page: 1, pageSize: 100, total: 1 }),
+      ),
+    );
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByTestId(`schedule-block-${schedule.scheduleId}`));
+    expect(screen.getByText(/DoctorScheduleChanged/)).toBeInTheDocument();
   });
 });

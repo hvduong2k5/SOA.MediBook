@@ -1,3 +1,18 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/api/errors';
+import { appointmentsApi } from '@/api/endpoints/appointments';
+import { catalogApi } from '@/api/endpoints/catalog';
+import { providerApi } from '@/api/endpoints/provider';
+import type {
+  CreateDoctorScheduleRequest,
+  DoctorLeave,
+  DoctorLeaveStatus,
+  DoctorSchedule,
+  DoctorScheduleStatus,
+  PatchDoctorScheduleRequest,
+} from '@/api/types';
 import {
   Alert,
   Button,
@@ -5,43 +20,121 @@ import {
   ErrorState,
   FormField,
   Input,
+  Modal,
+  PageHeader,
+  RealtimeConnectionBadge,
   Select,
   Skeleton,
+  StaffShell,
   StatusBadge,
+  type BadgeTone,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
-import { useState } from 'react';
-import { usePageMeta } from '@/lib/seo';
-import { useQuery, useMutation } from '@tanstack/react-query';
-import { catalogApi } from '@/api/endpoints/catalog';
-import { providerApi } from '@/api/endpoints/provider';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
-import { addDaysIso, formatClockIct, formatDateVi, formatWeekRangeVi, ictDayEndUtc, ictDayStartUtc, ictDateOf, ictDateTimeUtc, ictToday, startOfWeekIso, weekDates } from '@/lib/clinicTime';
+import {
+  addDaysIso,
+  formatClockIct,
+  formatDateVi,
+  formatWeekRangeVi,
+  ictDateOf,
+  ictDateTimeUtc,
+  ictDayEndUtc,
+  ictDayStartUtc,
+  ictToday,
+  startOfWeekIso,
+  weekDates,
+} from '@/lib/clinicTime';
 import { generateUuid } from '@/lib/correlation';
-import { PROVIDER_SCHEDULE_BRANCH_ID, PROVIDER_SCHEDULE_DOCTOR_AN_ID, PROVIDER_SCHEDULE_DOCTOR_HA_ID, resetProviderScheduleFixtures } from '@/mocks/fixtures/providerSchedule';
+import { usePageMeta } from '@/lib/seo';
+import '../patient/PatientPages.css';
 
-export function DoctorSchedulesPage(): JSX.Element {
+const SCHEDULE_STATUS_META: Record<DoctorScheduleStatus, { label: string; tone: BadgeTone }> = {
+  DRAFT: { label: 'Nháp', tone: 'neutral' },
+  PUBLISHED: { label: 'Đã phát hành', tone: 'success' },
+  CANCELLED: { label: 'Đã huỷ', tone: 'danger' },
+};
+
+const LEAVE_STATUS_META: Record<DoctorLeaveStatus, { label: string; tone: BadgeTone }> = {
+  PENDING: { label: 'Chờ duyệt', tone: 'warning' },
+  APPROVED: { label: 'Đã duyệt', tone: 'success' },
+  REJECTED: { label: 'Từ chối', tone: 'danger' },
+  CANCELLED: { label: 'Đã huỷ', tone: 'neutral' },
+};
+
+function mapScheduleError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.status === 409) {
+      return 'Lịch bị trùng giờ với ca khác của bác sĩ hoặc xung đột nghỉ phép.';
+    }
+    if (err.status === 403) {
+      return 'Bạn không có quyền với bác sĩ/cơ sở này.';
+    }
+    if (err.status === 422) {
+      return err.message || 'Dữ liệu chưa hợp lệ.';
+    }
+    if (err.status === 429) {
+      return 'Quá nhiều yêu cầu, vui lòng thử lại sau ít giây.';
+    }
+    if (err.status >= 500) {
+      return 'Hệ thống tạm thời không khả dụng.';
+    }
+    return err.message || fallback;
+  }
+  return fallback;
+}
+
+export function DoctorSchedulesPage() {
+  usePageMeta(
+    'Lịch làm việc & nghỉ phép',
+    'Quản lý ca làm việc tuần, phát hành/huỷ lịch và đơn nghỉ phép của bác sĩ.',
+  );
+
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { status: realtimeStatus, lastSyncAt } = useRealtime();
+
   const branchId = user?.branchId ?? null;
   const isAdmin = user?.roles.includes('ADMIN') ?? false;
-  const [weekStart, setWeekStart] = useState(() => startOfWeekIso(ictToday()));
-  const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(user?.doctorId ?? null);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [scheduleForm, setScheduleForm] = useState<{
-    mode: 'create' | 'edit' | null;
-    scheduleId?: string;
-    idempotencyKey?: string;
-    shiftId?: string;
-    roomId?: string;
-    specialtyId?: string;
-    reason?: string;
-  }>({ mode: 'create', idempotencyKey: generateUuid() });
   const canManageAll = user?.permissions.includes('doctor.schedule.manage.all') ?? false;
   const canManageSelf =
     (user?.permissions.includes('doctor.schedule.manage.self') ?? false) && Boolean(user?.doctorId);
+  const canCreateLeave =
+    (user?.permissions.includes('doctor.leave.create.self') ?? false) && Boolean(user?.doctorId);
+  const canReviewLeave = user?.permissions.includes('doctor.leave.review') ?? false;
+
   const canManageSchedule = (doctorId?: string | null) =>
     canManageAll || (canManageSelf && Boolean(doctorId) && doctorId === user?.doctorId);
+
+  const [weekStart, setWeekStart] = useState(() => startOfWeekIso(ictToday()));
+  const [selectedDoctorId, setSelectedDoctorId] = useState<string>(user?.doctorId ?? '');
+  const [editingSchedule, setEditingSchedule] = useState<DoctorSchedule | null>(null);
+
+  // Schedule form state
+  const [shiftId, setShiftId] = useState('');
+  const [applyDate, setApplyDate] = useState(() => ictToday());
+  const [roomId, setRoomId] = useState('');
+  const [specialtyId, setSpecialtyId] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState(() => generateUuid());
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+
+  // Cancel modal state
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  // Leave form state
+  const [leaveFromDate, setLeaveFromDate] = useState(() => ictToday());
+  const [leaveToDate, setLeaveToDate] = useState(() => ictToday());
+  const [leaveReason, setLeaveReason] = useState('');
+  const [leaveIdempKey, setLeaveIdempKey] = useState(() => generateUuid());
+  const [leaveFeedback, setLeaveFeedback] = useState<{
+    tone: 'success' | 'danger';
+    text: string;
+  } | null>(null);
 
   const doctorsQuery = useQuery({
     queryKey: ['provider-schedules', 'doctors', branchId],
@@ -49,628 +142,865 @@ export function DoctorSchedulesPage(): JSX.Element {
     enabled: Boolean(branchId),
   });
 
-  const scopeDoctors = doctorsQuery.data?.items ?? [];
+  const scopeDoctors = useMemo(() => {
+    const all = (doctorsQuery.data?.items ?? []).filter((d) => d.status === 'ACTIVE');
+    if (isAdmin) return all;
+    if (user?.doctorId) return all.filter((d) => d.id === user.doctorId);
+    return all;
+  }, [doctorsQuery.data?.items, isAdmin, user?.doctorId]);
+
+  const effectiveDoctorId = useMemo(() => {
+    if (!isAdmin && user?.doctorId) return user.doctorId;
+    if (selectedDoctorId) return selectedDoctorId;
+    return scopeDoctors[0]?.id ?? '';
+  }, [isAdmin, scopeDoctors, selectedDoctorId, user?.doctorId]);
 
   const schedulesQuery = useQuery({
-    queryKey: ['provider-schedules', 'list', branchId, weekStart, isAdmin ? 'all' : selectedDoctorId],
-    queryFn: () => providerApi.listSchedules({
-      branchId: branchId ?? undefined,
-      doctorId: isAdmin ? undefined : selectedDoctorId ?? undefined,
-      from: ictDayStartUtc(weekStart),
-      to: ictDayEndUtc(addDaysIso(weekStart, 6)),
-      size: 100,
-    }),
-    enabled: Boolean(branchId) || (!isAdmin && Boolean(selectedDoctorId)),
+    queryKey: [
+      'provider-schedules',
+      'list',
+      branchId,
+      weekStart,
+      isAdmin ? selectedDoctorId || 'all' : effectiveDoctorId,
+    ],
+    queryFn: () =>
+      providerApi.listSchedules({
+        branchId: branchId ?? undefined,
+        doctorId: isAdmin ? selectedDoctorId || undefined : effectiveDoctorId || undefined,
+        from: ictDayStartUtc(weekStart),
+        to: ictDayEndUtc(addDaysIso(weekStart, 6)),
+        size: 100,
+      }),
+    enabled: Boolean(branchId),
   });
 
   const leavesQuery = useQuery({
-    queryKey: ['provider-schedules', 'leaves', branchId, weekStart],
-    queryFn: () => providerApi.listLeaves({
-      doctorId: isAdmin ? undefined : selectedDoctorId ?? undefined,
-      from: ictDayStartUtc(weekStart),
-      to: ictDayEndUtc(addDaysIso(weekStart, 6)),
-      size: 100,
-    }),
-    enabled: Boolean(branchId) || (!isAdmin && Boolean(selectedDoctorId)),
+    queryKey: [
+      'provider-schedules',
+      'leaves',
+      branchId,
+      weekStart,
+      isAdmin ? selectedDoctorId || 'all' : effectiveDoctorId,
+    ],
+    queryFn: () =>
+      providerApi.listLeaves({
+        doctorId: isAdmin ? selectedDoctorId || undefined : effectiveDoctorId || undefined,
+        from: ictDayStartUtc(weekStart),
+        to: ictDayEndUtc(addDaysIso(weekStart, 6)),
+        size: 100,
+      }),
+    enabled: Boolean(branchId),
   });
 
   const shiftsQuery = useQuery({
-    queryKey: ['provider-schedules', 'shifts'],
-    queryFn: () => catalogApi.listWorkShifts(),
+    queryKey: ['provider-schedules', 'shifts', branchId],
+    queryFn: () => providerApi.listWorkShifts({ branchId: branchId ?? undefined }),
     enabled: Boolean(branchId),
   });
 
   const roomsQuery = useQuery({
     queryKey: ['provider-schedules', 'rooms', branchId],
     queryFn: () => catalogApi.listRooms({ branchId: branchId ?? undefined }),
-    enabled: Boolean(branchId) || (!isAdmin && Boolean(selectedDoctorId)),
+    enabled: Boolean(branchId),
   });
 
   const specialtiesQuery = useQuery({
-    queryKey: ['provider-schedules', 'specialties', selectedDoctorId],
-    queryFn: () => catalogApi.listDoctorSpecialties(selectedDoctorId ?? ''),
-    enabled: Boolean(selectedDoctorId),
+    queryKey: ['provider-schedules', 'doctor-specialties', effectiveDoctorId],
+    queryFn: () => catalogApi.listDoctorSpecialties(effectiveDoctorId),
+    enabled: Boolean(branchId && effectiveDoctorId),
   });
 
-  const { status: realtimeStatus, lastSyncAt } = useRealtime();
-  const pageTitle = 'Lịch làm việc & nghỉ phép';
-
-  // Create schedule mutation
-  const [createScheduleMutate] = useMutation({
-    mutationFn: async ({ body, key }: { body: any; key: string }) => providerApi.createSchedule(body, key),
-    onSuccess: () => {
-      setScheduleForm({ mode: null });
-      setActionError(null);
-      schedulesQuery.invalidate();
-      leavesQuery.invalidate();
-    },
-    onError: (error: any) => {
-      const code = error?.response?.status;
-      let message = 'Hệ thống tạm thời không khả dụng';
-      if (code === 422) message = 'Dữ liệu chưa hợp lệ.';
-      else if (code === 409) message = 'Lịch bị trùng giờ với ca khác của bác sĩ.';
-      else if (code === 403) message = 'Bạn không có quyền với bác sĩ/cơ sở này.';
-      else if (code === 429) {
-        const retryAfter = error?.response?.headers?.['retry-after'];
-        const seconds = retryAfter ? parseInt(retryAfter as string, 10) : 5;
-        message = `Quá nhiều yêu cầu, thử lại sau ${seconds} giây.`;
-      } else if (code === 503) message = 'Hệ thống tạm thời không khả dụng';
-      setActionError(message);
-    },
+  const catalogSpecialtiesQuery = useQuery({
+    queryKey: ['catalog', 'specialties'],
+    queryFn: () => catalogApi.listSpecialties({ pageSize: 100 }),
+    enabled: Boolean(branchId),
   });
 
-  // Publish schedule mutation
-  const [publishScheduleMutate] = useMutation({
-    mutationFn: async (scheduleId: string) => providerApi.publishSchedule(scheduleId),
-    onSuccess: () => {
-      setScheduleForm({ mode: null });
-      setActionError(null);
-      schedulesQuery.invalidate();
+  const shifts = useMemo(() => shiftsQuery.data?.items ?? [], [shiftsQuery.data?.items]);
+  const rooms = useMemo(() => roomsQuery.data?.items ?? [], [roomsQuery.data?.items]);
+  const doctorSpecialties = useMemo(
+    () => specialtiesQuery.data?.items ?? [],
+    [specialtiesQuery.data?.items],
+  );
+  const specialtyMap = useMemo(
+    () => new Map((catalogSpecialtiesQuery.data?.items ?? []).map((s) => [s.id, s.name])),
+    [catalogSpecialtiesQuery.data?.items],
+  );
+
+  // Set sensible defaults when lists load (create mode only)
+  useEffect(() => {
+    if (!editingSchedule && shifts.length > 0 && !shiftId) {
+      setShiftId(shifts[0]!.shiftId);
+    }
+  }, [editingSchedule, shiftId, shifts]);
+
+  useEffect(() => {
+    if (!editingSchedule && rooms.length > 0 && !roomId) {
+      setRoomId(rooms[0]!.roomId);
+    }
+  }, [editingSchedule, roomId, rooms]);
+
+  useEffect(() => {
+    if (!editingSchedule && doctorSpecialties.length > 0 && !specialtyId) {
+      setSpecialtyId(doctorSpecialties[0]!.specialtyId);
+    }
+  }, [doctorSpecialties, editingSchedule, specialtyId]);
+
+  // Query affected appointments when cancel modal is opened
+  const affectedAppointmentsQuery = useQuery({
+    queryKey: [
+      'provider-schedules',
+      'affected-appointments',
+      editingSchedule?.scheduleId,
+      branchId,
+    ],
+    queryFn: () => {
+      const day = ictDateOf(editingSchedule!.startsAt);
+      return appointmentsApi.listAppointments({
+        branchId: branchId ?? undefined,
+        from: ictDayStartUtc(day),
+        to: ictDayEndUtc(day),
+        pageSize: 100,
+      });
     },
-    onError: (error: any) => {
-      const code = error?.response?.status;
-      let message = 'Hệ thống tạm thời không khả dụng';
-      if (code === 422) message = 'Dữ liệu chưa hợp lệ.';
-      else if (code === 403) message = 'Bạn không có quyền với bác sĩ/cơ sở này.';
-      else if (code === 429) {
-        const retryAfter = error?.response?.headers?.['retry-after'];
-        const seconds = retryAfter ? parseInt(retryAfter as string, 10) : 5;
-        message = `Quá nhiều yêu cầu, thử lại sau ${seconds} giây.`;
-      } else if (code === 503) message = 'Hệ thống tạm thời không khả dụng';
-      setActionError(message);
-    },
+    enabled: Boolean(cancelOpen && editingSchedule && branchId),
   });
 
-  // Cancel schedule mutation
-  const [cancelScheduleMutate] = useMutation({
-    mutationFn: async (reason: string) => providerApi.cancelSchedule(reason),
-    onSuccess: () => {
-      setScheduleForm({ mode: null });
-      setActionError(null);
-      schedulesQuery.invalidate();
-      leavesQuery.invalidate();
-    },
-    onError: (error: any) => {
-      const code = error?.response?.status;
-      let message = 'Hệ thống tạm thời không khả dụng';
-      if (code === 422) message = 'Dữ liệu chưa hợp lệ.';
-      else if (code === 403) message = 'Bạn không có quyền với bác sĩ/cơ sở này.';
-      else if (code === 429) {
-        const retryAfter = error?.response?.headers?.['retry-after'];
-        const seconds = retryAfter ? parseInt(retryAfter as string, 10) : 5;
-        message = `Quá nhiều yêu cầu, thử lại sau ${seconds} giây.`;
-      } else if (code === 503) message = 'Hệ thống tạm thời không khả dụng';
-      setActionError(message);
-    },
-  });
+  const affectedAppointmentsCount = useMemo(() => {
+    const items = affectedAppointmentsQuery.data?.items ?? [];
+    return items.filter(
+      (a) =>
+        a.doctorId === editingSchedule?.doctorId &&
+        a.status !== 'CANCELLED' &&
+        a.status !== 'NO_SHOW' &&
+        a.status !== 'EXPIRED',
+    ).length;
+  }, [affectedAppointmentsQuery.data?.items, editingSchedule?.doctorId]);
 
-  // Handle save draft (create mode)
-  const handleSaveDraft = async () => {
-    if (!canManageSchedule(selectedDoctorId ?? user?.doctorId)) return;
-
-    const shift = scheduleForm.shiftId ?? undefined;
-    const room = scheduleForm.roomId ?? undefined;
-    const specialty = scheduleForm.specialtyId ?? undefined;
-
-    const body = {
-      doctorId: selectedDoctorId ?? user?.doctorId ?? '',
-      branchId: branchId ?? '',
-      shiftId: shift,
-      roomId: room,
-      specialtyId: specialty,
-      startsAt: '2026-12-10T01:00:00.000Z',
-      endsAt: '2026-12-10T05:00:00.000Z',
-    };
-
-    const key = scheduleForm.idempotencyKey ?? generateUuid();
-
-    await createScheduleMutate.mutateAsync({ body, key });
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['provider-schedules', 'list'] });
+    void queryClient.invalidateQueries({ queryKey: ['provider-schedules', 'leaves'] });
   };
 
-  // Handle save and publish
-  const handleSaveAndPublish = async () => {
-    if (!canManageSchedule(selectedDoctorId ?? user?.doctorId)) return;
+  const createScheduleMutation = useMutation({
+    mutationFn: ({ body, key }: { body: CreateDoctorScheduleRequest; key: string }) =>
+      providerApi.createSchedule(body, key),
+    onSuccess: () => {
+      setFormError(null);
+      setIdempotencyKey(generateUuid());
+      invalidateAll();
+    },
+    onError: (err) => {
+      setFormError(mapScheduleError(err, 'Không thể tạo lịch làm việc.'));
+    },
+  });
 
-    const shift = scheduleForm.shiftId ?? undefined;
-    const room = scheduleForm.roomId ?? undefined;
-    const specialty = scheduleForm.specialtyId ?? undefined;
+  const updateScheduleMutation = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: PatchDoctorScheduleRequest }) =>
+      providerApi.updateSchedule(id, body),
+    onSuccess: (res) => {
+      setFormError(null);
+      setFormSuccess('Đã cập nhật lịch làm việc.');
+      setEditingSchedule(res.data);
+      invalidateAll();
+    },
+    onError: (err) => {
+      setFormError(mapScheduleError(err, 'Không thể cập nhật lịch làm việc.'));
+    },
+  });
 
-    const createBody = {
-      doctorId: selectedDoctorId ?? user?.doctorId ?? '',
-      branchId: branchId ?? '',
-      shiftId: shift,
-      roomId: room,
-      specialtyId: specialty,
-      startsAt: '2026-12-10T01:00:00.000Z',
-      endsAt: '2026-12-10T05:00:00.000Z',
-    };
-
-    const key = scheduleForm.idempotencyKey ?? generateUuid();
-
-    await createScheduleMutate.mutateAsync({ body: createBody, key });
-
-    if (createScheduleMutate.isSuccess) {
-      const newScheduleId = (createScheduleMutate.data as any)?.data?.scheduleId;
-      if (newScheduleId) {
-        await publishScheduleMutate.mutateAsync(newScheduleId);
+  const publishScheduleMutation = useMutation({
+    mutationFn: (scheduleId: string) => providerApi.publishSchedule(scheduleId),
+    onSuccess: (res) => {
+      setFormError(null);
+      setFormSuccess('Đã phát hành lịch làm việc.');
+      if (editingSchedule?.scheduleId === res.data.scheduleId) {
+        setEditingSchedule(res.data);
       }
+      invalidateAll();
+    },
+    onError: (err) => {
+      setFormError(mapScheduleError(err, 'Không thể phát hành lịch làm việc.'));
+    },
+  });
+
+  const cancelScheduleMutation = useMutation({
+    mutationFn: ({ scheduleId, reason }: { scheduleId: string; reason: string }) =>
+      providerApi.cancelSchedule(scheduleId, reason),
+    onSuccess: () => {
+      setCancelOpen(false);
+      setCancelReason('');
+      setCancelError(null);
+      setEditingSchedule(null);
+      setFormError(null);
+      setFormSuccess('Đã huỷ lịch làm việc.');
+      invalidateAll();
+    },
+    onError: (err) => {
+      setCancelError(mapScheduleError(err, 'Không thể huỷ lịch làm việc.'));
+    },
+  });
+
+  const createLeaveMutation = useMutation({
+    mutationFn: () =>
+      providerApi.createLeave(
+        {
+          doctorId: effectiveDoctorId,
+          startsAt: ictDayStartUtc(leaveFromDate),
+          endsAt: ictDayEndUtc(leaveToDate),
+          reason: leaveReason.trim(),
+        },
+        leaveIdempKey,
+      ),
+    onSuccess: () => {
+      setLeaveReason('');
+      setLeaveIdempKey(generateUuid());
+      setLeaveFeedback({ tone: 'success', text: 'Đã gửi đơn nghỉ phép (Chờ duyệt).' });
+      invalidateAll();
+    },
+    onError: (err) => {
+      setLeaveFeedback({
+        tone: 'danger',
+        text: mapScheduleError(err, 'Không thể gửi đơn nghỉ phép.'),
+      });
+    },
+  });
+
+  const decideLeaveMutation = useMutation({
+    mutationFn: ({ leaveId, decision }: { leaveId: string; decision: 'APPROVED' | 'REJECTED' }) =>
+      providerApi.decideLeave(leaveId, { decision }),
+    onSuccess: (_res, vars) => {
+      setLeaveFeedback({
+        tone: 'success',
+        text: vars.decision === 'APPROVED' ? 'Đã duyệt đơn nghỉ phép.' : 'Đã từ chối đơn nghỉ phép.',
+      });
+      invalidateAll();
+    },
+    onError: (err) => {
+      setLeaveFeedback({
+        tone: 'danger',
+        text: mapScheduleError(err, 'Không thể xử lý đơn nghỉ phép.'),
+      });
+    },
+  });
+
+  const openEditSchedule = (schedule: DoctorSchedule) => {
+    setEditingSchedule(schedule);
+    setShiftId(schedule.shiftId ?? shifts[0]?.shiftId ?? '');
+    setApplyDate(ictDateOf(schedule.startsAt));
+    setRoomId(schedule.roomId ?? '');
+    setSpecialtyId(schedule.specialtyId ?? '');
+    setFormError(null);
+    setFormSuccess(null);
+  };
+
+  const resetToCreateMode = () => {
+    setEditingSchedule(null);
+    setShiftId(shifts[0]?.shiftId ?? '');
+    setApplyDate(ictToday());
+    setRoomId(rooms[0]?.roomId ?? '');
+    setSpecialtyId(doctorSpecialties[0]?.specialtyId ?? '');
+    setIdempotencyKey(generateUuid());
+    setFormError(null);
+    setFormSuccess(null);
+  };
+
+  const buildCreatePayload = (status: 'DRAFT' | 'PUBLISHED'): CreateDoctorScheduleRequest => {
+    const chosenShift = shifts.find((s) => s.shiftId === shiftId) ?? shifts[0];
+    const startClock = (chosenShift?.startsAtTime ?? '08:00').slice(0, 5);
+    const endClock = (chosenShift?.endsAtTime ?? '12:00').slice(0, 5);
+    return {
+      doctorId: effectiveDoctorId,
+      branchId: branchId!,
+      specialtyId: specialtyId || doctorSpecialties[0]?.specialtyId || '',
+      roomId: roomId || undefined,
+      shiftId: chosenShift?.shiftId || undefined,
+      startsAt: ictDateTimeUtc(applyDate, startClock),
+      endsAt: ictDateTimeUtc(applyDate, endClock),
+      status,
+    };
+  };
+
+  const handleSaveDraft = async () => {
+    if (!canManageSchedule(effectiveDoctorId) || !branchId) return;
+    setFormError(null);
+    setFormSuccess(null);
+    try {
+      await createScheduleMutation.mutateAsync({
+        body: buildCreatePayload('DRAFT'),
+        key: idempotencyKey,
+      });
+      setFormSuccess('Đã lưu nháp lịch làm việc.');
+    } catch {
+      // handled in onError
     }
   };
 
-  // Handle cancel form
-  const handleCancelForm = () => {
-    setScheduleForm({ mode: null });
-    setActionError(null);
+  const handleSaveAndPublish = async () => {
+    if (!canManageSchedule(effectiveDoctorId) || !branchId) return;
+    setFormError(null);
+    setFormSuccess(null);
+    try {
+      const created = await createScheduleMutation.mutateAsync({
+        body: buildCreatePayload('DRAFT'),
+        key: idempotencyKey,
+      });
+      await publishScheduleMutation.mutateAsync(created.data.scheduleId);
+    } catch {
+      // handled in onError
+    }
   };
 
-  // Handle row click to open form in edit mode
-  const handleRowClick = (schedule: any) => {
-    setScheduleForm({
-      mode: 'edit',
-      scheduleId: schedule.scheduleId,
-      shiftId: schedule.shiftId,
-      roomId: schedule.roomId,
-      specialtyId: schedule.specialtyId,
+  const handleSaveEdit = async () => {
+    if (!editingSchedule || !canManageSchedule(editingSchedule.doctorId)) return;
+    setFormError(null);
+    setFormSuccess(null);
+
+    const patch: PatchDoctorScheduleRequest = {};
+    if (roomId && roomId !== (editingSchedule.roomId ?? '')) {
+      patch.roomId = roomId;
+    }
+    if (specialtyId && specialtyId !== (editingSchedule.specialtyId ?? '')) {
+      patch.specialtyId = specialtyId;
+    }
+    if (shiftId && shiftId !== (editingSchedule.shiftId ?? '')) {
+      patch.shiftId = shiftId;
+      const chosenShift = shifts.find((s) => s.shiftId === shiftId);
+      if (chosenShift) {
+        patch.startsAt = ictDateTimeUtc(applyDate, chosenShift.startsAtTime.slice(0, 5));
+        patch.endsAt = ictDateTimeUtc(applyDate, chosenShift.endsAtTime.slice(0, 5));
+      }
+    } else if (applyDate !== ictDateOf(editingSchedule.startsAt)) {
+      const chosenShift = shifts.find((s) => s.shiftId === shiftId);
+      patch.startsAt = ictDateTimeUtc(
+        applyDate,
+        chosenShift?.startsAtTime.slice(0, 5) ?? formatClockIct(editingSchedule.startsAt),
+      );
+      patch.endsAt = ictDateTimeUtc(
+        applyDate,
+        chosenShift?.endsAtTime.slice(0, 5) ?? formatClockIct(editingSchedule.endsAt),
+      );
+    }
+
+    if (Object.keys(patch).length === 0) {
+      setFormError('Chưa có thay đổi nào để lưu.');
+      return;
+    }
+
+    await updateScheduleMutation.mutateAsync({
+      id: editingSchedule.scheduleId,
+      body: patch,
     });
   };
 
-  usePageMeta(
-    'Lịch làm việc và nghỉ phép',
-    `Quản lý lịch nguồn của bác sĩ theo quyền được cấp`,
+  const handleConfirmCancel = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!editingSchedule) return;
+    if (!cancelReason.trim()) {
+      setCancelError('Lý do huỷ là bắt buộc');
+      return;
+    }
+    setCancelError(null);
+    await cancelScheduleMutation.mutateAsync({
+      scheduleId: editingSchedule.scheduleId,
+      reason: cancelReason.trim(),
+    });
+  };
+
+  const handleLeaveSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!leaveReason.trim()) {
+      setLeaveFeedback({ tone: 'danger', text: 'Vui lòng nhập lý do nghỉ phép.' });
+      return;
+    }
+    setLeaveFeedback(null);
+    createLeaveMutation.mutate();
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
+  const days = useMemo(() => weekDates(weekStart), [weekStart]);
+  const schedules = useMemo(
+    () => (schedulesQuery.data?.items ?? []).filter((s) => s.status !== 'CANCELLED'),
+    [schedulesQuery.data?.items],
   );
+  const leaves = useMemo(() => leavesQuery.data?.items ?? [], [leavesQuery.data?.items]);
+
+  const displayedDoctors = useMemo(() => {
+    if (isAdmin && selectedDoctorId) {
+      return scopeDoctors.filter((d) => d.id === selectedDoctorId);
+    }
+    if (scopeDoctors.length > 0) return scopeDoctors;
+    if (user?.doctorId) {
+      return [
+        {
+          id: user.doctorId,
+          fullName: user.fullName,
+          title: 'Bác sĩ',
+          status: 'ACTIVE' as const,
+          operationalStatus: 'AVAILABLE' as const,
+          branchIds: branchId ? [branchId] : [],
+          specialtyIds: [],
+        },
+      ];
+    }
+    return [];
+  }, [branchId, isAdmin, scopeDoctors, selectedDoctorId, user?.doctorId, user?.fullName]);
 
   if (!branchId) {
-    return <ErrorState title="Tài khoản chưa được gán cơ sở" onRetry={logout} />;
+    return (
+      <StaffShell
+        roleLabel={user ? getStaffRoleLabel(user) : 'Nhân viên'}
+        pageTitle="Lịch làm việc & nghỉ phép"
+        navItems={navItems}
+        user={user}
+        onLogout={handleLogout}
+      >
+        <ErrorState
+          title="Tài khoản chưa được gán cơ sở"
+          description="Vui lòng liên hệ quản trị viên để gán cơ sở làm việc."
+          onRetry={handleLogout}
+        />
+      </StaffShell>
+    );
   }
-
-  if (scopeDoctors.length === 0 && !isAdmin) {
-    return <EmptyState title="Tuần này chưa có lịch" />;
-  }
-
-  const allDoctors = isAdmin ? scopeDoctors : [user?.doctorId ?? null].filter(Boolean);
-
-  if (allDoctors.length === 0) {
-    return <EmptyState title="Tuần này chưa có lịch" />;
-  }
-
-  const selectedDocId = selectedDoctorId ?? (isAdmin ? scopeDoctors[0]?.id ?? null : null);
-
-  const weekLabel = formatWeekRangeVi(weekStart);
-  const dates = weekDates(weekStart);
-
-  // Tính affected appointments cho từng ngày
-  const appointmentsCache: Record<string, { items: any[]; total: number }> = {};
-
-  const getAppointmentsForDay = async (day: string, doctorId: string) => {
-    const cacheKey = `${day}:${doctorId}`;
-    if (appointmentsCache[cacheKey]) return appointmentsCache[cacheKey];
-
-    const res = await providerApi.listAppointments({
-      branchId,
-      from: ictDayStartUtc(day),
-      to: ictDayEndUtc(day),
-      pageSize: 100,
-    });
-    appointmentsCache[cacheKey] = res;
-    return res;
-  };
-
-  const doctorsWithSchedules = allDoctors.map((doctorId) => {
-    const schedules = schedulesQuery.data?.items ?? [];
-    const doctorSchedules = schedules.filter((s) => s.doctorId === doctorId);
-    const leaves = leavesQuery.data?.items ?? [];
-    const doctorLeaves = leaves.filter((l) => l.doctorId === doctorId);
-
-    return {
-      doctorId,
-      doctorSchedules,
-      doctorLeaves,
-      doctorName: doctorsQuery.data?.items?.find((d) => d.id === doctorId)?.fullName ?? '',
-    };
-  });
-
-  // Helper to build className for schedule blocks
-  const buildScheduleClassName = (status: string) => {
-    return 'doctor-schedules-block doctor-schedules-block-' + status;
-  };
-
-  // Helper to build status label
-  const getStatusLabel = (status: string) => {
-    if (status === 'PUBLISHED') return 'Đã phát hành';
-    if (status === 'DRAFT') return 'Nháp';
-    if (status === 'CANCELLED') return 'Đã huỷ';
-    return '';
-  };
-
-  // Helper to build status tone
-  const getStatusTone = (status: string) => {
-    if (status === 'DRAFT') return 'warning';
-    return 'success';
-  };
-
-  // Helper to build leave cell className
-  const buildLeaveCellClassName = (status: string) => {
-    return 'doctor-schedules-cell doctor-schedules-cell--leave doctor-schedules-cell--leave-' + status;
-  };
 
   return (
-    <div>
+    <StaffShell
+      roleLabel={user ? getStaffRoleLabel(user) : 'Nhân viên'}
+      pageTitle="Lịch làm việc & nghỉ phép"
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      topbarRight={
+        <div className="patient-header-actions">
+          <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
+        </div>
+      }
+    >
       <PageHeader
-        title="Lịch làm việc và nghỉ phép"
-        subtitle={`Quản lý lịch nguồn của bác sĩ theo quyền được cấp`}
-        breadcrumbs={[
-          { label: 'Bác sĩ' },
-          { label: 'Lịch làm việc & nghỉ phép' },
-        ]}
+        title="Lịch làm việc & nghỉ phép của bác sĩ"
+        subtitle="Xem lịch tuần, tạo/phát hành ca làm việc và quản lý đơn nghỉ phép"
+        breadcrumbs={[{ label: 'Lịch làm việc & nghỉ phép' }]}
       />
 
-      <div className="doctor-schedules-page">
-        <StaffShell
-          roleLabel={getStaffRoleLabel(user)}
-          navItems={getNavItemsForRole(user, window.location.pathname)}
-          user={user}
-          onLogout={logout}
-          pageTitle={pageTitle}
-          topbarRight={
-            <div>
-              <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-            </div>
-          }
-        />
-
-        {/* Phần đầu trang: chọn bác sĩ + ctl week */}
-        <div className="doctor-schedules-toolbar">
-          <div className="doctor-schedules-doctor-select">
-            <label htmlFor="schedule-doctor" className="doctor-schedules-label">
-              {isAdmin ? 'Bác sĩ' : 'Lịch của tôi'}
-            </label>
-            <select
-              id="schedule-doctor"
-              value={selectedDoctorId ?? ''}
-              onChange={(e) => setSelectedDoctorId(e.target.value || null)}
-              disabled={isAdmin ? false : true}
-            >
-              <option value="" disabled>
-                {isAdmin ? 'Chọn bác sĩ' : 'Lịch của tôi'}
-              </option>
-              {allDoctors.map((doctorId) => (
-                <option key={doctorId} value={doctorId}>
-                  {doctorsWithSchedules.find((d) => d.doctorId === doctorId)?.doctorName ?? ''}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="doctor-schedules-week-control">
-            <button
-              data-testid="week-prev"
-              className="doctor-schedules-week-btn"
-              onClick={() => setWeekStart(addDaysIso(weekStart, -7))}
+      {/* Thanh điều hướng tuần + chọn bác sĩ (Admin) */}
+      <section className="patient-panel" aria-label="Điều hướng tuần">
+        <div className="reception-section-head">
+          <div className="doctor-schedules-week-nav">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setWeekStart((prev) => addDaysIso(prev, -7))}
             >
               Tuần trước
-            </button>
-            <span className="doctor-schedules-week-label" data-testid="week-label">
-              {weekLabel}
-            </span>
-            <button
-              data-testid="week-next"
-              className="doctor-schedules-week-btn"
-              onClick={() => setWeekStart(addDaysIso(weekStart, 7))}
+            </Button>
+            <strong data-testid="week-label">{formatWeekRangeVi(weekStart)}</strong>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setWeekStart((prev) => addDaysIso(prev, 7))}
             >
               Tuần sau
-            </button>
+            </Button>
           </div>
+
+          {isAdmin && (
+            <div className="doctor-schedules-doctor-filter">
+              <FormField id="schedule-filter-doctor" label="Bác sĩ">
+                <Select
+                  id="schedule-filter-doctor"
+                  value={selectedDoctorId}
+                  onChange={(e) => setSelectedDoctorId(e.target.value)}
+                  options={[
+                    { value: '', label: 'Tất cả bác sĩ trong cơ sở' },
+                    ...scopeDoctors.map((d) => ({ value: d.id, label: d.fullName })),
+                  ]}
+                />
+              </FormField>
+            </div>
+          )}
         </div>
 
-        {/* Bảng calendar tuần: hàng = bác sĩ, cột = ngày */}
-        <div className="doctor-schedules-calendar">
-          {/* Header ngày */}
-          <div className="doctor-schedules-row doctor-schedules-row--dates">
-            <span className="doctor-schedules-cell"></span>
-            {dates.map((day) => (
-              <span key={day} className="doctor-schedules-cell">
-                {formatDateVi(day)}
-              </span>
-            ))}
-          </div>
+        {schedulesQuery.data && schedulesQuery.data.total > schedulesQuery.data.items.length && (
+          <Alert tone="warning">
+            <span data-testid="schedule-truncated-note">
+              Hiển thị {schedulesQuery.data.items.length}/{schedulesQuery.data.total} lịch trong tuần.
+            </span>
+          </Alert>
+        )}
+      </section>
 
-          {/* Các hàng bác sĩ */}
-          {doctorsWithSchedules.map(({ doctorId, doctorSchedules, doctorLeaves, doctorName }) => (
-            <div key={doctorId} className="doctor-schedules-row doctor-schedules-row--doctor">
-              <span className="doctor-schedules-cell doctor-schedules-cell--doctor">
-                {doctorName}
-              </span>
-              {dates.map((day) => {
-                const daySchedules = doctorSchedules.filter(
-                  (s) =>
-                    s.startsAt.slice(0, 10) === day || s.endsAt.slice(0, 10) === day,
-                );
-                const dayLeaves = doctorLeaves.filter(
-                  (l) =>
-                    l.startsAt.slice(0, 10) <= day && l.endsAt.slice(0, 10) >= day,
-                );
-                const dayStatus = daySchedules.some((s) => s.status === 'CANCELLED')
-                  ? 'CANCELLED'
-                  : daySchedules.some((s) => s.status === 'DRAFT')
-                  ? 'DRAFT'
-                  : daySchedules.length > 0
-                  ? 'PUBLISHED'
-                  : null;
+      {/* Lưới lịch tuần */}
+      <section className="patient-panel" aria-label="Lưới lịch tuần">
+        {schedulesQuery.isLoading && <Skeleton height="200px" />}
 
-                const hasPublished = daySchedules.some((s) => s.status === 'PUBLISHED');
-                const hasDraft = daySchedules.some((s) => s.status === 'DRAFT');
-                const hasCancelled = daySchedules.some((s) => s.status === 'CANCELLED');
+        {schedulesQuery.isError && (
+          <ErrorState
+            title="Không thể tải lịch làm việc"
+            onRetry={() => void schedulesQuery.refetch()}
+          />
+        )}
 
-                return (
-                  <div key={day} className="doctor-schedules-row doctor-schedules-row--cell">
-                    {/* Khối lịch */}
-                    <div
-                      className={buildScheduleClassName(daySchedules.length > 0 ? daySchedules[0].status.toLowerCase() : 'empty')}
-                      data-testid={`schedule-cell-${doctorId}-${day}`}
-                    >
-                      {/* Sắp xếp theo thứ: PUBLISHED > DRAFT > CANCELLED */}
-                      {daySchedules.map((schedule) => {
-                        if (schedule.status === 'CANCELLED') return null;
+        {schedulesQuery.isSuccess && schedules.length === 0 && (
+          <EmptyState
+            title="Tuần này chưa có lịch"
+            description="Chọn ca làm việc ở khung bên dưới để tạo lịch nháp hoặc phát hành."
+          />
+        )}
 
-                        const startTime = formatClockIct(schedule.startsAt);
-                        const endTime = formatClockIct(schedule.endsAt);
-                        const roomId = schedule.roomId ?? '';
-                        const specialtyId = schedule.specialtyId ?? '';
-
-                        const statusLabel = getStatusLabel(schedule.status);
-                        const statusTone = getStatusTone(schedule.status);
-
+        {schedulesQuery.isSuccess && schedules.length > 0 && (
+          <div className="history-table-wrap">
+            <table className="history-table">
+              <thead>
+                <tr>
+                  <th>Bác sĩ</th>
+                  {days.map((day) => (
+                    <th key={day}>{formatDateVi(day)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {displayedDoctors.map((doc) => {
+                  const docSchedules = schedules.filter((s) => s.doctorId === doc.id);
+                  const docLeaves = leaves.filter((l) => l.doctorId === doc.id);
+                  return (
+                    <tr key={doc.id} data-testid={`schedule-row-${doc.id}`}>
+                      <td>
+                        <strong>{doc.fullName}</strong>
+                      </td>
+                      {days.map((day) => {
+                        const cellSchedules = docSchedules.filter(
+                          (s) => ictDateOf(s.startsAt) === day,
+                        );
+                        const cellLeaves = docLeaves.filter((l) => {
+                          const startDay = ictDateOf(l.startsAt);
+                          const endDay = ictDateOf(l.endsAt);
+                          return day >= startDay && day <= endDay;
+                        });
                         return (
-                          <div
-                            className={buildScheduleClassName(schedule.status.toLowerCase())}
-                            data-testid={`schedule-block-${schedule.scheduleId}`}
-                            style={{
-                              gridColumnStart: 1,
-                              gridColumnEnd: 2,
-                            }}
-                          >
-                            <StatusBadge label={statusLabel} tone={statusTone} />
-                            {hasPublished && (
-                              <span className="doctor-schedules-block-caption">
-                                {startTime}–{endTime}
-                              </span>
-                            )}
-                            {schedule.status === 'DRAFT' && (
-                              <span className="doctor-schedules-block-label">Nháp</span>
-                            )}
-                          </div>
+                          <td key={day} data-testid={`schedule-cell-${doc.id}-${day}`}>
+                            <div className="doctor-schedules-cell">
+                              {cellSchedules.map((sch) => {
+                                const meta = SCHEDULE_STATUS_META[sch.status];
+                                return (
+                                  <button
+                                    key={sch.scheduleId}
+                                    type="button"
+                                    data-testid={`schedule-block-${sch.scheduleId}`}
+                                    className="doctor-schedule-block"
+                                    onClick={() => openEditSchedule(sch)}
+                                  >
+                                    <span className="doctor-schedule-block__time">
+                                      {formatClockIct(sch.startsAt)}–{formatClockIct(sch.endsAt)}
+                                    </span>
+                                    <StatusBadge label={meta.label} tone={meta.tone} />
+                                  </button>
+                                );
+                              })}
+                              {cellLeaves.map((leave: DoctorLeave) => {
+                                const meta = LEAVE_STATUS_META[leave.status];
+                                return (
+                                  <div key={leave.leaveId} className="doctor-schedule-leave-pill">
+                                    <StatusBadge label={meta.label} tone={meta.tone} />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </td>
                         );
                       })}
-
-                      {/* DRAFT button overlay */}
-                      {hasDraft && !hasPublished && (
-                        <button
-                          className="doctor-schedules-block-edit"
-                          data-testid={`schedule-edit-${doctorId}-${day}`}
-                        >
-                          + Thêm
-                        </button>
-                      )}
-
-                      {/* Legend */}
-                      <div className="doctor-schedules-block-legend">
-                        {hasPublished && <StatusBadge label="Đã phát hành" tone="success" />}
-                        {hasDraft && <StatusBadge label="Nháp" tone="warning" />}
-                        {hasCancelled && <StatusBadge label="Đã huỷ" tone="neutral" />}
-                        {!hasPublished && !hasDraft && !hasCancelled && <span>Chưa có lịch</span>}
-                      </div>
-                    </div>
-
-                    {/* Khối nghỉ */}
-                    {dayLeaves.map((leave) => (
-                      <div
-                        key={leave.leaveId}
-                        className={buildLeaveCellClassName(leave.status.toLowerCase())}
-                        data-testid={`leave-block-${leave.leaveId}`}
-                        style={{
-                          gridColumnStart: 1,
-                          gridColumnEnd: 2,
-                        }}
-                      >
-                        <StatusBadge
-                          label={
-                            leave.status === 'PENDING'
-                              ? 'Chờ duyệt'
-                              : leave.status === 'APPROVED'
-                              ? 'Đã duyệt'
-                              : leave.status === 'REJECTED'
-                              ? 'Từ chối'
-                              : leave.status === 'CANCELLED'
-                              ? 'Đã huỷ'
-                              : ''
-                          }
-                          tone={
-                            leave.status === 'PENDING' ? 'warning' : leave.status === 'APPROVED' ? 'success' : 'neutral'
-                          }
-                        />
-                        {leave.reason && (
-                          <span className="doctor-schedules-leave-reason">{leave.reason}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-
-        {/* Banner trừng lượng */}
-        {schedulesQuery.data?.total > schedulesQuery.data?.items.length && (
-          <div className="doctor-schedules-truncated" data-testid="schedule-truncated-note">
-            Hiển thị {schedulesQuery.data.items.length}/{schedulesQuery.data.total} lịch
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
+      </section>
 
-        {/* Form tạo/chỉnh lịch - chỉ render khi có quyền */}
-        {scheduleForm.mode && (
-          <div className="doctor-schedules-form-card" data-testid="schedule-form">
-            <h3 className="doctor-schedules-form-title">
-              {scheduleForm.mode === 'create' ? 'Tạo lịch' : 'Chỉnh lịch'}
-            </h3>
-            <FormField id="schedule-doctor" label="Bác sĩ" required>
-              {selectedDoctorId ? (
-                <span>{doctorsWithSchedules.find((d) => d.doctorId === selectedDoctorId)?.doctorName ?? ''}</span>
-              ) : (
-                <Select
-                  options={[{ value: '', label: 'Chọn bác sĩ' }]}
-                  placeholder="Chọn bác sĩ"
-                />
-              )}
-            </FormField>
-
-            <FormField id="schedule-date" label="Ngày áp dụng" required>
-              <Input
-                type="date"
-                value={ictDateOf(ictToday())}
-                onChange={(e) => {
-                  setScheduleForm({
-                    ...scheduleForm,
-                    startDate: e.target.value,
-                  });
-                }}
-                disabled
-              />
-            </FormField>
-
-            <FormField id="schedule-specialty" label="Chuyên khoa">
-              <Select
-                options={specialtiesQuery.data?.items?.map((s: any) => ({
-                  value: s.id,
-                  label: s.name,
-                })) ?? [] as any}
-                placeholder="Chọn chuyên khoa"
-                onChange={(e) => {
-                  setScheduleForm({
-                    ...scheduleForm,
-                    specialtyId: e.target.value,
-                  });
-                }}
-              />
-            </FormField>
-
-            <FormField id="schedule-shift" label="Ca làm việc">
-              <Select
-                options={shiftsQuery.data?.items?.map((s: any) => ({
-                  value: s.id,
-                  label: s.name,
-                })) ?? [] as any}
-                placeholder="Chọn ca làm việc"
-                onChange={(e) => {
-                  setScheduleForm({
-                    ...scheduleForm,
-                    shiftId: e.target.value,
-                  });
-                }}
-              />
-            </FormField>
-
-            <FormField id="schedule-room" label="Phòng khám">
-              <Select
-                options={roomsQuery.data?.items?.map((r: any) => ({
-                  value: r.id,
-                  label: r.name,
-                })) ?? [] as any}
-                placeholder="Chọn phòng khám"
-                onChange={(e) => {
-                  setScheduleForm({
-                    ...scheduleForm,
-                    roomId: e.target.value,
-                  });
-                }}
-              />
-            </FormField>
-
-            <div className="doctor-schedules-form-actions">
-              {scheduleForm.mode === 'create' ? (
-                <>
-                  <Button variant="secondary" data-testid="schedule-cancel" onClick={handleCancelForm}>
-                    Huỷ
-                  </Button>
-                  <Button variant="primary" data-testid="schedule-save" onClick={handleSaveDraft}>
-                    {scheduleForm.mode === 'create' ? 'Lưu nháp' : 'Lưu thay đổi'}
-                  </Button>
-                  {scheduleForm.mode === 'create' && (
-                    <Button variant="primary" data-testid="schedule-publish" onClick={handleSaveAndPublish}>
-                      Lưu & phát hành
-                    </Button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <Button variant="secondary" data-testid="schedule-cancel" onClick={handleCancelForm}>
-                    Huỷ
-                  </Button>
-                  <Button variant="primary" data-testid="schedule-save" onClick={handleSaveDraft}>
-                    Lưu thay đổi
-                  </Button>
-                </>
+      <div className="appointments-split">
+        {/* Form tạo / sửa ca làm việc */}
+        {canManageSchedule(editingSchedule?.doctorId ?? effectiveDoctorId) && (
+          <section
+            className="patient-panel"
+            data-testid="schedule-form"
+            aria-label="Biểu mẫu ca làm việc"
+          >
+            <div className="reception-section-head">
+              <h2 className="patient-panel__title">
+                {editingSchedule ? 'Chỉnh sửa ca làm việc' : 'Đăng ký / Tạo ca làm việc'}
+              </h2>
+              {editingSchedule && (
+                <Button type="button" size="sm" variant="ghost" onClick={resetToCreateMode}>
+                  + Tạo ca mới
+                </Button>
               )}
             </div>
 
-            {/* Form error display */}
-            {actionError && (
-              <div data-testid="schedule-form-error" className="alert alert-danger">
-                {actionError}
+            {editingSchedule?.status === 'PUBLISHED' && (
+              <div className="auth-card__alert">
+                <Alert tone="info">
+                  Lịch đã phát hành: mọi thay đổi sẽ phát sự kiện{' '}
+                  <strong>DoctorScheduleChanged</strong> để Scheduling đồng bộ slot khám.
+                </Alert>
               </div>
             )}
-          </div>
+
+            {formError && (
+              <div className="auth-card__alert" data-testid="schedule-form-error">
+                <Alert tone="danger">{formError}</Alert>
+              </div>
+            )}
+
+            {formSuccess && (
+              <div className="auth-card__alert">
+                <Alert tone="success">{formSuccess}</Alert>
+              </div>
+            )}
+
+            <div className="reception-walkin-form">
+              <FormField id="schedule-shift" label="Ca làm việc">
+                <Select
+                  id="schedule-shift"
+                  value={shiftId}
+                  onChange={(e) => setShiftId(e.target.value)}
+                  options={shifts.map((s) => ({
+                    value: s.shiftId,
+                    label: `${s.shiftName} ${s.startsAtTime.slice(0, 5)}–${s.endsAtTime.slice(0, 5)}`,
+                  }))}
+                />
+              </FormField>
+
+              <FormField id="schedule-date" label="Ngày áp dụng">
+                <Input
+                  id="schedule-date"
+                  type="date"
+                  value={applyDate}
+                  onChange={(e) => setApplyDate(e.target.value)}
+                />
+              </FormField>
+
+              <FormField id="schedule-room" label="Phòng khám">
+                <Select
+                  id="schedule-room"
+                  value={roomId}
+                  onChange={(e) => setRoomId(e.target.value)}
+                  options={rooms.map((r) => ({ value: r.roomId, label: r.roomName }))}
+                />
+              </FormField>
+
+              <FormField id="schedule-specialty" label="Chuyên khoa">
+                <Select
+                  id="schedule-specialty"
+                  value={specialtyId}
+                  onChange={(e) => setSpecialtyId(e.target.value)}
+                  options={doctorSpecialties.map((ds) => ({
+                    value: ds.specialtyId,
+                    label: specialtyMap.get(ds.specialtyId) ?? ds.specialtyId,
+                  }))}
+                />
+              </FormField>
+
+              <div className="reception-verify-actions">
+                {!editingSchedule ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={createScheduleMutation.isPending}
+                      onClick={() => void handleSaveDraft()}
+                    >
+                      Lưu nháp
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={
+                        createScheduleMutation.isPending || publishScheduleMutation.isPending
+                      }
+                      onClick={() => void handleSaveAndPublish()}
+                    >
+                      Lưu & phát hành
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      disabled={updateScheduleMutation.isPending}
+                      onClick={() => void handleSaveEdit()}
+                    >
+                      Lưu thay đổi
+                    </Button>
+                    {editingSchedule.status === 'DRAFT' && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={publishScheduleMutation.isPending}
+                        onClick={() => publishScheduleMutation.mutate(editingSchedule.scheduleId)}
+                      >
+                        Phát hành
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="danger"
+                      onClick={() => {
+                        setCancelReason('');
+                        setCancelError('Lý do huỷ là bắt buộc');
+                        setCancelOpen(true);
+                      }}
+                    >
+                      Huỷ lịch
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </section>
         )}
 
-        {/* Card pending leaves - chỉ admin sees}}
+        {/* Quản lý nghỉ phép */}
+        <section className="patient-panel" aria-label="Nghỉ phép của bác sĩ">
+          <h2 className="patient-panel__title">Đơn nghỉ phép</h2>
 
-        {/* Card pending leaves - chỉ admin thấy */}
-        {isAdmin && (
-          <div className="doctor-schedules-leaves-card" data-testid="pending-leaves">
-            <h4>Nghỉ phép chờ duyệt</h4>
-            {leavesQuery.data?.items
-              .filter((l) => l.status === 'PENDING' && (isAdmin ? true : l.doctorId === selectedDoctorId ?? user?.doctorId))
-              .map((leave) => (
-                <div key={leave.leaveId} className="doctor-schedules-leaves-item">
-                  <span>{leave.doctorId === PROVIDER_SCHEDULE_DOCTOR_AN_ID ? 'BS. An' : 'BS. Hà'}</span>
-                  <span>Từ {formatDateVi(leave.startsAt)} đến {formatDateVi(leave.endsAt)}</span>
-                  <span>{leave.reason}</span>
-                  {leave.status === 'PENDING' && (
-                    <>
-                      <button data-testid={`approve-leave-${leave.leaveId}`}>Duyệt</button>
-                      <button data-testid={`reject-leave-${leave.leaveId}`}>Từ chối</button>
-                    </>
-                  )}
-                  <span data-testid={`leave-status-${leave.leaveId}`}>
-                    {leave.status}
-                  </span>
-                </div>
-              ))}
-        </div>)}
+          {leaveFeedback && (
+            <div className="auth-card__alert">
+              <Alert tone={leaveFeedback.tone}>{leaveFeedback.text}</Alert>
+            </div>
+          )}
 
-        {/* Error state */}
-        {actionError && <ErrorState title={actionError} onRetry={() => setActionError(null)} />}
+          {canCreateLeave && (
+            <form className="reception-walkin-form" onSubmit={handleLeaveSubmit}>
+              <FormField id="leave-from" label="Từ ngày" required>
+                <Input
+                  id="leave-from"
+                  type="date"
+                  value={leaveFromDate}
+                  onChange={(e) => setLeaveFromDate(e.target.value)}
+                />
+              </FormField>
+              <FormField id="leave-to" label="Đến ngày" required>
+                <Input
+                  id="leave-to"
+                  type="date"
+                  value={leaveToDate}
+                  onChange={(e) => setLeaveToDate(e.target.value)}
+                />
+              </FormField>
+              <FormField id="leave-reason" label="Lý do nghỉ phép" required>
+                <Input
+                  id="leave-reason"
+                  placeholder="Ví dụ: Hội thảo chuyên môn, việc gia đình..."
+                  value={leaveReason}
+                  onChange={(e) => setLeaveReason(e.target.value)}
+                />
+              </FormField>
+              <div className="reception-verify-actions">
+                <Button type="submit" disabled={createLeaveMutation.isPending}>
+                  Gửi đơn nghỉ phép
+                </Button>
+              </div>
+            </form>
+          )}
+
+          <div className="doctor-leaves-list">
+            {leaves.length === 0 ? (
+              <EmptyState title="Không có đơn nghỉ phép trong tuần" />
+            ) : (
+              leaves.map((leave) => {
+                const meta = LEAVE_STATUS_META[leave.status];
+                return (
+                  <div key={leave.leaveId} className="reception-availability-card">
+                    <div className="reception-availability-card__top">
+                      <strong>
+                        {formatDateVi(ictDateOf(leave.startsAt))} –{' '}
+                        {formatDateVi(ictDateOf(leave.endsAt))}
+                      </strong>
+                      <StatusBadge label={meta.label} tone={meta.tone} />
+                    </div>
+                    <p className="public-card__meta">{leave.reason}</p>
+                    {canReviewLeave && leave.status === 'PENDING' && (
+                      <div className="reception-verify-actions">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={decideLeaveMutation.isPending}
+                          onClick={() =>
+                            decideLeaveMutation.mutate({
+                              leaveId: leave.leaveId,
+                              decision: 'APPROVED',
+                            })
+                          }
+                        >
+                          Duyệt
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={decideLeaveMutation.isPending}
+                          onClick={() =>
+                            decideLeaveMutation.mutate({
+                              leaveId: leave.leaveId,
+                              decision: 'REJECTED',
+                            })
+                          }
+                        >
+                          Từ chối
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
       </div>
-    </div>
+
+      {/* Modal xác nhận huỷ ca làm việc */}
+      <Modal
+        open={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        title="Xác nhận huỷ lịch làm việc"
+      >
+        <form className="reception-modal-form" onSubmit={(e) => void handleConfirmCancel(e)}>
+          <Alert tone="warning">
+            Số lịch hẹn còn hiệu lực có thể bị ảnh hưởng:{' '}
+            <strong data-testid="affected-appointments-count">
+              {affectedAppointmentsCount}
+            </strong>{' '}
+            (hệ thống không tự động huỷ lịch hẹn của bệnh nhân).
+          </Alert>
+
+          {cancelError && <Alert tone="danger">{cancelError}</Alert>}
+
+          <FormField id="schedule-cancel-reason" label="Lý do huỷ">
+            <Input
+              id="schedule-cancel-reason"
+              placeholder="Nhập lý do huỷ ca làm việc..."
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+            />
+          </FormField>
+
+          <div className="reception-verify-actions">
+            <Button type="button" variant="outline" onClick={() => setCancelOpen(false)}>
+              Đóng
+            </Button>
+            <Button type="submit" variant="danger" disabled={cancelScheduleMutation.isPending}>
+              Xác nhận huỷ
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </StaffShell>
   );
 }
