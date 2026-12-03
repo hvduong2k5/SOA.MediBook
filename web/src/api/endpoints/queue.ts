@@ -5,8 +5,12 @@ import type {
   CheckIn,
   CheckInRequest,
   CreateWalkInRequest,
+  DispatchQueueTicketRequest,
+  DoctorOperationalStatus,
   QueueTicket,
   ReasonRequest,
+  ReprioritizeQueueTicketRequest,
+  TransferQueueTicketRequest,
   WalkInTicket,
 } from '@/api/types';
 
@@ -110,5 +114,41 @@ export const queueApi = {
     return apiClient.post<DataEnvelope<WalkInTicket>>('/api/v1/walk-ins', payload, {
       idempotencyKey,
     });
+  },
+
+  dispatchQueueTicket(
+    queueTicketId: string,
+    payload: DispatchQueueTicketRequest,
+  ): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/dispatch`,
+      payload,
+    );
+  },
+
+  transferQueueTicket(
+    queueTicketId: string,
+    payload: TransferQueueTicketRequest,
+  ): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/transfer`,
+      payload,
+    );
+  },
+
+  reprioritizeQueueTicket(
+    queueTicketId: string,
+    payload: ReprioritizeQueueTicketRequest,
+  ): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/reprioritize`,
+      payload,
+    );
+  },
+
+  getDoctorOperationalStatus(doctorId: string): Promise<DataEnvelope<DoctorOperationalStatus>> {
+    return apiClient.get<DataEnvelope<DoctorOperationalStatus>>(
+      `/api/v1/doctors/${encodeURIComponent(doctorId)}/operational-status`,
+    );
   },
 };

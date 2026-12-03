@@ -44,6 +44,11 @@ import {
   mockSpecialties,
 } from '@/mocks/fixtures/catalog';
 import {
+  mockDoctorStatuses,
+  mockQueueBoardTickets,
+  mockRooms,
+} from '@/mocks/fixtures/queueBoard';
+import {
   mockAppointmentHistory,
   mockAppointments,
   mockCheckIns,
@@ -152,6 +157,62 @@ function compareQueueTickets(a: QueueTicket, b: QueueTicket): number {
     new Date(a.checkedInAt).getTime() - new Date(b.checkedInAt).getTime();
   if (byCheckedIn !== 0) return byCheckedIn;
   return a.ticketNumber - b.ticketNumber;
+}
+
+/** Board dùng chung fixture bệnh nhân + snapshot hàng đợi của lễ tân. */
+function allQueueTickets(): QueueTicket[] {
+  return [...mockQueueTickets, ...mockQueueBoardTickets];
+}
+
+function findQueueTicket(queueTicketId: string): QueueTicket | undefined {
+  return allQueueTickets().find((ticket) => ticket.queueTicketId === queueTicketId);
+}
+
+function canReceptionistTouchTicket(
+  user: { roles: string[]; branchId?: string | null },
+  ticket: QueueTicket,
+): boolean {
+  if (!user.roles.includes('RECEPTIONIST')) return true;
+  return Boolean(user.branchId) && ticket.branchId === user.branchId;
+}
+
+function problemResponse(
+  status: number,
+  code: string,
+  detail: string,
+  errors?: { field: string; message: string }[],
+) {
+  return HttpResponse.json(
+    { status, code, detail, ...(errors ? { errors } : {}) },
+    { status, headers: { 'Content-Type': 'application/problem+json' } },
+  );
+}
+
+function queueMutationAccessError(
+  authHeader: string | null,
+): { user: CurrentUser } | { response: ReturnType<typeof problemResponse> } {
+  const user = resolveUserFromToken(authHeader);
+  if (!user) {
+    return { response: problemResponse(401, 'UNAUTHORIZED', 'Chưa xác thực.') };
+  }
+  return { user };
+}
+
+function queueMutationTicket(
+  user: CurrentUser,
+  queueTicketId: string,
+): { ticket: QueueTicket } | { response: ReturnType<typeof problemResponse> } {
+  const ticket = findQueueTicket(queueTicketId);
+  if (!ticket || !canReceptionistTouchTicket(user, ticket)) {
+    return {
+      response: problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lượt khám.'),
+    };
+  }
+  return { ticket };
+}
+
+function isWaitingTicket(ticket: QueueTicket): boolean {
+  return ticket.status === 'WAITING' || ticket.status === 'LATE';
 }
 
 function queuePositionFor(doctorId: string | undefined, checkedInAt: string): number {
@@ -408,6 +469,33 @@ export const handlers = [
       pageSize: 100,
       total: items.length,
     });
+  }),
+
+  http.get(`${base}/api/v1/provider/rooms`, ({ request }) => {
+    const url = new URL(request.url);
+    const branchId = url.searchParams.get('branchId');
+    const items = mockRooms.filter((room) => !branchId || room.branchId === branchId);
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: items.length,
+      total: items.length,
+    });
+  }),
+
+  http.get(`${base}/api/v1/doctors/:doctorId/operational-status`, ({ params }) => {
+    const status = mockDoctorStatuses[String(params.doctorId)];
+    if (!status) {
+      return HttpResponse.json(
+        {
+          status: 404,
+          code: 'RESOURCE_NOT_FOUND',
+          detail: 'Trạng thái vận hành chưa được khởi tạo.',
+        },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({ data: status, requestId: 'mock-req-doctor-status' });
   }),
 
   http.get(`${base}/api/v1/provider/doctor-schedules`, ({ request }) => {
@@ -1129,7 +1217,7 @@ export const handlers = [
     const page = Number(url.searchParams.get('page') ?? '1');
     const pageSize = Number(url.searchParams.get('pageSize') ?? '20');
 
-    const items = mockQueueTickets
+    const items = allQueueTickets()
       .filter((ticket) => {
         if (user.roles.includes('ADMIN')) return true;
         if (user.roles.includes('RECEPTIONIST')) {
@@ -1155,6 +1243,109 @@ export const handlers = [
       total: items.length,
     });
   }),
+
+  http.post(`${base}/api/v1/queue-tickets/:queueTicketId/dispatch`, async ({ request, params }) => {
+    const access = queueMutationAccessError(request.headers.get('authorization'));
+    if ('response' in access) return access.response;
+    const found = queueMutationTicket(access.user, String(params.queueTicketId));
+    if ('response' in found) return found.response;
+    const ticket = found.ticket;
+    if (!isWaitingTicket(ticket)) {
+      return problemResponse(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'Chỉ điều phối được lượt đang chờ hoặc đến trễ.',
+      );
+    }
+    const body = (await request.json()) as { doctorId?: string; roomId?: string };
+    if (!body.doctorId) {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Vui lòng chọn bác sĩ.', [
+        { field: 'doctorId', message: 'Bắt buộc chọn bác sĩ.' },
+      ]);
+    }
+    const nextRoomId = body.roomId ?? ticket.roomId ?? null;
+    if (body.doctorId === ticket.doctorId && nextRoomId === (ticket.roomId ?? null)) {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Lượt khám đã được phân công như vậy.', [
+        { field: 'doctorId', message: 'Bác sĩ và phòng không thay đổi.' },
+      ]);
+    }
+    ticket.doctorId = body.doctorId;
+    ticket.roomId = nextRoomId;
+    return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-dispatch' });
+  }),
+
+  http.post(`${base}/api/v1/queue-tickets/:queueTicketId/transfer`, async ({ request, params }) => {
+    const access = queueMutationAccessError(request.headers.get('authorization'));
+    if ('response' in access) return access.response;
+    const found = queueMutationTicket(access.user, String(params.queueTicketId));
+    if ('response' in found) return found.response;
+    const ticket = found.ticket;
+    if (!isWaitingTicket(ticket)) {
+      return problemResponse(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'Chỉ chuyển được lượt đang chờ hoặc đến trễ.',
+      );
+    }
+    const body = (await request.json()) as {
+      toDoctorId?: string;
+      toRoomId?: string;
+      reason?: string;
+    };
+    const reason = (body.reason ?? '').trim();
+    if (!body.toDoctorId || !reason) {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Vui lòng chọn bác sĩ và nhập lý do.', [
+        ...(!body.toDoctorId
+          ? [{ field: 'toDoctorId', message: 'Bắt buộc chọn bác sĩ đích.' }]
+          : []),
+        ...(!reason ? [{ field: 'reason', message: 'Bắt buộc nhập lý do.' }] : []),
+      ]);
+    }
+    if (body.toDoctorId === ticket.doctorId) {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Bác sĩ đích phải khác bác sĩ hiện tại.', [
+        { field: 'toDoctorId', message: 'Bác sĩ đích phải khác bác sĩ hiện tại.' },
+      ]);
+    }
+    ticket.doctorId = body.toDoctorId;
+    if (body.toRoomId) ticket.roomId = body.toRoomId;
+    return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-transfer' });
+  }),
+
+  http.post(
+    `${base}/api/v1/queue-tickets/:queueTicketId/reprioritize`,
+    async ({ request, params }) => {
+      const access = queueMutationAccessError(request.headers.get('authorization'));
+      if ('response' in access) return access.response;
+      const found = queueMutationTicket(access.user, String(params.queueTicketId));
+      if ('response' in found) return found.response;
+      const ticket = found.ticket;
+      if (!isWaitingTicket(ticket)) {
+        return problemResponse(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Chỉ đổi ưu tiên được lượt đang chờ hoặc đến trễ.',
+        );
+      }
+      const body = (await request.json()) as { priorityScore?: number; reason?: string };
+      const reason = (body.reason ?? '').trim();
+      const score = body.priorityScore;
+      if (!reason || typeof score !== 'number' || !Number.isInteger(score) || score < 0 || score > 1000) {
+        return problemResponse(
+          422,
+          'VALIDATION_ERROR',
+          'Điểm ưu tiên phải là số nguyên 0–1000 và cần lý do.',
+          [
+            ...(typeof score !== 'number' || !Number.isInteger(score) || score < 0 || score > 1000
+              ? [{ field: 'priorityScore', message: 'Điểm phải là số nguyên từ 0 đến 1000.' }]
+              : []),
+            ...(!reason ? [{ field: 'reason', message: 'Bắt buộc nhập lý do.' }] : []),
+          ],
+        );
+      }
+      ticket.priorityScore = score;
+      return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-reprioritize' });
+    },
+  ),
 
   http.get(`${base}/api/v1/check-ins`, ({ request }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));

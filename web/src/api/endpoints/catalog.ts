@@ -8,6 +8,7 @@ import type {
   Hospital,
   MedicalService,
   ProviderAvailabilitySlot,
+  Room,
   Specialty,
 } from '@/api/types';
 
@@ -129,6 +130,16 @@ export const catalogApi = {
         pageSize: params?.pageSize,
         specialtyId: params?.specialtyId,
         keyword: params?.keyword,
+      })}`,
+      { skipAuth: true },
+    );
+  },
+
+  listRooms(params?: { branchId?: string }): Promise<PaginatedResponse<Room>> {
+    return apiClient.get<PaginatedResponse<Room>>(
+      `/api/v1/provider/rooms${toQuery({
+        size: 100,
+        branchId: params?.branchId,
       })}`,
       { skipAuth: true },
     );
