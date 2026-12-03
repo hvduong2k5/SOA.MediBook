@@ -12,7 +12,7 @@ const base: CurrentUser = {
 };
 
 describe('getNavItemsForRole — nhân viên', () => {
-  it('trả 9 mục cho tiếp đón, 5 mục disabled, 4 href chạy được', () => {
+  it('trả 9 mục cho tiếp đón, 4 mục disabled, 5 href chạy được', () => {
     const nav = getNavItemsForRole(base, '/reception/patients');
     expect(nav.map((i) => i.label)).toEqual([
       'Tổng quan',
@@ -26,7 +26,6 @@ describe('getNavItemsForRole — nhân viên', () => {
       'Cấu hình',
     ]);
     expect(nav.filter((i) => i.disabled).map((i) => i.label)).toEqual([
-      'Hàng đợi',
       'Lịch bác sĩ',
       'Hồ sơ khám',
       'Danh mục',
@@ -37,6 +36,7 @@ describe('getNavItemsForRole — nhân viên', () => {
       '/reception/patients',
       '/reception/book',
       '/reception/checkin',
+      '/reception/queue-board',
     ]);
     expect(nav.find((i) => i.href === '/reception/patients')?.active).toBe(true);
   });

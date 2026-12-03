@@ -52,7 +52,7 @@ function StaffShellHarness() {
 }
 
 describe('StaffShell — mockup quầy tiếp đón', () => {
-  it('hiện brand, tiêu đề trang, pill cơ sở và 9 mục nav với 5 mục Sắp có', () => {
+  it('hiện brand, tiêu đề trang, pill cơ sở và 9 mục nav với 4 mục Sắp có', () => {
     renderShell(receptionist);
     expect(screen.getByText('MediBook')).toBeInTheDocument();
     expect(screen.getByText('Menu chính')).toBeInTheDocument();
@@ -60,8 +60,8 @@ describe('StaffShell — mockup quầy tiếp đón', () => {
     expect(screen.getByText(/Cơ sở:/)).toHaveTextContent('Đà Nẵng');
 
     const nav = screen.getByRole('navigation', { name: 'Menu chính' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(4);
-    expect(within(nav).getAllByText('Sắp có')).toHaveLength(5);
+    expect(within(nav).getAllByRole('link')).toHaveLength(5);
+    expect(within(nav).getAllByText('Sắp có')).toHaveLength(4);
     expect(within(nav).queryByRole('link', { name: /Cấu hình/ })).not.toBeInTheDocument();
     expect(
       within(nav).getByRole('link', { name: 'Bệnh nhân' }).getAttribute('aria-current'),

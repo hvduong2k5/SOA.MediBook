@@ -82,6 +82,29 @@ export interface Doctor {
   status: 'ACTIVE' | 'INACTIVE';
 }
 
+export interface Room {
+  roomId: string;
+  branchId: string;
+  roomCode: string;
+  roomName: string;
+  floorLabel?: string;
+  roomType?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export type DoctorOperationalState = 'AVAILABLE' | 'BUSY' | 'ON_BREAK' | 'OFFLINE';
+
+export interface DoctorOperationalStatus {
+  doctorId: string;
+  branchId?: string | null;
+  roomId?: string | null;
+  state: DoctorOperationalState;
+  currentQueueTicketId?: string | null;
+  note?: string | null;
+  updatedByUserId?: string | null;
+  updatedAt: string;
+}
+
 export interface MedicalService {
   id: string;
   code: string;
@@ -290,6 +313,22 @@ export interface QueueTicket {
   calledAt?: string | null;
   startedAt?: string | null;
   completedAt?: string | null;
+}
+
+export interface DispatchQueueTicketRequest {
+  doctorId: string;
+  roomId?: string;
+}
+
+export interface TransferQueueTicketRequest {
+  toDoctorId: string;
+  toRoomId?: string;
+  reason: string;
+}
+
+export interface ReprioritizeQueueTicketRequest {
+  priorityScore: number;
+  reason: string;
 }
 
 export type CheckInMethod = 'ONLINE' | 'RECEPTION' | 'SELF_SERVICE';

@@ -55,7 +55,17 @@ export const mockUsersByEmail: Record<string, CurrentUser> = {
       'queue.checkin',
       'queue.walkin.create',
       'queue.dispatch',
+      'queue.transfer',
+      'queue.reprioritize',
     ],
+    branchId: '20000000-0000-4000-8000-000000000001',
+  },
+  'reception.viewer@medibook.local': {
+    id: '00000000-0000-4000-8000-000000000113',
+    email: 'reception.viewer@medibook.local',
+    fullName: 'Lễ tân Chỉ đọc',
+    roles: ['RECEPTIONIST'],
+    permissions: ['account.self.read', 'queue.read.all'],
     branchId: '20000000-0000-4000-8000-000000000001',
   },
   'admin.demo@medibook.local': {
