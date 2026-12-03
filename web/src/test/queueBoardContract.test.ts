@@ -8,6 +8,7 @@ import {
   QUEUE_BOARD_DOCTOR_AN_ID,
   QUEUE_BOARD_DOCTOR_HA_ID,
   QUEUE_BOARD_ROOM_205_ID,
+  resetQueueBoardFixtures,
 } from '@/mocks/fixtures/queueBoard';
 
 const TOKEN = 'mock-access:reception.demo@medibook.local';
@@ -20,6 +21,7 @@ function ticketByCode(code: string) {
 
 describe('Queue board contract (#67)', () => {
   beforeEach(() => {
+    resetQueueBoardFixtures();
     tokenStore.setTokens({ accessToken: TOKEN, refreshToken: 'mock-refresh' });
   });
 

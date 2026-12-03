@@ -74,7 +74,7 @@ function minutesAgo(minutes: number): string {
 }
 
 /** Snapshot ticket của board (nguồn: Scheduling & Queue Service). */
-export const mockQueueBoardTickets: QueueTicket[] = [
+const QUEUE_BOARD_SEED: QueueTicket[] = [
   {
     queueTicketId: '80000000-0000-4000-8000-000000000012',
     appointmentId: '70000000-0000-4000-8000-000000000012',
@@ -188,3 +188,16 @@ export const mockQueueBoardTickets: QueueTicket[] = [
     checkedInAt: minutesAgo(10),
   },
 ];
+
+export const mockQueueBoardTickets: QueueTicket[] = QUEUE_BOARD_SEED.map((ticket) => ({
+  ...ticket,
+}));
+
+/** Trả fixture board về trạng thái seed (dùng giữa các test). */
+export function resetQueueBoardFixtures(): void {
+  mockQueueBoardTickets.splice(
+    0,
+    mockQueueBoardTickets.length,
+    ...QUEUE_BOARD_SEED.map((ticket) => ({ ...ticket })),
+  );
+}

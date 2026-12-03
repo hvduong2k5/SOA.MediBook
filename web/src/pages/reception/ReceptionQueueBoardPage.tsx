@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { catalogApi } from '@/api/endpoints/catalog';
 import { patientsApi } from '@/api/endpoints/patients';
 import { queueApi } from '@/api/endpoints/queue';
@@ -14,12 +14,16 @@ import type {
 } from '@/api/types';
 import {
   Alert,
+  AuditReasonField,
   Button,
   EmptyState,
   ErrorState,
+  FormField,
+  Input,
   Modal,
   PageHeader,
   RealtimeConnectionBadge,
+  Select,
   Skeleton,
   StaffShell,
   StatusBadge,
@@ -101,6 +105,19 @@ const LANES: LaneConfig[] = [
   },
 ];
 
+type ActionMode = 'detail' | 'dispatch' | 'transfer' | 'reprioritize';
+
+const ACTION_TITLE: Record<ActionMode, string> = {
+  detail: 'Chi tiết lượt khám',
+  dispatch: 'Điều phối bệnh nhân',
+  transfer: 'Chuyển phòng khám',
+  reprioritize: 'Đổi ưu tiên',
+};
+
+function isWaitingStatus(ticket: QueueTicket): boolean {
+  return ticket.status === 'WAITING' || ticket.status === 'LATE';
+}
+
 export function ReceptionQueueBoardPage() {
   usePageMeta(
     'Bảng hàng đợi & điều phối',
@@ -110,9 +127,21 @@ export function ReceptionQueueBoardPage() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [actionMode, setActionMode] = useState<ActionMode>('detail');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [targetDoctorId, setTargetDoctorId] = useState('');
+  const [targetRoomId, setTargetRoomId] = useState('');
+  const [reason, setReason] = useState('');
+  const [priorityScore, setPriorityScore] = useState('300');
+
+  const canDispatch = user?.permissions.includes('queue.dispatch') ?? false;
+  const canTransfer = user?.permissions.includes('queue.transfer') ?? false;
+  const canReprioritize = user?.permissions.includes('queue.reprioritize') ?? false;
 
   const branchId = user?.branchId ?? null;
   const date = todayYmd();
@@ -169,7 +198,7 @@ export function ReceptionQueueBoardPage() {
     staleTime: 60_000,
   });
 
-  const doctors = doctorsQuery.data?.items ?? [];
+  const doctors = useMemo(() => doctorsQuery.data?.items ?? [], [doctorsQuery.data]);
 
   const doctorStatusQueries = useQueries({
     queries: doctors.map((doctor) => ({
@@ -276,6 +305,23 @@ export function ReceptionQueueBoardPage() {
 
   const boardItems = [...lanes.unassigned, ...lanes.assigned, ...lanes.inRoom];
 
+  const doctorOptions = doctors.map((doctor) => ({
+    value: doctor.id,
+    label: doctor.fullName,
+  }));
+
+  const roomOptions = (roomsQuery.data?.items ?? []).map((room) => ({
+    value: room.roomId,
+    label: `${room.roomCode} • ${room.roomName}`,
+  }));
+
+  const transferDoctorOptions = doctors
+    .filter((doctor) => doctor.id !== selectedTicket?.doctorId)
+    .map((doctor) => ({
+      value: doctor.id,
+      label: doctor.fullName,
+    }));
+
   const handleExportCsv = () => {
     const rows = boardItems.map((ticket) => ({
       ticketCode: ticket.ticketCode,
@@ -295,18 +341,181 @@ export function ReceptionQueueBoardPage() {
     );
   };
 
-  const renderTicketCard = (ticket: QueueTicket) => {
+  const closeModal = () => {
+    setSelectedTicketId(null);
+    setActionMode('detail');
+    setFormError(null);
+    setFieldErrors({});
+    setReason('');
+  };
+
+  const openAction = (ticket: QueueTicket, mode: ActionMode) => {
+    setSelectedTicketId(ticket.queueTicketId);
+    setActionMode(mode);
+    setFormError(null);
+    setFieldErrors({});
+    setTargetDoctorId(ticket.doctorId ?? '');
+    setTargetRoomId(ticket.roomId ?? '');
+    setReason('');
+    setPriorityScore(String(ticket.priorityScore ?? 300));
+  };
+
+  const invalidateBoard = () => {
+    void queryClient.invalidateQueries({ queryKey: ['queue-tickets'] });
+  };
+
+  const handleMutationError = (error: unknown) => {
+    setFieldErrors({});
+    if (!(error instanceof ApiError)) {
+      setFormError('Không thể kết nối tới máy chủ. Vui lòng thử lại.');
+      return;
+    }
+    if (error.code === 'QUEUE_ORDER_CONFLICT' || error.code === 'INVALID_STATE_TRANSITION') {
+      setFormError(error.message || 'Hàng đợi vừa thay đổi. Vui lòng kiểm tra lại.');
+      invalidateBoard();
+      return;
+    }
+    if (error.status === 403) {
+      setFormError('Bạn không có quyền thao tác với cơ sở này.');
+      invalidateBoard();
+      return;
+    }
+    if (error.code === 'VALIDATION_ERROR' && error.fieldErrors?.length) {
+      setFieldErrors(
+        Object.fromEntries(error.fieldErrors.map((field) => [field.field, field.message])),
+      );
+    }
+    setFormError(error.message || 'Không thực hiện được thao tác.');
+  };
+
+  const dispatchMutation = useMutation({
+    mutationFn: (vars: { id: string; doctorId: string; roomId?: string }) =>
+      queueApi.dispatchQueueTicket(vars.id, {
+        doctorId: vars.doctorId,
+        roomId: vars.roomId,
+      }),
+    onSuccess: () => {
+      closeModal();
+      invalidateBoard();
+    },
+    onError: handleMutationError,
+  });
+
+  const transferMutation = useMutation({
+    mutationFn: (vars: {
+      id: string;
+      toDoctorId: string;
+      toRoomId?: string;
+      reason: string;
+    }) =>
+      queueApi.transferQueueTicket(vars.id, {
+        toDoctorId: vars.toDoctorId,
+        toRoomId: vars.toRoomId,
+        reason: vars.reason,
+      }),
+    onSuccess: () => {
+      closeModal();
+      invalidateBoard();
+    },
+    onError: handleMutationError,
+  });
+
+  const reprioritizeMutation = useMutation({
+    mutationFn: (vars: { id: string; priorityScore: number; reason: string }) =>
+      queueApi.reprioritizeQueueTicket(vars.id, {
+        priorityScore: vars.priorityScore,
+        reason: vars.reason,
+      }),
+    onSuccess: () => {
+      closeModal();
+      invalidateBoard();
+    },
+    onError: handleMutationError,
+  });
+
+  const submitDispatch = () => {
+    if (!selectedTicket) return;
+    setFormError(null);
+    const errors: Record<string, string> = {};
+    if (!targetDoctorId) errors.doctorId = 'Vui lòng chọn bác sĩ.';
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    dispatchMutation.mutate({
+      id: selectedTicket.queueTicketId,
+      doctorId: targetDoctorId,
+      roomId: targetRoomId || undefined,
+    });
+  };
+
+  const submitTransfer = () => {
+    if (!selectedTicket) return;
+    setFormError(null);
+    const errors: Record<string, string> = {};
+    if (!targetDoctorId || targetDoctorId === selectedTicket.doctorId) {
+      errors.toDoctorId = 'Vui lòng chọn bác sĩ đích khác bác sĩ hiện tại.';
+    }
+    if (!reason.trim()) errors.reason = 'Vui lòng nhập lý do chuyển.';
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    transferMutation.mutate({
+      id: selectedTicket.queueTicketId,
+      toDoctorId: targetDoctorId,
+      toRoomId: targetRoomId || undefined,
+      reason: reason.trim(),
+    });
+  };
+
+  const submitReprioritize = () => {
+    if (!selectedTicket) return;
+    setFormError(null);
+    const score = Number(priorityScore);
+    const errors: Record<string, string> = {};
+    if (!Number.isInteger(score) || score < 0 || score > 1000) {
+      errors.priorityScore = 'Điểm ưu tiên phải là số nguyên từ 0 đến 1000.';
+    }
+    if (!reason.trim()) errors.reason = 'Vui lòng nhập lý do đổi ưu tiên.';
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    reprioritizeMutation.mutate({
+      id: selectedTicket.queueTicketId,
+      priorityScore: score,
+      reason: reason.trim(),
+    });
+  };
+
+  const renderTicketCard = (ticket: QueueTicket, laneKey: LaneConfig['key']) => {
     const room = roomLabel(ticket.roomId);
     const assignment = ticket.doctorId
       ? [doctorLabel(ticket.doctorId), room].filter(Boolean).join(' • ')
       : room;
+
+    const action =
+      laneKey === 'unassigned' && canDispatch ? (
+        <button
+          type="button"
+          className="queue-board__action"
+          aria-label={`Điều phối lượt ${ticket.ticketCode}`}
+          onClick={() => openAction(ticket, 'dispatch')}
+        >
+          Điều phối
+        </button>
+      ) : laneKey === 'assigned' && canTransfer ? (
+        <button
+          type="button"
+          className="queue-board__action"
+          aria-label={`Chuyển phòng lượt ${ticket.ticketCode}`}
+          onClick={() => openAction(ticket, 'transfer')}
+        >
+          Chuyển phòng
+        </button>
+      ) : null;
 
     return (
       <article key={ticket.queueTicketId} className="queue-board__card">
         <button
           type="button"
           className="queue-board__card-main"
-          onClick={() => setSelectedTicketId(ticket.queueTicketId)}
+          onClick={() => openAction(ticket, 'detail')}
           aria-label={`Xem chi tiết lượt ${ticket.ticketCode} của ${patientName(ticket.patientId)}`}
         >
           <span className="queue-board__card-head">
@@ -335,6 +544,7 @@ export function ReceptionQueueBoardPage() {
             {assignment && <span className="queue-board__assignment">{assignment}</span>}
           </span>
         </button>
+        {action && <div className="queue-board__card-actions">{action}</div>}
       </article>
     );
   };
@@ -369,7 +579,9 @@ export function ReceptionQueueBoardPage() {
           )}
           {!loading && !error && items.length === 0 && <EmptyState title={lane.emptyTitle} />}
           {!loading && !error && items.length > 0 && (
-            <div className="queue-board__cards">{items.map(renderTicketCard)}</div>
+            <div className="queue-board__cards">
+              {items.map((ticket) => renderTicketCard(ticket, lane.key))}
+            </div>
           )}
         </div>
       </section>
@@ -573,47 +785,217 @@ export function ReceptionQueueBoardPage() {
 
           <Modal
             open={Boolean(selectedTicket)}
-            title={selectedTicket ? `Lượt khám ${selectedTicket.ticketCode}` : 'Chi tiết lượt khám'}
-            onClose={() => setSelectedTicketId(null)}
+            title={
+              selectedTicket
+                ? `${ACTION_TITLE[actionMode]} • ${selectedTicket.ticketCode}`
+                : ACTION_TITLE[actionMode]
+            }
+            onClose={closeModal}
             footer={
-              <Button variant="ghost" onClick={() => setSelectedTicketId(null)}>
-                Đóng
-              </Button>
+              actionMode === 'detail' ? (
+                <div className="queue-board__modal-footer">
+                  <Button variant="ghost" onClick={closeModal}>
+                    Đóng
+                  </Button>
+                  {selectedTicket && isWaitingStatus(selectedTicket) && canReprioritize && (
+                    <Button
+                      variant="outline"
+                      onClick={() => openAction(selectedTicket, 'reprioritize')}
+                    >
+                      Đổi ưu tiên
+                    </Button>
+                  )}
+                  {selectedTicket &&
+                    isWaitingStatus(selectedTicket) &&
+                    canDispatch &&
+                    !selectedTicket.roomId && (
+                      <Button onClick={() => openAction(selectedTicket, 'dispatch')}>
+                        Điều phối
+                      </Button>
+                    )}
+                  {selectedTicket &&
+                    isWaitingStatus(selectedTicket) &&
+                    canTransfer &&
+                    selectedTicket.roomId && (
+                      <Button onClick={() => openAction(selectedTicket, 'transfer')}>
+                        Chuyển phòng
+                      </Button>
+                    )}
+                </div>
+              ) : (
+                <div className="queue-board__modal-footer">
+                  <Button
+                    variant="ghost"
+                    onClick={() => setActionMode('detail')}
+                    disabled={
+                      dispatchMutation.isPending ||
+                      transferMutation.isPending ||
+                      reprioritizeMutation.isPending
+                    }
+                  >
+                    Quay lại
+                  </Button>
+                  {actionMode === 'dispatch' && (
+                    <Button onClick={submitDispatch} loading={dispatchMutation.isPending}>
+                      Xác nhận điều phối
+                    </Button>
+                  )}
+                  {actionMode === 'transfer' && (
+                    <Button onClick={submitTransfer} loading={transferMutation.isPending}>
+                      Xác nhận chuyển
+                    </Button>
+                  )}
+                  {actionMode === 'reprioritize' && (
+                    <Button
+                      onClick={submitReprioritize}
+                      loading={reprioritizeMutation.isPending}
+                    >
+                      Lưu ưu tiên
+                    </Button>
+                  )}
+                </div>
+              )
             }
           >
             {selectedTicket && (
-              <dl className="queue-board__detail">
-                <div>
-                  <dt>Bệnh nhân</dt>
-                  <dd>{patientName(selectedTicket.patientId)}</dd>
-                </div>
-                <div>
-                  <dt>Mã bệnh nhân</dt>
-                  <dd>{patientsById.get(selectedTicket.patientId)?.patientCode ?? '—'}</dd>
-                </div>
-                <div>
-                  <dt>Ưu tiên</dt>
-                  <dd>
-                    {priorityLabel(selectedTicket.priorityScore ?? 0, selectedTicket.source)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Check-in</dt>
-                  <dd>{formatCheckInTime(selectedTicket.checkedInAt)}</dd>
-                </div>
-                <div>
-                  <dt>Bác sĩ</dt>
-                  <dd>{doctorLabel(selectedTicket.doctorId)}</dd>
-                </div>
-                <div>
-                  <dt>Phòng</dt>
-                  <dd>{roomLabel(selectedTicket.roomId) ?? 'Chưa phân phòng'}</dd>
-                </div>
-                <div>
-                  <dt>Trạng thái</dt>
-                  <dd>{QUEUE_STATUS_LABEL[selectedTicket.status] ?? selectedTicket.status}</dd>
-                </div>
-              </dl>
+              <div className="queue-board__form">
+                {formError && (
+                  <Alert tone="danger" title="Không thực hiện được thao tác">
+                    {formError}
+                  </Alert>
+                )}
+
+                {actionMode === 'detail' && (
+                  <dl className="queue-board__detail">
+                    <div>
+                      <dt>Bệnh nhân</dt>
+                      <dd>{patientName(selectedTicket.patientId)}</dd>
+                    </div>
+                    <div>
+                      <dt>Mã bệnh nhân</dt>
+                      <dd>{patientsById.get(selectedTicket.patientId)?.patientCode ?? '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>Ưu tiên</dt>
+                      <dd>
+                        {priorityLabel(selectedTicket.priorityScore ?? 0, selectedTicket.source)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Check-in</dt>
+                      <dd>{formatCheckInTime(selectedTicket.checkedInAt)}</dd>
+                    </div>
+                    <div>
+                      <dt>Bác sĩ</dt>
+                      <dd>{doctorLabel(selectedTicket.doctorId)}</dd>
+                    </div>
+                    <div>
+                      <dt>Phòng</dt>
+                      <dd>{roomLabel(selectedTicket.roomId) ?? 'Chưa phân phòng'}</dd>
+                    </div>
+                    <div>
+                      <dt>Trạng thái</dt>
+                      <dd>{QUEUE_STATUS_LABEL[selectedTicket.status] ?? selectedTicket.status}</dd>
+                    </div>
+                  </dl>
+                )}
+
+                {actionMode === 'dispatch' && (
+                  <>
+                    <FormField
+                      id="dispatch-doctor"
+                      label="Bác sĩ phụ trách"
+                      required
+                      error={fieldErrors.doctorId}
+                    >
+                      <Select
+                        id="dispatch-doctor"
+                        placeholder="Chọn bác sĩ"
+                        value={targetDoctorId}
+                        options={doctorOptions}
+                        hasError={Boolean(fieldErrors.doctorId)}
+                        onChange={(event) => setTargetDoctorId(event.target.value)}
+                      />
+                    </FormField>
+                    <FormField id="dispatch-room" label="Phòng khám" hint="Có thể phân phòng sau.">
+                      <Select
+                        id="dispatch-room"
+                        placeholder="Chưa phân phòng"
+                        value={targetRoomId}
+                        options={roomOptions}
+                        onChange={(event) => setTargetRoomId(event.target.value)}
+                      />
+                    </FormField>
+                  </>
+                )}
+
+                {actionMode === 'transfer' && (
+                  <>
+                    <FormField
+                      id="transfer-doctor"
+                      label="Bác sĩ đích"
+                      required
+                      error={fieldErrors.toDoctorId}
+                    >
+                      <Select
+                        id="transfer-doctor"
+                        placeholder="Chọn bác sĩ đích"
+                        value={targetDoctorId}
+                        options={transferDoctorOptions}
+                        hasError={Boolean(fieldErrors.toDoctorId)}
+                        onChange={(event) => setTargetDoctorId(event.target.value)}
+                      />
+                    </FormField>
+                    <FormField id="transfer-room" label="Phòng khám mới">
+                      <Select
+                        id="transfer-room"
+                        placeholder="Giữ nguyên phòng hiện tại"
+                        value={targetRoomId}
+                        options={roomOptions}
+                        onChange={(event) => setTargetRoomId(event.target.value)}
+                      />
+                    </FormField>
+                    <AuditReasonField
+                      id="transfer-reason"
+                      label="Lý do chuyển"
+                      value={reason}
+                      onChange={setReason}
+                      error={fieldErrors.reason}
+                      placeholder="Ví dụ: bác sĩ phụ trách hết ca"
+                    />
+                  </>
+                )}
+
+                {actionMode === 'reprioritize' && (
+                  <>
+                    <FormField
+                      id="reprioritize-score"
+                      label="Điểm ưu tiên"
+                      required
+                      hint="Số nguyên 0–1000. Policy mặc định: 300 đúng giờ, 200 đến trễ, 100 walk-in."
+                      error={fieldErrors.priorityScore}
+                    >
+                      <Input
+                        id="reprioritize-score"
+                        type="number"
+                        min={0}
+                        max={1000}
+                        step={1}
+                        value={priorityScore}
+                        hasError={Boolean(fieldErrors.priorityScore)}
+                        onChange={(event) => setPriorityScore(event.target.value)}
+                      />
+                    </FormField>
+                    <AuditReasonField
+                      id="reprioritize-reason"
+                      label="Lý do đổi ưu tiên"
+                      value={reason}
+                      onChange={setReason}
+                      error={fieldErrors.reason}
+                    />
+                  </>
+                )}
+              </div>
             )}
           </Modal>
         </>
