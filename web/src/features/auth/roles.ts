@@ -4,7 +4,7 @@ import type { NavItem } from '@/components';
 export function getDefaultRouteForRole(roles: UserRole[]): string {
   if (roles.includes('ADMIN')) return '/admin/catalog';
   if (roles.includes('DOCTOR')) return '/doctor/queue';
-  if (roles.includes('RECEPTIONIST')) return '/reception/queue';
+  if (roles.includes('RECEPTIONIST')) return '/reception/queue-board';
   return '/patient/dashboard';
 }
 
@@ -55,7 +55,11 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
       { label: 'Bệnh nhân', href: '/reception/patients', active: active('/reception/patients') },
       { label: 'Lịch hẹn', href: '/reception/book', active: active('/reception/book') },
       { label: 'Tiếp nhận', href: '/reception/checkin', active: active('/reception/checkin') },
-      { label: 'Hàng đợi', href: '/reception/queue-board', disabled: true },
+      {
+        label: 'Hàng đợi',
+        href: '/reception/queue-board',
+        active: active('/reception/queue-board'),
+      },
       { label: 'Lịch bác sĩ', href: '/reception/doctor-schedules', disabled: true },
       { label: 'Hồ sơ khám', href: '/reception/records', disabled: true },
       { label: 'Danh mục', href: '/reception/catalog', disabled: true },
