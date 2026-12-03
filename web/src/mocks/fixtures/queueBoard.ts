@@ -7,6 +7,11 @@ const OTHER_BRANCH_ID = '20000000-0000-4000-8000-000000000002';
 export const QUEUE_BOARD_DOCTOR_AN_ID = '40000000-0000-4000-8000-000000000001';
 export const QUEUE_BOARD_DOCTOR_HA_ID = '40000000-0000-4000-8000-000000000002';
 
+export const QUEUE_BOARD_TICKET_A012_ID = '80000000-0000-4000-8000-000000000012';
+export const QUEUE_BOARD_TICKET_A010_ID = '80000000-0000-4000-8000-000000000010';
+export const QUEUE_BOARD_TICKET_A008_ID = '80000000-0000-4000-8000-000000000008';
+export const QUEUE_BOARD_TICKET_A006_ID = '80000000-0000-4000-8000-000000000006';
+
 export const QUEUE_BOARD_ROOM_203_ID = '50000000-0000-4000-8000-000000000001';
 export const QUEUE_BOARD_ROOM_205_ID = '50000000-0000-4000-8000-000000000002';
 
@@ -67,6 +72,11 @@ export const mockDoctorStatuses: Record<string, DoctorOperationalStatus> = {
     updatedByUserId: '00000000-0000-4000-8000-000000000112',
     updatedAt: new Date().toISOString(),
   },
+};
+
+const DOCTOR_STATUS_SEED: Record<string, DoctorOperationalStatus> = {
+  [QUEUE_BOARD_DOCTOR_AN_ID]: { ...mockDoctorStatuses[QUEUE_BOARD_DOCTOR_AN_ID] },
+  [QUEUE_BOARD_DOCTOR_HA_ID]: { ...mockDoctorStatuses[QUEUE_BOARD_DOCTOR_HA_ID] },
 };
 
 function minutesAgo(minutes: number): string {
@@ -199,5 +209,16 @@ export function resetQueueBoardFixtures(): void {
     0,
     mockQueueBoardTickets.length,
     ...QUEUE_BOARD_SEED.map((ticket) => ({ ...ticket })),
+  );
+}
+
+/** Trả trạng thái vận hành bác sĩ về seed (dùng giữa các test). */
+export function resetDoctorStatusFixture(): void {
+  for (const key of Object.keys(mockDoctorStatuses)) delete mockDoctorStatuses[key];
+  Object.assign(
+    mockDoctorStatuses,
+    Object.fromEntries(
+      Object.entries(DOCTOR_STATUS_SEED).map(([id, status]) => [id, { ...status }]),
+    ),
   );
 }

@@ -1597,6 +1597,176 @@ export const handlers = [
     },
   ),
 
+  http.post(`${base}/api/v1/queue-tickets/call-next`, async ({ request }) => {
+    const access = queueMutationAccessError(request.headers.get('authorization'));
+    if ('response' in access) return access.response;
+    const user = access.user;
+    if (!user.roles.includes('DOCTOR') && !user.roles.includes('ADMIN')) {
+      return problemResponse(403, 'FORBIDDEN', 'Chỉ bác sĩ được gọi lượt khám.');
+    }
+    if (!user.doctorId) {
+      return problemResponse(403, 'FORBIDDEN', 'Tài khoản chưa được gán bác sĩ.');
+    }
+    const status = mockDoctorStatuses[user.doctorId];
+    if (status && (status.state === 'OFFLINE' || status.state === 'ON_BREAK')) {
+      return problemResponse(
+        409,
+        'INVALID_STATE_TRANSITION',
+        'Bác sĩ đang nghỉ, không thể gọi lượt khám.',
+      );
+    }
+    const held = allQueueTickets().find(
+      (t) =>
+        t.doctorId === user.doctorId &&
+        (t.status === 'CALLED' || t.status === 'IN_PROGRESS'),
+    );
+    if (held) {
+      return problemResponse(
+        409,
+        'QUEUE_ORDER_CONFLICT',
+        'Bác sĩ đang có lượt khám chưa hoàn tất.',
+      );
+    }
+    const eligible = allQueueTickets()
+      .filter(
+        (t) =>
+          t.doctorId === user.doctorId &&
+          (!user.branchId || t.branchId === user.branchId) &&
+          isWaitingTicket(t),
+      )
+      .sort(compareQueueTickets)[0];
+    if (!eligible) {
+      return problemResponse(409, 'QUEUE_ORDER_CONFLICT', 'Không còn lượt chờ phù hợp.');
+    }
+    eligible.status = 'CALLED';
+    eligible.calledAt = new Date().toISOString();
+    if (status) {
+      status.state = 'BUSY';
+      status.currentQueueTicketId = eligible.queueTicketId;
+    }
+    return HttpResponse.json({ data: eligible, requestId: 'mock-req-queue-call-next' });
+  }),
+
+  http.post(
+    `${base}/api/v1/queue-tickets/:queueTicketId/call`,
+    async ({ request, params }) => {
+      const access = queueMutationAccessError(request.headers.get('authorization'));
+      if ('response' in access) return access.response;
+      const found = queueMutationTicket(access.user, String(params.queueTicketId));
+      if ('response' in found) return found.response;
+      const ticket = found.ticket;
+      if (!isWaitingTicket(ticket)) {
+        return problemResponse(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Chỉ gọi được lượt đang chờ hoặc đến trễ.',
+        );
+      }
+      ticket.status = 'CALLED';
+      ticket.calledAt = new Date().toISOString();
+      const status = ticket.doctorId ? mockDoctorStatuses[ticket.doctorId] : undefined;
+      if (status) {
+        status.state = 'BUSY';
+        status.currentQueueTicketId = ticket.queueTicketId;
+      }
+      return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-call' });
+    },
+  ),
+
+  http.post(
+    `${base}/api/v1/queue-tickets/:queueTicketId/start`,
+    async ({ request, params }) => {
+      const access = queueMutationAccessError(request.headers.get('authorization'));
+      if ('response' in access) return access.response;
+      const found = queueMutationTicket(access.user, String(params.queueTicketId));
+      if ('response' in found) return found.response;
+      const ticket = found.ticket;
+      if (ticket.status !== 'CALLED') {
+        return problemResponse(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Chỉ bắt đầu được lượt đã gọi.',
+        );
+      }
+      ticket.status = 'IN_PROGRESS';
+      ticket.startedAt = new Date().toISOString();
+      return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-start' });
+    },
+  ),
+
+  http.post(
+    `${base}/api/v1/queue-tickets/:queueTicketId/complete`,
+    async ({ request, params }) => {
+      const access = queueMutationAccessError(request.headers.get('authorization'));
+      if ('response' in access) return access.response;
+      const found = queueMutationTicket(access.user, String(params.queueTicketId));
+      if ('response' in found) return found.response;
+      const ticket = found.ticket;
+      if (ticket.status !== 'IN_PROGRESS') {
+        return problemResponse(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Chỉ hoàn tất được lượt đang khám.',
+        );
+      }
+      ticket.status = 'COMPLETED';
+      ticket.completedAt = new Date().toISOString();
+      const status = ticket.doctorId ? mockDoctorStatuses[ticket.doctorId] : undefined;
+      if (status) {
+        status.state = 'AVAILABLE';
+        status.currentQueueTicketId = null;
+      }
+      return HttpResponse.json({ data: ticket, requestId: 'mock-req-queue-complete' });
+    },
+  ),
+
+  http.get(`${base}/api/v1/queue-tickets/:queueTicketId/events`, ({ request, params }) => {
+    const access = queueMutationAccessError(request.headers.get('authorization'));
+    if ('response' in access) return access.response;
+    const found = queueMutationTicket(access.user, String(params.queueTicketId));
+    if ('response' in found) return found.response;
+    return HttpResponse.json({ data: [], requestId: 'mock-req-queue-events' });
+  }),
+
+  http.get(`${base}/api/v1/queue-tickets/:queueTicketId/assignments`, ({ request, params }) => {
+    const access = queueMutationAccessError(request.headers.get('authorization'));
+    if ('response' in access) return access.response;
+    const found = queueMutationTicket(access.user, String(params.queueTicketId));
+    if ('response' in found) return found.response;
+    return HttpResponse.json({ data: [], requestId: 'mock-req-queue-assignments' });
+  }),
+
+  http.put(
+    `${base}/api/v1/doctors/:doctorId/operational-status`,
+    async ({ request, params }) => {
+      const access = queueMutationAccessError(request.headers.get('authorization'));
+      if ('response' in access) return access.response;
+      const doctorId = String(params.doctorId);
+      const status = mockDoctorStatuses[doctorId];
+      if (!status) {
+        return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Trạng thái vận hành chưa được khởi tạo.');
+      }
+      const body = (await request.json()) as { state?: string; roomId?: string; note?: string };
+      const held = allQueueTickets().find(
+        (t) =>
+          t.doctorId === doctorId &&
+          (t.status === 'CALLED' || t.status === 'IN_PROGRESS'),
+      );
+      if (held && body.state !== 'BUSY') {
+        return problemResponse(
+          409,
+          'INVALID_STATE_TRANSITION',
+          'Bác sĩ đang có lượt khám, chỉ chuyển sang BUSY.',
+        );
+      }
+      status.state = (body.state as typeof status.state) ?? status.state;
+      if (body.roomId !== undefined) status.roomId = body.roomId;
+      if (body.note !== undefined) status.note = body.note;
+      status.updatedAt = new Date().toISOString();
+      return HttpResponse.json({ data: status, requestId: 'mock-req-doctor-status-put' });
+    },
+  ),
+
   http.get(`${base}/api/v1/check-ins`, ({ request }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) {

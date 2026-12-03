@@ -2,14 +2,18 @@ import { apiClient } from '@/api/client';
 import { generateUuid } from '@/lib/correlation';
 import type { DataEnvelope, PaginatedResponse } from '@/types/common';
 import type {
+  CallNextQueueTicketRequest,
   CheckIn,
   CheckInRequest,
   CreateWalkInRequest,
   DispatchQueueTicketRequest,
   DoctorOperationalStatus,
+  QueueAssignment,
   QueueTicket,
+  QueueTicketEvent,
   ReasonRequest,
   ReprioritizeQueueTicketRequest,
+  SetDoctorOperationalStatusRequest,
   TransferQueueTicketRequest,
   WalkInTicket,
 } from '@/api/types';
@@ -149,6 +153,56 @@ export const queueApi = {
   getDoctorOperationalStatus(doctorId: string): Promise<DataEnvelope<DoctorOperationalStatus>> {
     return apiClient.get<DataEnvelope<DoctorOperationalStatus>>(
       `/api/v1/doctors/${encodeURIComponent(doctorId)}/operational-status`,
+    );
+  },
+
+  callNextQueueTicket(payload: CallNextQueueTicketRequest = {}): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      '/api/v1/queue-tickets/call-next',
+      payload,
+    );
+  },
+
+  callQueueTicket(queueTicketId: string): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/call`,
+      {},
+    );
+  },
+
+  startQueueTicket(queueTicketId: string): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/start`,
+      {},
+    );
+  },
+
+  completeQueueTicket(queueTicketId: string): Promise<DataEnvelope<QueueTicket>> {
+    return apiClient.post<DataEnvelope<QueueTicket>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/complete`,
+      {},
+    );
+  },
+
+  listQueueEvents(queueTicketId: string): Promise<DataEnvelope<QueueTicketEvent[]>> {
+    return apiClient.get<DataEnvelope<QueueTicketEvent[]>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/events`,
+    );
+  },
+
+  listQueueAssignments(queueTicketId: string): Promise<DataEnvelope<QueueAssignment[]>> {
+    return apiClient.get<DataEnvelope<QueueAssignment[]>>(
+      `/api/v1/queue-tickets/${encodeURIComponent(queueTicketId)}/assignments`,
+    );
+  },
+
+  setDoctorOperationalStatus(
+    doctorId: string,
+    payload: SetDoctorOperationalStatusRequest,
+  ): Promise<DataEnvelope<DoctorOperationalStatus>> {
+    return apiClient.put<DataEnvelope<DoctorOperationalStatus>>(
+      `/api/v1/doctors/${encodeURIComponent(doctorId)}/operational-status`,
+      payload,
     );
   },
 };

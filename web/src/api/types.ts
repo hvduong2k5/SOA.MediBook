@@ -385,6 +385,37 @@ export interface QueueTicket {
   completedAt?: string | null;
 }
 
+export interface CallNextQueueTicketRequest {
+  roomId?: string;
+}
+
+export interface SetDoctorOperationalStatusRequest {
+  state: DoctorOperationalState;
+  roomId?: string;
+  note?: string;
+}
+
+export interface QueueTicketEvent {
+  queueEventId: string;
+  queueTicketId: string;
+  eventType: string;
+  fromStatus?: QueueTicketStatus;
+  toStatus?: QueueTicketStatus;
+  actorUserId?: string;
+  reason?: string;
+  occurredAt: string;
+}
+
+export interface QueueAssignment {
+  assignmentId: string;
+  doctorId: string;
+  roomId?: string;
+  assignedByUserId?: string;
+  assignedAt: string;
+  unassignedAt?: string;
+  reason?: string;
+}
+
 export interface DispatchQueueTicketRequest {
   doctorId: string;
   roomId?: string;
