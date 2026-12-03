@@ -20,6 +20,7 @@ import { ReceptionBookingPage } from '@/pages/reception/ReceptionBookingPage';
 import { ReceptionCheckInPage } from '@/pages/reception/ReceptionCheckInPage';
 import { ReceptionQueueBoardPage } from '@/pages/reception/ReceptionQueueBoardPage';
 import { ReceptionWalkInPage } from '@/pages/reception/ReceptionWalkInPage';
+import { DoctorSchedulesPage } from '@/pages/doctor/DoctorSchedulesPage';
 import { RoleLandingPage } from '@/pages/RoleLandingPage';
 
 /**
@@ -114,6 +115,14 @@ const router = createBrowserRouter([
           title="Bảng hàng đợi bác sĩ"
           subtitle="Danh sách bệnh nhân được phân công"
         />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/doctor/schedules',
+    element: (
+      <RouteGuard roles={['DOCTOR', 'ADMIN']}>
+        <DoctorSchedulesPage />
       </RouteGuard>
     ),
   },

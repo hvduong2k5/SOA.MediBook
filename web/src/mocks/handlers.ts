@@ -11,8 +11,15 @@ import type {
   CreatePatientRequest,
   CreateSlotReservationRequest,
   CreateWalkInRequest,
+  CreateDoctorLeaveRequest,
+  CreateDoctorScheduleRequest,
   CurrentUser,
+  DoctorLeave,
+  DoctorSchedule,
+  LeaveDecisionRequest,
   LoginRequest,
+  PatchDoctorLeaveRequest,
+  PatchDoctorScheduleRequest,
   PatientProfile,
   QueueTicket,
   ReasonRequest,
@@ -27,6 +34,7 @@ import type {
   UpsertPatientAddressRequest,
   UpsertPatientContactRequest,
   WalkInTicket,
+  WorkShift,
 } from '@/api/types';
 import {
   makeMockTokensForEmail,
@@ -49,6 +57,11 @@ import {
   mockRooms,
 } from '@/mocks/fixtures/queueBoard';
 import {
+  getMockLeaves,
+  getMockSchedules,
+  getMockWorkShifts,
+} from '@/mocks/fixtures/providerSchedule';
+import {
   mockAppointmentHistory,
   mockAppointments,
   mockCheckIns,
@@ -70,6 +83,38 @@ import {
 } from '@/mocks/fixtures/patientDashboard';
 
 const base = env.VITE_API_BASE_URL;
+
+type PageParams = { page: number; size: number };
+
+function readPageParams(url: URL): PageParams {
+  const page = Number(url.searchParams.get('page') ?? '0');
+  const size = Number(url.searchParams.get('size') ?? '100');
+  return {
+    page: Number.isFinite(page) && page >= 0 ? page : 0,
+    size: Number.isFinite(size) && size > 0 ? size : 100,
+  };
+}
+
+function paginate<T>(items: T[], { page, size }: PageParams) {
+  const start = page * size;
+  return {
+    items: items.slice(start, start + size),
+    page,
+    pageSize: size,
+    total: items.length,
+  };
+}
+
+type IdempotencyEntry = { fingerprint: string; id: string };
+const scheduleIdempotency = new Map<string, IdempotencyEntry>();
+const leaveIdempotency = new Map<string, IdempotencyEntry>();
+
+function overlaps(
+  candidate: { startsAt: string; endsAt: string },
+  existing: { startsAt: string; endsAt: string },
+): boolean {
+  return candidate.startsAt < existing.endsAt && candidate.endsAt > existing.startsAt;
+}
 
 function resolveUserFromToken(authHeader: string | null) {
   if (!authHeader?.startsWith('Bearer ')) return null;
@@ -505,19 +550,224 @@ export const handlers = [
     const status = url.searchParams.get('status');
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
-    const items = buildMockDoctorSchedules(doctorId).filter(
+    const authHeader = request.headers.get('authorization');
+
+    // Public (DoctorDetailPage) chỉ thấy lịch đã phát hành.
+    if (!authHeader) {
+      const items = buildMockDoctorSchedules(doctorId).filter(
+        (schedule) =>
+          (!branchId || schedule.branchId === branchId) &&
+          (!status || schedule.status === status) &&
+          (!from || schedule.startsAt >= from) &&
+          (!to || schedule.endsAt <= to),
+      );
+      return HttpResponse.json({
+        items,
+        page: 1,
+        pageSize: 100,
+        total: items.length,
+      });
+    }
+
+    const items = getMockSchedules().filter(
       (schedule) =>
+        (!doctorId || schedule.doctorId === doctorId) &&
         (!branchId || schedule.branchId === branchId) &&
         (!status || schedule.status === status) &&
-        (!from || schedule.startsAt >= from) &&
-        (!to || schedule.endsAt <= to),
+        (!from || schedule.endsAt >= from) &&
+        (!to || schedule.startsAt <= to),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 100,
-      total: items.length,
-    });
+    return HttpResponse.json(paginate(items, readPageParams(url)));
+  }),
+
+  http.get(`${base}/api/v1/provider/doctor-schedules/:scheduleId`, ({ params }) => {
+    const item = getMockSchedules().find((schedule) => schedule.scheduleId === params.scheduleId);
+    if (!item) {
+      return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
+    }
+    return HttpResponse.json({ data: item });
+  }),
+
+  http.post(`${base}/api/v1/provider/doctor-schedules`, async ({ request }) => {
+    const body = (await request.json()) as CreateDoctorScheduleRequest;
+    if (
+      !body.doctorId ||
+      !body.specialtyId ||
+      !body.branchId ||
+      !body.startsAt ||
+      !body.endsAt ||
+      body.startsAt >= body.endsAt
+    ) {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Thông tin lịch làm việc chưa hợp lệ.');
+    }
+
+    const key = request.headers.get('idempotency-key');
+    const fingerprint = JSON.stringify(body);
+    if (key) {
+      const existing = scheduleIdempotency.get(key);
+      if (existing) {
+        if (existing.fingerprint !== fingerprint) {
+          return problemResponse(
+            409,
+            'IDEMPOTENCY_KEY_REUSED',
+            'Idempotency-Key đã dùng với dữ liệu khác.',
+          );
+        }
+        const replay = getMockSchedules().find((item) => item.scheduleId === existing.id);
+        if (replay) return HttpResponse.json({ data: replay }, { status: 201 });
+      }
+    }
+
+    const conflict = getMockSchedules().some(
+      (schedule) =>
+        schedule.doctorId === body.doctorId &&
+        schedule.status !== 'CANCELLED' &&
+        overlaps(body, schedule),
+    );
+    if (conflict) {
+      return problemResponse(409, 'CONFLICT', 'Lịch bị trùng giờ với ca khác của bác sĩ.');
+    }
+
+    const created: DoctorSchedule = {
+      scheduleId: generateUuid(),
+      doctorId: body.doctorId,
+      specialtyId: body.specialtyId,
+      branchId: body.branchId,
+      roomId: body.roomId,
+      shiftId: body.shiftId,
+      startsAt: body.startsAt,
+      endsAt: body.endsAt,
+      status: body.status ?? 'DRAFT',
+    };
+    getMockSchedules().push(created);
+    if (key) scheduleIdempotency.set(key, { fingerprint, id: created.scheduleId });
+    return HttpResponse.json({ data: created, requestId: 'mock-req-schedule-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/doctor-schedules/:scheduleId`, async ({ params, request }) => {
+    const item = getMockSchedules().find((schedule) => schedule.scheduleId === params.scheduleId);
+    if (!item) {
+      return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
+    }
+    const patch = (await request.json()) as PatchDoctorScheduleRequest;
+    const nextStartsAt = patch.startsAt ?? item.startsAt;
+    const nextEndsAt = patch.endsAt ?? item.endsAt;
+    if (nextStartsAt >= nextEndsAt) {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Thời gian lịch làm việc chưa hợp lệ.');
+    }
+    Object.assign(item, patch);
+    return HttpResponse.json({ data: item });
+  }),
+
+  http.post(`${base}/api/v1/provider/doctor-schedules/:scheduleId/publish`, ({ params }) => {
+    const item = getMockSchedules().find((schedule) => schedule.scheduleId === params.scheduleId);
+    if (!item) {
+      return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
+    }
+    item.status = 'PUBLISHED';
+    item.publishedAt = new Date().toISOString();
+    return HttpResponse.json({ data: item });
+  }),
+
+  http.post(`${base}/api/v1/provider/doctor-schedules/:scheduleId/cancel`, async ({ params, request }) => {
+    const item = getMockSchedules().find((schedule) => schedule.scheduleId === params.scheduleId);
+    if (!item) {
+      return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
+    }
+    const body = (await request.json()) as { reason?: string };
+    if ((body.reason ?? '').trim().length < 3) {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Lý do huỷ là bắt buộc.');
+    }
+    item.status = 'CANCELLED';
+    return HttpResponse.json({ data: item });
+  }),
+
+  http.get(`${base}/api/v1/provider/doctor-leaves`, ({ request }) => {
+    const url = new URL(request.url);
+    const doctorId = url.searchParams.get('doctorId');
+    const status = url.searchParams.get('status');
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    const items = getMockLeaves().filter(
+      (leave) =>
+        (!doctorId || leave.doctorId === doctorId) &&
+        (!status || leave.status === status) &&
+        (!from || leave.endsAt >= from) &&
+        (!to || leave.startsAt <= to),
+    );
+    return HttpResponse.json(paginate(items, readPageParams(url)));
+  }),
+
+  http.post(`${base}/api/v1/provider/doctor-leaves`, async ({ request }) => {
+    const body = (await request.json()) as CreateDoctorLeaveRequest;
+    if (!body.doctorId || !body.startsAt || !body.endsAt || body.startsAt >= body.endsAt) {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Khoảng nghỉ chưa hợp lệ.');
+    }
+
+    const key = request.headers.get('idempotency-key');
+    const fingerprint = JSON.stringify(body);
+    if (key) {
+      const existing = leaveIdempotency.get(key);
+      if (existing) {
+        if (existing.fingerprint !== fingerprint) {
+          return problemResponse(
+            409,
+            'IDEMPOTENCY_KEY_REUSED',
+            'Idempotency-Key đã dùng với dữ liệu khác.',
+          );
+        }
+        const replay = getMockLeaves().find((leave) => leave.leaveId === existing.id);
+        if (replay) return HttpResponse.json({ data: replay }, { status: 201 });
+      }
+    }
+
+    const created: DoctorLeave = {
+      leaveId: generateUuid(),
+      doctorId: body.doctorId,
+      startsAt: body.startsAt,
+      endsAt: body.endsAt,
+      reason: body.reason,
+      status: 'PENDING',
+    };
+    getMockLeaves().push(created);
+    if (key) leaveIdempotency.set(key, { fingerprint, id: created.leaveId });
+    return HttpResponse.json({ data: created, requestId: 'mock-req-leave-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/doctor-leaves/:leaveId`, async ({ params, request }) => {
+    const item = getMockLeaves().find((leave) => leave.leaveId === params.leaveId);
+    if (!item) {
+      return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy yêu cầu nghỉ.');
+    }
+    const patch = (await request.json()) as PatchDoctorLeaveRequest;
+    Object.assign(item, patch);
+    return HttpResponse.json({ data: item });
+  }),
+
+  http.post(`${base}/api/v1/provider/doctor-leaves/:leaveId/decision`, async ({ params, request }) => {
+    const item = getMockLeaves().find((leave) => leave.leaveId === params.leaveId);
+    if (!item) {
+      return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy yêu cầu nghỉ.');
+    }
+    const body = (await request.json()) as LeaveDecisionRequest;
+    if (body.decision !== 'APPROVED' && body.decision !== 'REJECTED') {
+      return problemResponse(422, 'VALIDATION_ERROR', 'Quyết định duyệt nghỉ chưa hợp lệ.');
+    }
+    const reviewer = resolveUserFromToken(request.headers.get('authorization'));
+    item.status = body.decision;
+    item.reviewedAt = new Date().toISOString();
+    if (reviewer) item.reviewedByUserId = reviewer.id;
+    return HttpResponse.json({ data: item });
+  }),
+
+  http.get(`${base}/api/v1/provider/work-shifts`, ({ request }) => {
+    const url = new URL(request.url);
+    const branchId = url.searchParams.get('branchId');
+    const status = url.searchParams.get('status');
+    const items: WorkShift[] = getMockWorkShifts().filter(
+      (shift) => (!branchId || shift.branchId === branchId) && (!status || shift.status === status),
+    );
+    return HttpResponse.json(paginate(items, readPageParams(url)));
   }),
 
   http.get(`${base}/api/v1/provider/medical-services`, ({ request }) => {

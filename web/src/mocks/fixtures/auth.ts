@@ -35,6 +35,9 @@ export const mockUsersByEmail: Record<string, CurrentUser> = {
       'diagnosis.manage',
       'diagnostic.manage',
       'encounter.publish',
+      'doctor.schedule.manage.self',
+      'doctor.schedule.read',
+      'doctor.leave.create.self',
     ],
     doctorId: '40000000-0000-4000-8000-000000000001',
     branchId: '20000000-0000-4000-8000-000000000001',
@@ -80,7 +83,11 @@ export const mockUsersByEmail: Record<string, CurrentUser> = {
       'provider.manage',
       'scheduling.admin',
       'notification.admin',
+      'doctor.schedule.manage.all',
+      'doctor.schedule.read',
+      'doctor.leave.review',
     ],
+    branchId: '20000000-0000-4000-8000-000000000001',
   },
 };
 
