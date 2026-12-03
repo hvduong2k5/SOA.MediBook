@@ -11,6 +11,7 @@ import {
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
+import { useState } from 'react';
 import { usePageMeta } from '@/lib/seo';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { catalogApi } from '@/api/endpoints/catalog';
@@ -27,6 +28,15 @@ export function DoctorSchedulesPage(): JSX.Element {
   const [weekStart, setWeekStart] = useState(() => startOfWeekIso(ictToday()));
   const [selectedDoctorId, setSelectedDoctorId] = useState<string | null>(user?.doctorId ?? null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [scheduleForm, setScheduleForm] = useState<{
+    mode: 'create' | 'edit' | null;
+    scheduleId?: string;
+    idempotencyKey?: string;
+    shiftId?: string;
+    roomId?: string;
+    specialtyId?: string;
+    reason?: string;
+  }>({ mode: 'create', idempotencyKey: generateUuid() });
   const canManageAll = user?.permissions.includes('doctor.schedule.manage.all') ?? false;
   const canManageSelf =
     (user?.permissions.includes('doctor.schedule.manage.self') ?? false) && Boolean(user?.doctorId);
@@ -50,7 +60,7 @@ export function DoctorSchedulesPage(): JSX.Element {
       to: ictDayEndUtc(addDaysIso(weekStart, 6)),
       size: 100,
     }),
-    enabled: Boolean(branchId),
+    enabled: Boolean(branchId) || (!isAdmin && Boolean(selectedDoctorId)),
   });
 
   const leavesQuery = useQuery({
@@ -61,11 +71,168 @@ export function DoctorSchedulesPage(): JSX.Element {
       to: ictDayEndUtc(addDaysIso(weekStart, 6)),
       size: 100,
     }),
+    enabled: Boolean(branchId) || (!isAdmin && Boolean(selectedDoctorId)),
+  });
+
+  const shiftsQuery = useQuery({
+    queryKey: ['provider-schedules', 'shifts'],
+    queryFn: () => catalogApi.listWorkShifts(),
     enabled: Boolean(branchId),
+  });
+
+  const roomsQuery = useQuery({
+    queryKey: ['provider-schedules', 'rooms', branchId],
+    queryFn: () => catalogApi.listRooms({ branchId: branchId ?? undefined }),
+    enabled: Boolean(branchId) || (!isAdmin && Boolean(selectedDoctorId)),
+  });
+
+  const specialtiesQuery = useQuery({
+    queryKey: ['provider-schedules', 'specialties', selectedDoctorId],
+    queryFn: () => catalogApi.listDoctorSpecialties(selectedDoctorId ?? ''),
+    enabled: Boolean(selectedDoctorId),
   });
 
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
   const pageTitle = 'Lịch làm việc & nghỉ phép';
+
+  // Create schedule mutation
+  const [createScheduleMutate] = useMutation({
+    mutationFn: async ({ body, key }: { body: any; key: string }) => providerApi.createSchedule(body, key),
+    onSuccess: () => {
+      setScheduleForm({ mode: null });
+      setActionError(null);
+      schedulesQuery.invalidate();
+      leavesQuery.invalidate();
+    },
+    onError: (error: any) => {
+      const code = error?.response?.status;
+      let message = 'Hệ thống tạm thời không khả dụng';
+      if (code === 422) message = 'Dữ liệu chưa hợp lệ.';
+      else if (code === 409) message = 'Lịch bị trùng giờ với ca khác của bác sĩ.';
+      else if (code === 403) message = 'Bạn không có quyền với bác sĩ/cơ sở này.';
+      else if (code === 429) {
+        const retryAfter = error?.response?.headers?.['retry-after'];
+        const seconds = retryAfter ? parseInt(retryAfter as string, 10) : 5;
+        message = `Quá nhiều yêu cầu, thử lại sau ${seconds} giây.`;
+      } else if (code === 503) message = 'Hệ thống tạm thời không khả dụng';
+      setActionError(message);
+    },
+  });
+
+  // Publish schedule mutation
+  const [publishScheduleMutate] = useMutation({
+    mutationFn: async (scheduleId: string) => providerApi.publishSchedule(scheduleId),
+    onSuccess: () => {
+      setScheduleForm({ mode: null });
+      setActionError(null);
+      schedulesQuery.invalidate();
+    },
+    onError: (error: any) => {
+      const code = error?.response?.status;
+      let message = 'Hệ thống tạm thời không khả dụng';
+      if (code === 422) message = 'Dữ liệu chưa hợp lệ.';
+      else if (code === 403) message = 'Bạn không có quyền với bác sĩ/cơ sở này.';
+      else if (code === 429) {
+        const retryAfter = error?.response?.headers?.['retry-after'];
+        const seconds = retryAfter ? parseInt(retryAfter as string, 10) : 5;
+        message = `Quá nhiều yêu cầu, thử lại sau ${seconds} giây.`;
+      } else if (code === 503) message = 'Hệ thống tạm thời không khả dụng';
+      setActionError(message);
+    },
+  });
+
+  // Cancel schedule mutation
+  const [cancelScheduleMutate] = useMutation({
+    mutationFn: async (reason: string) => providerApi.cancelSchedule(reason),
+    onSuccess: () => {
+      setScheduleForm({ mode: null });
+      setActionError(null);
+      schedulesQuery.invalidate();
+      leavesQuery.invalidate();
+    },
+    onError: (error: any) => {
+      const code = error?.response?.status;
+      let message = 'Hệ thống tạm thời không khả dụng';
+      if (code === 422) message = 'Dữ liệu chưa hợp lệ.';
+      else if (code === 403) message = 'Bạn không có quyền với bác sĩ/cơ sở này.';
+      else if (code === 429) {
+        const retryAfter = error?.response?.headers?.['retry-after'];
+        const seconds = retryAfter ? parseInt(retryAfter as string, 10) : 5;
+        message = `Quá nhiều yêu cầu, thử lại sau ${seconds} giây.`;
+      } else if (code === 503) message = 'Hệ thống tạm thời không khả dụng';
+      setActionError(message);
+    },
+  });
+
+  // Handle save draft (create mode)
+  const handleSaveDraft = async () => {
+    if (!canManageSchedule(selectedDoctorId ?? user?.doctorId)) return;
+
+    const shift = scheduleForm.shiftId ?? undefined;
+    const room = scheduleForm.roomId ?? undefined;
+    const specialty = scheduleForm.specialtyId ?? undefined;
+
+    const body = {
+      doctorId: selectedDoctorId ?? user?.doctorId ?? '',
+      branchId: branchId ?? '',
+      shiftId: shift,
+      roomId: room,
+      specialtyId: specialty,
+      startsAt: '2026-12-10T01:00:00.000Z',
+      endsAt: '2026-12-10T05:00:00.000Z',
+    };
+
+    const key = scheduleForm.idempotencyKey ?? generateUuid();
+
+    await createScheduleMutate.mutateAsync({ body, key });
+  };
+
+  // Handle save and publish
+  const handleSaveAndPublish = async () => {
+    if (!canManageSchedule(selectedDoctorId ?? user?.doctorId)) return;
+
+    const shift = scheduleForm.shiftId ?? undefined;
+    const room = scheduleForm.roomId ?? undefined;
+    const specialty = scheduleForm.specialtyId ?? undefined;
+
+    const createBody = {
+      doctorId: selectedDoctorId ?? user?.doctorId ?? '',
+      branchId: branchId ?? '',
+      shiftId: shift,
+      roomId: room,
+      specialtyId: specialty,
+      startsAt: '2026-12-10T01:00:00.000Z',
+      endsAt: '2026-12-10T05:00:00.000Z',
+    };
+
+    const key = scheduleForm.idempotencyKey ?? generateUuid();
+
+    await createScheduleMutate.mutateAsync({ body: createBody, key });
+
+    if (createScheduleMutate.isSuccess) {
+      const newScheduleId = (createScheduleMutate.data as any)?.data?.scheduleId;
+      if (newScheduleId) {
+        await publishScheduleMutate.mutateAsync(newScheduleId);
+      }
+    }
+  };
+
+  // Handle cancel form
+  const handleCancelForm = () => {
+    setScheduleForm({ mode: null });
+    setActionError(null);
+  };
+
+  // Handle row click to open form in edit mode
+  const handleRowClick = (schedule: any) => {
+    setScheduleForm({
+      mode: 'edit',
+      scheduleId: schedule.scheduleId,
+      shiftId: schedule.shiftId,
+      roomId: schedule.roomId,
+      specialtyId: schedule.specialtyId,
+    });
+  };
 
   usePageMeta(
     'Lịch làm việc và nghỉ phép',
@@ -361,10 +528,10 @@ export function DoctorSchedulesPage(): JSX.Element {
         )}
 
         {/* Form tạo/chỉnh lịch - chỉ render khi có quyền */}
-        {canManageSchedule(selectedDoctorId ?? user?.doctorId) && (
+        {scheduleForm.mode && (
           <div className="doctor-schedules-form-card" data-testid="schedule-form">
             <h3 className="doctor-schedules-form-title">
-              {selectedDoctorId ? 'Chỉnh lịch' : 'Tạo lịch'}
+              {scheduleForm.mode === 'create' ? 'Tạo lịch' : 'Chỉnh lịch'}
             </h3>
             <FormField id="schedule-doctor" label="Bác sĩ" required>
               {selectedDoctorId ? (
@@ -381,28 +548,101 @@ export function DoctorSchedulesPage(): JSX.Element {
               <Input
                 type="date"
                 value={ictDateOf(ictToday())}
-                onChange={(e) => {}}
+                onChange={(e) => {
+                  setScheduleForm({
+                    ...scheduleForm,
+                    startDate: e.target.value,
+                  });
+                }}
                 disabled
               />
             </FormField>
 
             <FormField id="schedule-specialty" label="Chuyên khoa">
               <Select
-                options={[{ value: '', label: 'Chọn chuyên khoa' }]}
+                options={specialtiesQuery.data?.items?.map((s: any) => ({
+                  value: s.id,
+                  label: s.name,
+                })) ?? [] as any}
                 placeholder="Chọn chuyên khoa"
+                onChange={(e) => {
+                  setScheduleForm({
+                    ...scheduleForm,
+                    specialtyId: e.target.value,
+                  });
+                }}
+              />
+            </FormField>
+
+            <FormField id="schedule-shift" label="Ca làm việc">
+              <Select
+                options={shiftsQuery.data?.items?.map((s: any) => ({
+                  value: s.id,
+                  label: s.name,
+                })) ?? [] as any}
+                placeholder="Chọn ca làm việc"
+                onChange={(e) => {
+                  setScheduleForm({
+                    ...scheduleForm,
+                    shiftId: e.target.value,
+                  });
+                }}
+              />
+            </FormField>
+
+            <FormField id="schedule-room" label="Phòng khám">
+              <Select
+                options={roomsQuery.data?.items?.map((r: any) => ({
+                  value: r.id,
+                  label: r.name,
+                })) ?? [] as any}
+                placeholder="Chọn phòng khám"
+                onChange={(e) => {
+                  setScheduleForm({
+                    ...scheduleForm,
+                    roomId: e.target.value,
+                  });
+                }}
               />
             </FormField>
 
             <div className="doctor-schedules-form-actions">
-              <Button variant="secondary" data-testid="schedule-cancel">
-                Huỷ
-              </Button>
-              <Button variant="primary" data-testid="schedule-save">
-                Lưu nháp
-              </Button>
+              {scheduleForm.mode === 'create' ? (
+                <>
+                  <Button variant="secondary" data-testid="schedule-cancel" onClick={handleCancelForm}>
+                    Huỷ
+                  </Button>
+                  <Button variant="primary" data-testid="schedule-save" onClick={handleSaveDraft}>
+                    {scheduleForm.mode === 'create' ? 'Lưu nháp' : 'Lưu thay đổi'}
+                  </Button>
+                  {scheduleForm.mode === 'create' && (
+                    <Button variant="primary" data-testid="schedule-publish" onClick={handleSaveAndPublish}>
+                      Lưu & phát hành
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Button variant="secondary" data-testid="schedule-cancel" onClick={handleCancelForm}>
+                    Huỷ
+                  </Button>
+                  <Button variant="primary" data-testid="schedule-save" onClick={handleSaveDraft}>
+                    Lưu thay đổi
+                  </Button>
+                </>
+              )}
             </div>
+
+            {/* Form error display */}
+            {actionError && (
+              <div data-testid="schedule-form-error" className="alert alert-danger">
+                {actionError}
+              </div>
+            )}
           </div>
         )}
+
+        {/* Card pending leaves - chỉ admin sees}}
 
         {/* Card pending leaves - chỉ admin thấy */}
         {isAdmin && (
