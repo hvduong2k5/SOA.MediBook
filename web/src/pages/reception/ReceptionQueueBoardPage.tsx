@@ -29,6 +29,10 @@ import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { usePageMeta } from '@/lib/seo';
 import {
+  buildQueueBoardCsv,
+  downloadQueueBoardCsv,
+} from '@/pages/reception/queueBoardCsv';
+import {
   fallbackPatientName,
   formatCheckInTime,
   mergeQueueOrdered,
@@ -270,6 +274,27 @@ export function ReceptionQueueBoardPage() {
 
   const lookupWarning = patientsQuery.isError || doctorsQuery.isError || roomsQuery.isError;
 
+  const boardItems = [...lanes.unassigned, ...lanes.assigned, ...lanes.inRoom];
+
+  const handleExportCsv = () => {
+    const rows = boardItems.map((ticket) => ({
+      ticketCode: ticket.ticketCode,
+      patientName: patientName(ticket.patientId),
+      patientCode: patientsById.get(ticket.patientId)?.patientCode ?? '',
+      doctorName: ticket.doctorId ? doctorLabel(ticket.doctorId) : '',
+      roomName: roomLabel(ticket.roomId) ?? '',
+      checkedInAt: formatCheckInTime(ticket.checkedInAt),
+      priorityScore: ticket.priorityScore ?? 0,
+      priorityLabel: priorityLabel(ticket.priorityScore ?? 0, ticket.source),
+      status: QUEUE_STATUS_LABEL[ticket.status] ?? ticket.status,
+    }));
+    const branchPart = branchId ? branchId.slice(0, 8) : 'co-so';
+    downloadQueueBoardCsv(
+      `hang-doi-${branchPart}-${date}.csv`,
+      buildQueueBoardCsv(rows),
+    );
+  };
+
   const renderTicketCard = (ticket: QueueTicket) => {
     const room = roomLabel(ticket.roomId);
     const assignment = ticket.doctorId
@@ -373,6 +398,17 @@ export function ReceptionQueueBoardPage() {
           { label: 'Tiếp nhận', href: '/reception/checkin' },
           { label: 'Bảng hàng đợi & điều phối' },
         ]}
+        actions={
+          branchId ? (
+            <Button
+              variant="outline"
+              onClick={handleExportCsv}
+              disabled={boardItems.length === 0}
+            >
+              Xuất danh sách
+            </Button>
+          ) : undefined
+        }
       />
 
       {!branchId && user && (
