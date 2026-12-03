@@ -721,7 +721,7 @@ export function ReceptionQueueBoardPage() {
           )}
 
           {LANE_STATUSES.some(
-            (status, index) =>
+            (_status, index) =>
               (laneQueries[index]?.data?.total ?? 0) >
               (laneQueries[index]?.data?.items.length ?? 0),
           ) && (
