@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "gen:api": "openapi-typescript ../api-contract/api-contract.yaml -o src/api/generated.ts"
   },
   "dependencies": {
