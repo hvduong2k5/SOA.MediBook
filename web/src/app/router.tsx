@@ -109,6 +109,11 @@ const AdminNotificationsPage = lazy(() =>
     default: m.AdminNotificationsPage,
   })),
 );
+const AdminAuditPage = lazy(() =>
+  import('@/pages/admin/AdminAuditPage').then((m) => ({
+    default: m.AdminAuditPage,
+  })),
+);
 const AdminUsersPage = lazy(() =>
   import('@/pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })),
 );
@@ -383,6 +388,14 @@ const router = createBrowserRouter([
     element: (
       <RouteGuard roles={['ADMIN']}>
         <AdminNotificationsPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/admin/audit',
+    element: (
+      <RouteGuard roles={['ADMIN', 'RECEPTIONIST']}>
+        <AdminAuditPage />
       </RouteGuard>
     ),
   },

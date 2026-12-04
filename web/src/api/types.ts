@@ -1062,3 +1062,16 @@ export interface NotificationAuditLog {
   templateCode?: string;
   detail: string;
 }
+
+export interface ServiceAuditLogEntry {
+  id: string;
+  occurredAt: string;
+  service: 'PROVIDER' | 'PATIENT' | 'SCHEDULING';
+  actorUserId: string;
+  actorLabel: string;
+  action: string;
+  branchId?: string | null;
+  resourceId?: string;
+  result: 'SUCCESS' | 'DENIED';
+  detail: string;
+}

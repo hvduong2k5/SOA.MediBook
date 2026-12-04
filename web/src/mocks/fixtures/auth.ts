@@ -92,6 +92,8 @@ export const mockUsersByEmail: Record<string, CurrentUser> = {
       'booking_policy.manage',
       'queue.policy.manage',
       'notification.admin',
+      'clinical.audit.read',
+      'consumer.admin',
       'doctor.schedule.manage.all',
       'doctor.schedule.read',
       'doctor.leave.review',
