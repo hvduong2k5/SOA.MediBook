@@ -104,6 +104,11 @@ const AdminSchedulesPage = lazy(() =>
 const AdminPoliciesPage = lazy(() =>
   import('@/pages/admin/AdminPoliciesPage').then((m) => ({ default: m.AdminPoliciesPage })),
 );
+const AdminNotificationsPage = lazy(() =>
+  import('@/pages/admin/AdminNotificationsPage').then((m) => ({
+    default: m.AdminNotificationsPage,
+  })),
+);
 const AdminUsersPage = lazy(() =>
   import('@/pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })),
 );
@@ -370,6 +375,14 @@ const router = createBrowserRouter([
     element: (
       <RouteGuard roles={['ADMIN']}>
         <AdminPoliciesPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/admin/notifications',
+    element: (
+      <RouteGuard roles={['ADMIN']}>
+        <AdminNotificationsPage />
       </RouteGuard>
     ),
   },

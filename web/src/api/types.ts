@@ -1000,3 +1000,65 @@ export interface UpdateQueuePolicyRequest {
   averageConsultationMinutes: number;
   priorityStrategy?: string;
 }
+
+export type NotificationChannelType = 'EMAIL' | 'SMS' | 'IN_APP';
+
+export interface NotificationChannelConfig {
+  notificationChannelId: string;
+  channelType: NotificationChannelType;
+  name: string;
+  providerLabel: string;
+  enabled: boolean;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface NotificationTemplateConfig {
+  notificationTemplateId: string;
+  code: string;
+  name: string;
+  channelType: NotificationChannelType;
+  bodyTemplate: string;
+  variables: string[];
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface ReminderJob {
+  reminderJobId: string;
+  jobCode: string;
+  jobType: string;
+  notificationId: string;
+  scheduledAt: string;
+  status: 'SCHEDULED' | 'SENT' | 'RETRY' | 'CANCELLED';
+  channelType: NotificationChannelType;
+  targetLabel: string;
+}
+
+export interface ReminderAttempt {
+  attemptId: string;
+  reminderJobId: string;
+  attemptNumber: number;
+  status: 'SUCCESS' | 'FAILED' | 'RETRYING';
+  attemptedAt: string;
+  errorMessage?: string;
+}
+
+export interface NotificationDeliveryLog {
+  deliveryLogId: string;
+  notificationId: string;
+  channelType: NotificationChannelType;
+  attemptCount: number;
+  status: 'DELIVERED' | 'FAILED' | 'RETRYING';
+  errorMessage?: string;
+  lastAttemptAt: string;
+}
+
+export interface NotificationAuditLog {
+  id: string;
+  occurredAt: string;
+  actorUserId: string;
+  actorEmail: string;
+  action: string;
+  channelType?: string;
+  templateCode?: string;
+  detail: string;
+}
