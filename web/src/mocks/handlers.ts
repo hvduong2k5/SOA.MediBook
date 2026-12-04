@@ -3,6 +3,7 @@ import { env } from '@/lib/env';
 import { generateUuid } from '@/lib/correlation';
 import type {
   Appointment,
+  Branch,
   CancelAppointmentRequest,
   ChangeTestOrderItemStatusRequest,
   CheckIn,
@@ -29,8 +30,15 @@ import type {
   CreateEncounterSymptomRequest,
   CurrentUser,
   DiagnosticFile,
+  Doctor,
+  DoctorAssignment,
   DoctorLeave,
   DoctorSchedule,
+  Hospital,
+  MedicalService,
+  Room,
+  ServicePrice,
+  Specialty,
   EncounterDiagnosis,
   EncounterFinding,
   EncounterNote,
@@ -85,11 +93,13 @@ import {
 import {
   buildMockDoctorSchedules,
   mockBranches,
+  mockDoctorAssignments,
   mockDoctors,
   mockDoctorSpecialties,
   mockHospitals,
   mockMedicalServices,
   mockProviderAvailability,
+  mockServicePrices,
   mockSpecialties,
 } from '@/mocks/fixtures/catalog';
 import {
@@ -472,21 +482,14 @@ export const handlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
-  http.get(`${base}/api/v1/provider/hospitals`, () => {
-    const items = mockHospitals.filter((h) => h.status === 'ACTIVE');
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
-  }),
-
-  http.get(`${base}/api/v1/provider/branches`, ({ request }) => {
+  http.get(`${base}/api/v1/provider/hospitals`, ({ request }) => {
     const url = new URL(request.url);
-    const hospitalId = url.searchParams.get('hospitalId');
-    const items = mockBranches.filter(
-      (b) => b.status === 'ACTIVE' && (!hospitalId || b.hospitalId === hospitalId),
+    const includeInactive = url.searchParams.get('includeInactive') === 'true';
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
+    const items = mockHospitals.filter(
+      (h) =>
+        (includeInactive || h.status === 'ACTIVE') &&
+        (!keyword || h.name.toLowerCase().includes(keyword) || h.code.toLowerCase().includes(keyword)),
     );
     return HttpResponse.json({
       items,
@@ -496,14 +499,112 @@ export const handlers = [
     });
   }),
 
+  http.get(`${base}/api/v1/provider/hospitals/:hospitalId`, ({ params }) => {
+    const item = mockHospitals.find((h) => h.id === params.hospitalId);
+    if (!item) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy bệnh viện.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({ data: item, requestId: 'mock-req-hospital' });
+  }),
+
+  http.post(`${base}/api/v1/provider/hospitals`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as { code: string; name: string; status?: 'ACTIVE' | 'INACTIVE' };
+    const created: Hospital = {
+      id: `hosp-${Date.now()}`,
+      code: body.code.trim(),
+      name: body.name.trim(),
+      status: body.status ?? 'ACTIVE',
+    };
+    mockHospitals.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-hosp-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/hospitals/:hospitalId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = mockHospitals.find((h) => h.id === params.hospitalId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<Hospital>;
+    if (body.code !== undefined) item.code = body.code.trim();
+    if (body.name !== undefined) item.name = body.name.trim();
+    if (body.status !== undefined) item.status = body.status;
+    return HttpResponse.json({ data: item, requestId: 'mock-req-hosp-patch' });
+  }),
+
+  http.get(`${base}/api/v1/provider/branches`, ({ request }) => {
+    const url = new URL(request.url);
+    const hospitalId = url.searchParams.get('hospitalId');
+    const includeInactive = url.searchParams.get('includeInactive') === 'true';
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
+    const items = mockBranches.filter(
+      (b) =>
+        (includeInactive || b.status === 'ACTIVE') &&
+        (!hospitalId || b.hospitalId === hospitalId) &&
+        (!keyword ||
+          b.name.toLowerCase().includes(keyword) ||
+          b.code.toLowerCase().includes(keyword) ||
+          b.address.toLowerCase().includes(keyword)),
+    );
+    return HttpResponse.json({
+      items,
+      page: 1,
+      pageSize: 20,
+      total: items.length,
+    });
+  }),
+
+  http.get(`${base}/api/v1/provider/branches/:branchId`, ({ params }) => {
+    const item = mockBranches.find((b) => b.id === params.branchId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    return HttpResponse.json({ data: item, requestId: 'mock-req-branch' });
+  }),
+
+  http.post(`${base}/api/v1/provider/branches`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as Omit<Branch, 'id'>;
+    const created: Branch = { ...body, id: `branch-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    mockBranches.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-branch-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/branches/:branchId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = mockBranches.find((b) => b.id === params.branchId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<Branch>;
+    Object.assign(item, body);
+    return HttpResponse.json({ data: item, requestId: 'mock-req-branch-patch' });
+  }),
+
   http.get(`${base}/api/v1/provider/specialties`, ({ request }) => {
     const url = new URL(request.url);
+    const includeInactive = url.searchParams.get('includeInactive') === 'true';
     const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
     const items = mockSpecialties.filter(
       (s) =>
-        s.status === 'ACTIVE' &&
+        (includeInactive || s.status === 'ACTIVE') &&
         (!keyword ||
           s.name.toLowerCase().includes(keyword) ||
+          s.code.toLowerCase().includes(keyword) ||
           (s.description ?? '').toLowerCase().includes(keyword)),
     );
     return HttpResponse.json({
@@ -512,6 +613,31 @@ export const handlers = [
       pageSize: 20,
       total: items.length,
     });
+  }),
+
+  http.post(`${base}/api/v1/provider/specialties`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as Omit<Specialty, 'id'>;
+    const created: Specialty = { ...body, id: `spec-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    mockSpecialties.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-spec-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/specialties/:specialtyId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = mockSpecialties.find((s) => s.id === params.specialtyId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<Specialty>;
+    Object.assign(item, body);
+    return HttpResponse.json({ data: item, requestId: 'mock-req-spec-patch' });
   }),
 
   http.get(`${base}/api/v1/provider/specialties/:specialtyId`, ({ params }) => {
@@ -531,11 +657,12 @@ export const handlers = [
     const url = new URL(request.url);
     const branchId = url.searchParams.get('branchId');
     const specialtyId = url.searchParams.get('specialtyId');
+    const includeInactive = url.searchParams.get('includeInactive') === 'true';
     const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
 
     const items = mockDoctors.filter(
       (d) =>
-        d.status === 'ACTIVE' &&
+        (includeInactive || d.status === 'ACTIVE') &&
         (!branchId || d.branchIds.includes(branchId)) &&
         (!specialtyId || d.specialtyIds.includes(specialtyId)) &&
         (!keyword ||
@@ -548,6 +675,36 @@ export const handlers = [
       pageSize: 20,
       total: items.length,
     });
+  }),
+
+  http.post(`${base}/api/v1/provider/doctors`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as Omit<Doctor, 'id'>;
+    const created: Doctor = {
+      ...body,
+      id: `doc-${Date.now()}`,
+      status: body.status ?? 'ACTIVE',
+      operationalStatus: body.operationalStatus ?? 'AVAILABLE',
+    };
+    mockDoctors.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-doc-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/doctors/:doctorId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = mockDoctors.find((d) => d.id === params.doctorId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<Doctor>;
+    Object.assign(item, body);
+    return HttpResponse.json({ data: item, requestId: 'mock-req-doc-patch' });
   }),
 
   http.get(`${base}/api/v1/provider/doctors/:doctorId`, ({ params }) => {
@@ -573,16 +730,135 @@ export const handlers = [
     });
   }),
 
+  http.put(`${base}/api/v1/provider/doctors/:doctorId/specialties`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const doc = mockDoctors.find((d) => d.id === params.doctorId);
+    if (!doc) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as { specialtyIds: string[] };
+    doc.specialtyIds = [...body.specialtyIds];
+    const items = body.specialtyIds.map((specialtyId, index) => {
+      const spec = mockSpecialties.find((s) => s.id === specialtyId);
+      return {
+        doctorId: doc.id,
+        specialtyId,
+        specialtyCode: spec?.code ?? specialtyId,
+        specialtyName: spec?.name ?? specialtyId,
+        isPrimary: index === 0,
+      };
+    });
+    return HttpResponse.json({ items, page: 1, pageSize: 100, total: items.length });
+  }),
+
   http.get(`${base}/api/v1/provider/rooms`, ({ request }) => {
     const url = new URL(request.url);
     const branchId = url.searchParams.get('branchId');
-    const items = mockRooms.filter((room) => !branchId || room.branchId === branchId);
+    const includeInactive = url.searchParams.get('includeInactive') === 'true';
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
+    const items = mockRooms.filter(
+      (room) =>
+        (includeInactive || room.status === 'ACTIVE') &&
+        (!branchId || room.branchId === branchId) &&
+        (!keyword ||
+          room.roomName.toLowerCase().includes(keyword) ||
+          room.roomCode.toLowerCase().includes(keyword)),
+    );
     return HttpResponse.json({
       items,
       page: 1,
       pageSize: items.length,
       total: items.length,
     });
+  }),
+
+  http.post(`${base}/api/v1/provider/rooms`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as Omit<Room, 'roomId'>;
+    const created: Room = { ...body, roomId: `room-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    mockRooms.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-room-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/rooms/:roomId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = mockRooms.find((r) => r.roomId === params.roomId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<Room>;
+    Object.assign(item, body);
+    return HttpResponse.json({ data: item, requestId: 'mock-req-room-patch' });
+  }),
+
+  http.get(`${base}/api/v1/provider/doctor-assignments`, ({ request }) => {
+    const url = new URL(request.url);
+    const doctorId = url.searchParams.get('doctorId');
+    const branchId = url.searchParams.get('branchId');
+    const items = mockDoctorAssignments.filter(
+      (a) => (!doctorId || a.doctorId === doctorId) && (!branchId || a.branchId === branchId),
+    );
+    return HttpResponse.json({ items, page: 1, pageSize: 100, total: items.length });
+  }),
+
+  http.post(`${base}/api/v1/provider/doctor-assignments`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as Omit<DoctorAssignment, 'id' | 'status'>;
+    const room = mockRooms.find((r) => r.roomId === body.roomId);
+    if (!room || room.branchId !== body.branchId) {
+      return HttpResponse.json(
+        {
+          status: 422,
+          code: 'CROSS_BRANCH_ASSIGNMENT',
+          detail: 'Phòng khám không thuộc cơ sở đã chọn; không được gán chéo cơ sở.',
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const created: DoctorAssignment = {
+      ...body,
+      id: `assign-${Date.now()}`,
+      status: 'ACTIVE',
+    };
+    mockDoctorAssignments.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-assign-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/doctor-assignments/:doctorAssignmentId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = mockDoctorAssignments.find((a) => a.id === params.doctorAssignmentId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<DoctorAssignment>;
+    Object.assign(item, body);
+    return HttpResponse.json({ data: item, requestId: 'mock-req-assign-patch' });
+  }),
+
+  http.delete(`${base}/api/v1/provider/doctor-assignments/:doctorAssignmentId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const idx = mockDoctorAssignments.findIndex((a) => a.id === params.doctorAssignmentId);
+    if (idx === -1) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    mockDoctorAssignments.splice(idx, 1);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get(`${base}/api/v1/doctors/:doctorId/operational-status`, ({ params }) => {
@@ -830,12 +1106,13 @@ export const handlers = [
   http.get(`${base}/api/v1/provider/medical-services`, ({ request }) => {
     const url = new URL(request.url);
     const specialtyId = url.searchParams.get('specialtyId');
+    const includeInactive = url.searchParams.get('includeInactive') === 'true';
     const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
     const items = mockMedicalServices.filter(
       (m) =>
-        m.status === 'ACTIVE' &&
+        (includeInactive || m.status === 'ACTIVE') &&
         (!specialtyId || m.specialtyId === specialtyId) &&
-        (!keyword || m.name.toLowerCase().includes(keyword)),
+        (!keyword || m.name.toLowerCase().includes(keyword) || m.code.toLowerCase().includes(keyword)),
     );
     return HttpResponse.json({
       items,
@@ -843,6 +1120,99 @@ export const handlers = [
       pageSize: 20,
       total: items.length,
     });
+  }),
+
+  http.post(`${base}/api/v1/provider/medical-services`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as Omit<MedicalService, 'id'>;
+    const created: MedicalService = { ...body, id: `svc-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    mockMedicalServices.push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-svc-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/medical-services/:medicalServiceId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = mockMedicalServices.find((m) => m.id === params.medicalServiceId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<MedicalService>;
+    Object.assign(item, body);
+    return HttpResponse.json({ data: item, requestId: 'mock-req-svc-patch' });
+  }),
+
+  http.get(`${base}/api/v1/provider/service-prices`, ({ request }) => {
+    const url = new URL(request.url);
+    const medicalServiceId = url.searchParams.get('medicalServiceId');
+    const items = mockServicePrices
+      .filter((p) => !medicalServiceId || p.medicalServiceId === medicalServiceId)
+      .sort((a, b) => b.version - a.version);
+    return HttpResponse.json({ items, page: 1, pageSize: 100, total: items.length });
+  }),
+
+  http.post(`${base}/api/v1/provider/service-prices`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as {
+      medicalServiceId: string;
+      priceVnd: number;
+      effectiveFrom: string;
+    };
+    const existing = mockServicePrices.filter((p) => p.medicalServiceId === body.medicalServiceId);
+    for (const prev of existing) {
+      if (prev.status === 'ACTIVE') {
+        prev.status = 'ARCHIVED';
+        prev.effectiveTo = body.effectiveFrom;
+      }
+    }
+    const nextVersion = existing.reduce((max, p) => Math.max(max, p.version), 0) + 1;
+    const created: ServicePrice = {
+      id: `price-${Date.now()}`,
+      medicalServiceId: body.medicalServiceId,
+      version: nextVersion,
+      priceVnd: body.priceVnd,
+      effectiveFrom: body.effectiveFrom,
+      effectiveTo: null,
+      status: 'ACTIVE',
+      createdAt: new Date().toISOString(),
+    };
+    mockServicePrices.push(created);
+    const svc = mockMedicalServices.find((m) => m.id === body.medicalServiceId);
+    if (svc) svc.priceVnd = body.priceVnd;
+    return HttpResponse.json({ data: created, requestId: 'mock-req-price-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/service-prices/:servicePriceId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = mockServicePrices.find((p) => p.id === params.servicePriceId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<ServicePrice>;
+    if (body.priceVnd !== undefined && body.priceVnd !== item.priceVnd) {
+      return HttpResponse.json(
+        {
+          status: 422,
+          code: 'RETROSPECTIVE_PRICE_EDIT_FORBIDDEN',
+          detail: 'Không thể sửa giá đã áp dụng; hãy tạo phiên bản giá mới.',
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (body.status !== undefined) item.status = body.status;
+    if (body.effectiveTo !== undefined) item.effectiveTo = body.effectiveTo;
+    return HttpResponse.json({ data: item, requestId: 'mock-req-price-patch' });
   }),
 
   http.get(`${base}/api/v1/provider/resources/availability`, ({ request }) => {

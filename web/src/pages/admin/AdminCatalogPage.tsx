@@ -1,0 +1,1359 @@
+import { useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
+import { ApiError } from '@/api/errors';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  ErrorState,
+  Modal,
+  PageHeader,
+  RealtimeConnectionBadge,
+  Skeleton,
+  StaffShell,
+  StatusBadge,
+} from '@/components';
+import { useAuth } from '@/features/auth/AuthContext';
+import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
+import { useRealtime } from '@/features/realtime/RealtimeContext';
+import { usePageMeta } from '@/lib/seo';
+import '../patient/PatientPages.css';
+
+type CatalogTab = 'hospitals' | 'branches' | 'specialties' | 'rooms' | 'doctors' | 'services';
+
+const TABS: Array<{ key: CatalogTab; label: string; addLabel: string }> = [
+  { key: 'hospitals', label: 'Bệnh viện', addLabel: '+ Thêm bệnh viện' },
+  { key: 'branches', label: 'Cơ sở', addLabel: '+ Thêm cơ sở' },
+  { key: 'specialties', label: 'Chuyên khoa', addLabel: '+ Thêm chuyên khoa' },
+  { key: 'rooms', label: 'Phòng', addLabel: '+ Thêm phòng' },
+  { key: 'doctors', label: 'Bác sĩ', addLabel: '+ Thêm bác sĩ' },
+  { key: 'services', label: 'Dịch vụ', addLabel: '+ Thêm dịch vụ' },
+];
+
+function formatVnd(amount?: number): string {
+  if (amount === undefined) return '—';
+  return `${amount.toLocaleString('vi-VN')} đ`;
+}
+
+export function AdminCatalogPage() {
+  usePageMeta(
+    'Quản lý cơ sở & danh mục',
+    'Quản lý bệnh viện, cơ sở, chuyên khoa, phòng khám, bác sĩ, phân công và bảng giá dịch vụ.',
+  );
+
+  const { user, logout } = useAuth();
+  const location = useLocation();
+  const queryClient = useQueryClient();
+  const { status: realtimeStatus, lastSyncAt } = useRealtime();
+
+  const [activeTab, setActiveTab] = useState<CatalogTab>('doctors');
+  const [keyword, setKeyword] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
+    null,
+  );
+
+  // Create modal fields
+  const [createCode, setCreateCode] = useState('');
+  const [createName, setCreateName] = useState('');
+  const [createExtra, setCreateExtra] = useState('');
+  const [createHospitalId, setCreateHospitalId] = useState('');
+  const [createBranchId, setCreateBranchId] = useState('');
+  const [createSpecialtyId, setCreateSpecialtyId] = useState('');
+  const [createDuration, setCreateDuration] = useState('20');
+  const [createPrice, setCreatePrice] = useState('250000');
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  // Detail edit fields
+  const [editName, setEditName] = useState('');
+  const [editCode, setEditCode] = useState('');
+  const [editExtra, setEditExtra] = useState('');
+  const [editSpecialtyId, setEditSpecialtyId] = useState('');
+  const [editBranchId, setEditBranchId] = useState('');
+
+  // Assignment form (Doctors tab)
+  const [assignBranchId, setAssignBranchId] = useState('');
+  const [assignRoomId, setAssignRoomId] = useState('');
+  const [assignSpecialtyId, setAssignSpecialtyId] = useState('');
+  const [assignShiftLabel, setAssignShiftLabel] = useState('Ca sáng (08:00 - 12:00)');
+
+  // New price version form (Services tab)
+  const [newPriceVnd, setNewPriceVnd] = useState('');
+  const [newEffectiveFrom, setNewEffectiveFrom] = useState('2026-12-05');
+
+  const hospitalsQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'hospitals', keyword],
+    queryFn: () => adminCatalogApi.listHospitals({ keyword: keyword || undefined }),
+    enabled: Boolean(user),
+  });
+
+  const branchesQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'branches', keyword],
+    queryFn: () => adminCatalogApi.listBranches({ keyword: keyword || undefined }),
+    enabled: Boolean(user),
+  });
+
+  const specialtiesQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'specialties', keyword],
+    queryFn: () => adminCatalogApi.listSpecialties({ keyword: keyword || undefined }),
+    enabled: Boolean(user),
+  });
+
+  const roomsQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'rooms', keyword],
+    queryFn: () => adminCatalogApi.listRooms({ keyword: keyword || undefined }),
+    enabled: Boolean(user),
+  });
+
+  const doctorsQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'doctors', keyword],
+    queryFn: () => adminCatalogApi.listDoctors({ keyword: keyword || undefined }),
+    enabled: Boolean(user),
+  });
+
+  const servicesQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'services', keyword],
+    queryFn: () => adminCatalogApi.listMedicalServices({ keyword: keyword || undefined }),
+    enabled: Boolean(user),
+  });
+
+  const hospitals = useMemo(() => hospitalsQuery.data?.items ?? [], [hospitalsQuery.data?.items]);
+  const branches = useMemo(() => branchesQuery.data?.items ?? [], [branchesQuery.data?.items]);
+  const specialties = useMemo(
+    () => specialtiesQuery.data?.items ?? [],
+    [specialtiesQuery.data?.items],
+  );
+  const rooms = useMemo(() => roomsQuery.data?.items ?? [], [roomsQuery.data?.items]);
+  const doctors = useMemo(() => doctorsQuery.data?.items ?? [], [doctorsQuery.data?.items]);
+  const services = useMemo(() => servicesQuery.data?.items ?? [], [servicesQuery.data?.items]);
+
+  const branchMap = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
+  const specialtyMap = useMemo(() => new Map(specialties.map((s) => [s.id, s])), [specialties]);
+  const roomMap = useMemo(() => new Map(rooms.map((r) => [r.roomId, r])), [rooms]);
+
+  const activeItemsIds = useMemo(() => {
+    switch (activeTab) {
+      case 'hospitals':
+        return hospitals.map((h) => h.id);
+      case 'branches':
+        return branches.map((b) => b.id);
+      case 'specialties':
+        return specialties.map((s) => s.id);
+      case 'rooms':
+        return rooms.map((r) => r.roomId);
+      case 'doctors':
+        return doctors.map((d) => d.id);
+      case 'services':
+        return services.map((s) => s.id);
+    }
+  }, [activeTab, hospitals, branches, specialties, rooms, doctors, services]);
+
+  const effectiveSelectedId = useMemo(() => {
+    if (selectedId && activeItemsIds.includes(selectedId)) return selectedId;
+    return activeItemsIds[0] ?? null;
+  }, [selectedId, activeItemsIds]);
+
+  const selectedHospital = hospitals.find((h) => h.id === effectiveSelectedId) ?? null;
+  const selectedBranch = branches.find((b) => b.id === effectiveSelectedId) ?? null;
+  const selectedSpecialty = specialties.find((s) => s.id === effectiveSelectedId) ?? null;
+  const selectedRoom = rooms.find((r) => r.roomId === effectiveSelectedId) ?? null;
+  const selectedDoctor = doctors.find((d) => d.id === effectiveSelectedId) ?? null;
+  const selectedService = services.find((s) => s.id === effectiveSelectedId) ?? null;
+
+  const assignmentsQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'assignments', selectedDoctor?.id],
+    queryFn: () => adminCatalogApi.listDoctorAssignments({ doctorId: selectedDoctor!.id }),
+    enabled: activeTab === 'doctors' && Boolean(selectedDoctor),
+  });
+
+  const servicePricesQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'prices', selectedService?.id],
+    queryFn: () => adminCatalogApi.listServicePrices({ medicalServiceId: selectedService!.id }),
+    enabled: activeTab === 'services' && Boolean(selectedService),
+  });
+
+  const invalidateCatalog = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['admin', 'catalog'] });
+  };
+
+  const selectItem = (tab: CatalogTab, id: string) => {
+    setSelectedId(id);
+    if (tab === 'hospitals') {
+      const h = hospitals.find((x) => x.id === id);
+      if (h) {
+        setEditCode(h.code);
+        setEditName(h.name);
+      }
+    } else if (tab === 'branches') {
+      const b = branches.find((x) => x.id === id);
+      if (b) {
+        setEditCode(b.code);
+        setEditName(b.name);
+        setEditExtra(b.address);
+      }
+    } else if (tab === 'specialties') {
+      const s = specialties.find((x) => x.id === id);
+      if (s) {
+        setEditCode(s.code);
+        setEditName(s.name);
+        setEditExtra(s.description ?? '');
+      }
+    } else if (tab === 'rooms') {
+      const r = rooms.find((x) => x.roomId === id);
+      if (r) {
+        setEditCode(r.roomCode);
+        setEditName(r.roomName);
+        setEditBranchId(r.branchId);
+      }
+    } else if (tab === 'doctors') {
+      const d = doctors.find((x) => x.id === id);
+      if (d) {
+        setEditName(d.fullName);
+        setEditExtra(d.title ?? '');
+        setEditSpecialtyId(d.specialtyIds[0] ?? '');
+        setEditBranchId(d.branchIds[0] ?? '');
+      }
+    } else if (tab === 'services') {
+      const sv = services.find((x) => x.id === id);
+      if (sv) {
+        setEditCode(sv.code);
+        setEditName(sv.name);
+        setEditSpecialtyId(sv.specialtyId);
+        setEditExtra(String(sv.durationMinutes));
+      }
+    }
+  };
+
+  const toggleStatusMutation = useMutation({
+    mutationFn: async (vars: { tab: CatalogTab; id: string; nextStatus: 'ACTIVE' | 'INACTIVE' }) => {
+      switch (vars.tab) {
+        case 'hospitals':
+          return adminCatalogApi.updateHospital(vars.id, { status: vars.nextStatus });
+        case 'branches':
+          return adminCatalogApi.updateBranch(vars.id, { status: vars.nextStatus });
+        case 'specialties':
+          return adminCatalogApi.updateSpecialty(vars.id, { status: vars.nextStatus });
+        case 'rooms':
+          return adminCatalogApi.updateRoom(vars.id, { status: vars.nextStatus });
+        case 'doctors':
+          return adminCatalogApi.updateDoctor(vars.id, { status: vars.nextStatus });
+        case 'services':
+          return adminCatalogApi.updateMedicalService(vars.id, { status: vars.nextStatus });
+      }
+    },
+    onSuccess: async () => {
+      setFeedback({ tone: 'success', text: 'Đã cập nhật trạng thái nguồn lực.' });
+      await invalidateCatalog();
+    },
+    onError: (err) => {
+      setFeedback({
+        tone: 'danger',
+        text: err instanceof ApiError ? err.message : 'Không thể cập nhật trạng thái.',
+      });
+    },
+  });
+
+  const saveEditMutation = useMutation({
+    mutationFn: async () => {
+      if (!effectiveSelectedId) throw new Error('Chưa chọn bản ghi.');
+      if (activeTab === 'hospitals' && selectedHospital) {
+        const name = (editName || selectedHospital.name).trim();
+        if (!name) throw new Error('Tên bệnh viện không được để trống.');
+        return adminCatalogApi.updateHospital(selectedHospital.id, {
+          code: (editCode || selectedHospital.code).trim(),
+          name,
+        });
+      }
+      if (activeTab === 'branches' && selectedBranch) {
+        const name = (editName || selectedBranch.name).trim();
+        if (!name) throw new Error('Tên cơ sở không được để trống.');
+        return adminCatalogApi.updateBranch(selectedBranch.id, {
+          code: (editCode || selectedBranch.code).trim(),
+          name,
+          address: (editExtra || selectedBranch.address).trim(),
+        });
+      }
+      if (activeTab === 'specialties' && selectedSpecialty) {
+        const name = (editName || selectedSpecialty.name).trim();
+        if (!name) throw new Error('Tên chuyên khoa không được để trống.');
+        return adminCatalogApi.updateSpecialty(selectedSpecialty.id, {
+          code: (editCode || selectedSpecialty.code).trim(),
+          name,
+          description: editExtra || selectedSpecialty.description,
+        });
+      }
+      if (activeTab === 'rooms' && selectedRoom) {
+        const roomName = (editName || selectedRoom.roomName).trim();
+        if (!roomName) throw new Error('Tên phòng không được để trống.');
+        return adminCatalogApi.updateRoom(selectedRoom.roomId, {
+          roomCode: (editCode || selectedRoom.roomCode).trim(),
+          roomName,
+          branchId: editBranchId || selectedRoom.branchId,
+        });
+      }
+      if (activeTab === 'doctors' && selectedDoctor) {
+        const fullName = (editName || selectedDoctor.fullName).trim();
+        if (!fullName) throw new Error('Họ tên bác sĩ không được để trống.');
+        const nextSpecIds = editSpecialtyId ? [editSpecialtyId] : selectedDoctor.specialtyIds;
+        const nextBranchIds = editBranchId ? [editBranchId] : selectedDoctor.branchIds;
+        const updated = await adminCatalogApi.updateDoctor(selectedDoctor.id, {
+          fullName,
+          title: editExtra || selectedDoctor.title,
+          specialtyIds: nextSpecIds,
+          branchIds: nextBranchIds,
+        });
+        await adminCatalogApi.replaceDoctorSpecialties(selectedDoctor.id, nextSpecIds);
+        return updated;
+      }
+      if (activeTab === 'services' && selectedService) {
+        const name = (editName || selectedService.name).trim();
+        if (!name) throw new Error('Tên dịch vụ không được để trống.');
+        return adminCatalogApi.updateMedicalService(selectedService.id, {
+          code: (editCode || selectedService.code).trim(),
+          name,
+          specialtyId: editSpecialtyId || selectedService.specialtyId,
+          durationMinutes: Number(editExtra) || selectedService.durationMinutes,
+        });
+      }
+      return null;
+    },
+    onSuccess: async () => {
+      setFeedback({ tone: 'success', text: 'Đã lưu thay đổi nguồn lực.' });
+      await invalidateCatalog();
+    },
+    onError: (err) => {
+      setFeedback({
+        tone: 'danger',
+        text: err instanceof Error ? err.message : 'Không thể lưu thay đổi.',
+      });
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const name = createName.trim();
+      const code = createCode.trim();
+      if (!name) throw new Error('Vui lòng nhập tên bắt buộc.');
+
+      switch (activeTab) {
+        case 'hospitals': {
+          if (!code) throw new Error('Vui lòng nhập mã bệnh viện.');
+          return adminCatalogApi.createHospital({ code, name });
+        }
+        case 'branches': {
+          const hospitalId = createHospitalId || hospitals[0]?.id;
+          if (!code || !hospitalId || !createExtra.trim()) {
+            throw new Error('Vui lòng nhập mã, bệnh viện và địa chỉ cơ sở.');
+          }
+          return adminCatalogApi.createBranch({
+            hospitalId,
+            code,
+            name,
+            address: createExtra.trim(),
+          });
+        }
+        case 'specialties': {
+          if (!code) throw new Error('Vui lòng nhập mã chuyên khoa.');
+          return adminCatalogApi.createSpecialty({
+            code,
+            name,
+            description: createExtra.trim() || undefined,
+          });
+        }
+        case 'rooms': {
+          const branchId = createBranchId || branches[0]?.id;
+          if (!code || !branchId) throw new Error('Vui lòng nhập mã phòng và chọn cơ sở.');
+          return adminCatalogApi.createRoom({
+            branchId,
+            roomCode: code,
+            roomName: name,
+            floorLabel: createExtra.trim() || undefined,
+          });
+        }
+        case 'doctors': {
+          const specId = createSpecialtyId || specialties[0]?.id;
+          const branchId = createBranchId || branches[0]?.id;
+          if (!specId || !branchId) throw new Error('Vui lòng chọn chuyên khoa và cơ sở.');
+          return adminCatalogApi.createDoctor({
+            fullName: name,
+            title: createExtra.trim() || 'Bác sĩ',
+            specialtyIds: [specId],
+            branchIds: [branchId],
+          });
+        }
+        case 'services': {
+          const specId = createSpecialtyId || specialties[0]?.id;
+          if (!code || !specId) throw new Error('Vui lòng nhập mã dịch vụ và chọn chuyên khoa.');
+          return adminCatalogApi.createMedicalService({
+            code,
+            name,
+            specialtyId: specId,
+            durationMinutes: Number(createDuration) || 20,
+            priceVnd: Number(createPrice) || 250000,
+          });
+        }
+      }
+    },
+    onSuccess: async () => {
+      setCreateOpen(false);
+      setCreateCode('');
+      setCreateName('');
+      setCreateExtra('');
+      setCreateError(null);
+      setFeedback({ tone: 'success', text: 'Đã tạo nguồn lực mới trong danh mục.' });
+      await invalidateCatalog();
+    },
+    onError: (err) => {
+      setCreateError(err instanceof Error ? err.message : 'Không thể tạo bản ghi mới.');
+    },
+  });
+
+  const createAssignmentMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedDoctor) throw new Error('Chưa chọn bác sĩ.');
+      const branchId = assignBranchId || selectedDoctor.branchIds[0] || branches[0]?.id || '';
+      const branchRooms = rooms.filter((r) => r.branchId === branchId);
+      const roomId = assignRoomId || branchRooms[0]?.roomId || '';
+      const specialtyId =
+        assignSpecialtyId || selectedDoctor.specialtyIds[0] || specialties[0]?.id || '';
+      if (!branchId || !roomId || !specialtyId) {
+        throw new Error('Vui lòng chọn đủ cơ sở, phòng cùng cơ sở và chuyên khoa.');
+      }
+      return adminCatalogApi.createDoctorAssignment({
+        doctorId: selectedDoctor.id,
+        branchId,
+        roomId,
+        specialtyId,
+        shiftLabel: assignShiftLabel.trim() || undefined,
+      });
+    },
+    onSuccess: async () => {
+      setFeedback({ tone: 'success', text: 'Đã thêm phân công bác sĩ.' });
+      await queryClient.invalidateQueries({
+        queryKey: ['admin', 'catalog', 'assignments', selectedDoctor?.id],
+      });
+    },
+    onError: (err) => {
+      setFeedback({
+        tone: 'danger',
+        text: err instanceof Error ? err.message : 'Không thể phân công bác sĩ.',
+      });
+    },
+  });
+
+  const deleteAssignmentMutation = useMutation({
+    mutationFn: (assignmentId: string) => adminCatalogApi.deleteDoctorAssignment(assignmentId),
+    onSuccess: async () => {
+      setFeedback({ tone: 'success', text: 'Đã gỡ phân công phòng khám.' });
+      await queryClient.invalidateQueries({
+        queryKey: ['admin', 'catalog', 'assignments', selectedDoctor?.id],
+      });
+    },
+  });
+
+  const createPriceMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedService) throw new Error('Chưa chọn dịch vụ.');
+      const priceVnd = Number(newPriceVnd);
+      if (!Number.isFinite(priceVnd) || priceVnd <= 0) {
+        throw new Error('Giá dịch vụ phải lớn hơn 0.');
+      }
+      return adminCatalogApi.createServicePrice({
+        medicalServiceId: selectedService.id,
+        priceVnd,
+        effectiveFrom: newEffectiveFrom,
+      });
+    },
+    onSuccess: async () => {
+      setNewPriceVnd('');
+      setFeedback({
+        tone: 'success',
+        text: 'Đã phát hành phiên bản giá mới (giá cũ được lưu trữ không sửa hồi tố).',
+      });
+      await invalidateCatalog();
+    },
+    onError: (err) => {
+      setFeedback({
+        tone: 'danger',
+        text: err instanceof Error ? err.message : 'Không thể tạo phiên bản giá mới.',
+      });
+    },
+  });
+
+  if (!user) return null;
+
+  const navItems = getNavItemsForRole(user, location.pathname);
+  const roleLabel = getStaffRoleLabel(user);
+  const activeTabMeta = TABS.find((t) => t.key === activeTab)!;
+
+  const activeQueryLoading =
+    (activeTab === 'hospitals' && hospitalsQuery.isPending) ||
+    (activeTab === 'branches' && branchesQuery.isPending) ||
+    (activeTab === 'specialties' && specialtiesQuery.isPending) ||
+    (activeTab === 'rooms' && roomsQuery.isPending) ||
+    (activeTab === 'doctors' && doctorsQuery.isPending) ||
+    (activeTab === 'services' && servicesQuery.isPending);
+
+  const activeQueryError =
+    (activeTab === 'hospitals' && hospitalsQuery.isError) ||
+    (activeTab === 'branches' && branchesQuery.isError) ||
+    (activeTab === 'specialties' && specialtiesQuery.isError) ||
+    (activeTab === 'rooms' && roomsQuery.isError) ||
+    (activeTab === 'doctors' && doctorsQuery.isError) ||
+    (activeTab === 'services' && servicesQuery.isError);
+
+  const effectiveAssignBranchId =
+    assignBranchId || selectedDoctor?.branchIds[0] || branches[0]?.id || '';
+  const roomsForAssignBranch = rooms.filter((r) => r.branchId === effectiveAssignBranchId);
+
+  return (
+    <StaffShell
+      roleLabel={roleLabel}
+      contextLabel="Provider Catalog · GLOBAL"
+      pageTitle="Quản lý cơ sở & danh mục"
+      navItems={navItems}
+      user={user}
+      onLogout={logout}
+      topbarRight={<RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />}
+    >
+      <div className="patient-page">
+        <PageHeader
+          breadcrumbs={[
+            { label: 'Provider' },
+            { label: 'Resource' },
+            { label: 'Quản lý cơ sở & danh mục' },
+          ]}
+          title="Quản lý cơ sở và nguồn lực"
+          subtitle="Hospital, branch, specialty, room, doctor, assignment, service & snapshot price (Admin GLOBAL)."
+        />
+
+        {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
+
+        <section className="ui-card patient-panel" aria-label="Danh mục quản trị">
+          <div className="patient-tabs" role="tablist" aria-label="Loại nguồn lực">
+            {TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.key}
+                className={`patient-tab${activeTab === tab.key ? ' patient-tab--active' : ''}`}
+                onClick={() => {
+                  setActiveTab(tab.key);
+                  setSelectedId(null);
+                  setEditName('');
+                  setEditCode('');
+                  setEditExtra('');
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <div className="doctor-workspace-grid">
+          <section className="ui-card patient-panel" aria-label={`Danh sách ${activeTabMeta.label}`}>
+            <div className="patient-panel__head">
+              <h2 className="patient-panel__title">Danh sách {activeTabMeta.label.toLowerCase()}</h2>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+              >
+                {activeTabMeta.addLabel}
+              </Button>
+            </div>
+
+            <div className="patient-filters">
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="catalog-search-input">
+                  Tìm kiếm trong danh mục
+                </label>
+                <input
+                  id="catalog-search-input"
+                  className="ui-input"
+                  type="search"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  placeholder="Tìm theo tên, mã hoặc chuyên khoa..."
+                />
+              </div>
+            </div>
+
+            {activeQueryLoading ? (
+              <Skeleton height="220px" />
+            ) : activeQueryError ? (
+              <ErrorState
+                title="Không tải được danh mục nguồn lực"
+                onRetry={() => void invalidateCatalog()}
+              />
+            ) : activeItemsIds.length === 0 ? (
+              <EmptyState
+                title="Chưa có dữ liệu phù hợp"
+                description="Thử thay đổi từ khóa tìm kiếm hoặc tạo mới bản ghi."
+              />
+            ) : (
+              <div className="patient-table-wrap">
+                <table className="patient-table">
+                  <thead>
+                    <tr>
+                      <th>Nguồn lực</th>
+                      <th>Thông tin liên kết</th>
+                      <th>Trạng thái</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeTab === 'hospitals' &&
+                      hospitals.map((h) => {
+                        const isSel = h.id === effectiveSelectedId;
+                        return (
+                          <tr key={h.id} className={isSel ? 'patient-table__row--selected' : undefined}>
+                            <td>
+                              <strong>{h.name}</strong>
+                              <div className="patient-panel__meta">{h.code}</div>
+                            </td>
+                            <td>Hệ thống bệnh viện</td>
+                            <td>
+                              <StatusBadge
+                                label={h.status}
+                                tone={h.status === 'ACTIVE' ? 'success' : 'neutral'}
+                              />
+                            </td>
+                            <td>
+                              <div className="patient-actions-row">
+                                <Button
+                                  size="sm"
+                                  variant={isSel ? 'primary' : 'secondary'}
+                                  onClick={() => selectItem('hospitals', h.id)}
+                                >
+                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    toggleStatusMutation.mutate({
+                                      tab: 'hospitals',
+                                      id: h.id,
+                                      nextStatus: h.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
+                                    })
+                                  }
+                                >
+                                  {h.status === 'ACTIVE' ? 'Tạm ngưng' : 'Kích hoạt'}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                    {activeTab === 'branches' &&
+                      branches.map((b) => {
+                        const isSel = b.id === effectiveSelectedId;
+                        return (
+                          <tr key={b.id} className={isSel ? 'patient-table__row--selected' : undefined}>
+                            <td>
+                              <strong>{b.name}</strong>
+                              <div className="patient-panel__meta">{b.code}</div>
+                            </td>
+                            <td>{b.address}</td>
+                            <td>
+                              <StatusBadge
+                                label={b.status}
+                                tone={b.status === 'ACTIVE' ? 'success' : 'neutral'}
+                              />
+                            </td>
+                            <td>
+                              <div className="patient-actions-row">
+                                <Button
+                                  size="sm"
+                                  variant={isSel ? 'primary' : 'secondary'}
+                                  onClick={() => selectItem('branches', b.id)}
+                                >
+                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    toggleStatusMutation.mutate({
+                                      tab: 'branches',
+                                      id: b.id,
+                                      nextStatus: b.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
+                                    })
+                                  }
+                                >
+                                  {b.status === 'ACTIVE' ? 'Tạm ngưng' : 'Kích hoạt'}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                    {activeTab === 'specialties' &&
+                      specialties.map((s) => {
+                        const isSel = s.id === effectiveSelectedId;
+                        return (
+                          <tr key={s.id} className={isSel ? 'patient-table__row--selected' : undefined}>
+                            <td>
+                              <strong>{s.name}</strong>
+                              <div className="patient-panel__meta">{s.code}</div>
+                            </td>
+                            <td>{s.description ?? '—'}</td>
+                            <td>
+                              <StatusBadge
+                                label={s.status}
+                                tone={s.status === 'ACTIVE' ? 'success' : 'neutral'}
+                              />
+                            </td>
+                            <td>
+                              <div className="patient-actions-row">
+                                <Button
+                                  size="sm"
+                                  variant={isSel ? 'primary' : 'secondary'}
+                                  onClick={() => selectItem('specialties', s.id)}
+                                >
+                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    toggleStatusMutation.mutate({
+                                      tab: 'specialties',
+                                      id: s.id,
+                                      nextStatus: s.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
+                                    })
+                                  }
+                                >
+                                  {s.status === 'ACTIVE' ? 'Tạm ngưng' : 'Kích hoạt'}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                    {activeTab === 'rooms' &&
+                      rooms.map((r) => {
+                        const isSel = r.roomId === effectiveSelectedId;
+                        return (
+                          <tr
+                            key={r.roomId}
+                            className={isSel ? 'patient-table__row--selected' : undefined}
+                          >
+                            <td>
+                              <strong>{r.roomName}</strong>
+                              <div className="patient-panel__meta">{r.roomCode}</div>
+                            </td>
+                            <td>{branchMap.get(r.branchId)?.name ?? r.branchId}</td>
+                            <td>
+                              <StatusBadge
+                                label={r.status}
+                                tone={r.status === 'ACTIVE' ? 'success' : 'neutral'}
+                              />
+                            </td>
+                            <td>
+                              <div className="patient-actions-row">
+                                <Button
+                                  size="sm"
+                                  variant={isSel ? 'primary' : 'secondary'}
+                                  onClick={() => selectItem('rooms', r.roomId)}
+                                >
+                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    toggleStatusMutation.mutate({
+                                      tab: 'rooms',
+                                      id: r.roomId,
+                                      nextStatus: r.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
+                                    })
+                                  }
+                                >
+                                  {r.status === 'ACTIVE' ? 'Tạm ngưng' : 'Kích hoạt'}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                    {activeTab === 'doctors' &&
+                      doctors.map((d) => {
+                        const isSel = d.id === effectiveSelectedId;
+                        const specNames = d.specialtyIds
+                          .map((id) => specialtyMap.get(id)?.name ?? id)
+                          .join(', ');
+                        const branchNames = d.branchIds
+                          .map((id) => branchMap.get(id)?.code ?? id)
+                          .join(', ');
+                        return (
+                          <tr key={d.id} className={isSel ? 'patient-table__row--selected' : undefined}>
+                            <td>
+                              <strong>{d.fullName}</strong>
+                              <div className="patient-panel__meta">{d.title ?? 'Bác sĩ'}</div>
+                            </td>
+                            <td>
+                              <div>{specNames || '—'}</div>
+                              <div className="patient-panel__meta">{branchNames || '—'}</div>
+                            </td>
+                            <td>
+                              <StatusBadge
+                                label={d.status}
+                                tone={d.status === 'ACTIVE' ? 'success' : 'neutral'}
+                              />
+                            </td>
+                            <td>
+                              <div className="patient-actions-row">
+                                <Button
+                                  size="sm"
+                                  variant={isSel ? 'primary' : 'secondary'}
+                                  onClick={() => selectItem('doctors', d.id)}
+                                >
+                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    toggleStatusMutation.mutate({
+                                      tab: 'doctors',
+                                      id: d.id,
+                                      nextStatus: d.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
+                                    })
+                                  }
+                                >
+                                  {d.status === 'ACTIVE' ? 'Tạm ngưng' : 'Kích hoạt'}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+
+                    {activeTab === 'services' &&
+                      services.map((sv) => {
+                        const isSel = sv.id === effectiveSelectedId;
+                        return (
+                          <tr key={sv.id} className={isSel ? 'patient-table__row--selected' : undefined}>
+                            <td>
+                              <strong>{sv.name}</strong>
+                              <div className="patient-panel__meta">{sv.code}</div>
+                            </td>
+                            <td>
+                              <div>{specialtyMap.get(sv.specialtyId)?.name ?? sv.specialtyId}</div>
+                              <div className="patient-panel__meta">
+                                {sv.durationMinutes} phút · {formatVnd(sv.priceVnd)}
+                              </div>
+                            </td>
+                            <td>
+                              <StatusBadge
+                                label={sv.status}
+                                tone={sv.status === 'ACTIVE' ? 'success' : 'neutral'}
+                              />
+                            </td>
+                            <td>
+                              <div className="patient-actions-row">
+                                <Button
+                                  size="sm"
+                                  variant={isSel ? 'primary' : 'secondary'}
+                                  onClick={() => selectItem('services', sv.id)}
+                                >
+                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() =>
+                                    toggleStatusMutation.mutate({
+                                      tab: 'services',
+                                      id: sv.id,
+                                      nextStatus: sv.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
+                                    })
+                                  }
+                                >
+                                  {sv.status === 'ACTIVE' ? 'Tạm ngưng' : 'Kích hoạt'}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <aside className="patient-stack" aria-label="Chi tiết nguồn lực">
+            <section className="ui-card patient-panel">
+              <div className="patient-panel__head">
+                <h2 className="patient-panel__title">Chi tiết nguồn lực</h2>
+                <StatusBadge label="Không xóa — dùng status" tone="info" />
+              </div>
+
+              {!effectiveSelectedId ? (
+                <EmptyState
+                  title="Chưa chọn bản ghi"
+                  description="Chọn một dòng ở bảng bên trái để chỉnh sửa."
+                />
+              ) : (
+                <form
+                  className="patient-stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveEditMutation.mutate();
+                  }}
+                >
+                  {activeTab !== 'doctors' ? (
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="edit-resource-code">
+                        Mã nguồn lực
+                      </label>
+                      <input
+                        id="edit-resource-code"
+                        className="ui-input"
+                        value={
+                          editCode ||
+                          selectedHospital?.code ||
+                          selectedBranch?.code ||
+                          selectedSpecialty?.code ||
+                          selectedRoom?.roomCode ||
+                          selectedService?.code ||
+                          ''
+                        }
+                        onChange={(e) => setEditCode(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
+
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="edit-resource-name">
+                      Tên nguồn lực
+                    </label>
+                    <input
+                      id="edit-resource-name"
+                      className="ui-input"
+                      value={
+                        editName ||
+                        selectedHospital?.name ||
+                        selectedBranch?.name ||
+                        selectedSpecialty?.name ||
+                        selectedRoom?.roomName ||
+                        selectedDoctor?.fullName ||
+                        selectedService?.name ||
+                        ''
+                      }
+                      onChange={(e) => setEditName(e.target.value)}
+                    />
+                  </div>
+
+                  {activeTab === 'doctors' && selectedDoctor ? (
+                    <>
+                      <div className="ui-field">
+                        <label className="ui-field__label" htmlFor="edit-doctor-specialty">
+                          Chuyên khoa chính
+                        </label>
+                        <select
+                          id="edit-doctor-specialty"
+                          className="ui-input"
+                          value={editSpecialtyId || selectedDoctor.specialtyIds[0] || ''}
+                          onChange={(e) => setEditSpecialtyId(e.target.value)}
+                        >
+                          {specialties.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="ui-field">
+                        <label className="ui-field__label" htmlFor="edit-doctor-branch">
+                          Cơ sở làm việc
+                        </label>
+                        <select
+                          id="edit-doctor-branch"
+                          className="ui-input"
+                          value={editBranchId || selectedDoctor.branchIds[0] || ''}
+                          onChange={(e) => setEditBranchId(e.target.value)}
+                        >
+                          {branches.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  ) : null}
+
+                  {activeTab === 'services' && selectedService ? (
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="edit-service-duration">
+                        Thời lượng khám (phút)
+                      </label>
+                      <input
+                        id="edit-service-duration"
+                        className="ui-input"
+                        type="number"
+                        min={5}
+                        value={editExtra || String(selectedService.durationMinutes)}
+                        onChange={(e) => setEditExtra(e.target.value)}
+                      />
+                    </div>
+                  ) : null}
+
+                  <Button type="submit" variant="primary" loading={saveEditMutation.isPending}>
+                    Lưu thay đổi
+                  </Button>
+                </form>
+              )}
+            </section>
+
+            {activeTab === 'doctors' && selectedDoctor ? (
+              <section className="ui-card patient-panel" aria-label="Phân công bác sĩ">
+                <div className="patient-panel__head">
+                  <h2 className="patient-panel__title">Phân công bác sĩ</h2>
+                  <span className="patient-panel__meta">Cơ sở · Phòng · Chuyên khoa</span>
+                </div>
+
+                <div className="patient-stack">
+                  {(assignmentsQuery.data?.items ?? []).length === 0 ? (
+                    <p className="patient-panel__meta">Chưa có phân công phòng khám.</p>
+                  ) : (
+                    <ul className="doctor-audit-list">
+                      {(assignmentsQuery.data?.items ?? []).map((a) => (
+                        <li key={a.id} className="doctor-audit-item">
+                          <div className="doctor-audit-item__head">
+                            <strong>{branchMap.get(a.branchId)?.code ?? a.branchId}</strong>
+                            <StatusBadge label={a.status} tone="success" />
+                          </div>
+                          <p className="doctor-audit-item__detail">
+                            {roomMap.get(a.roomId)?.roomName ?? a.roomId} ·{' '}
+                            {specialtyMap.get(a.specialtyId)?.name ?? a.specialtyId}
+                            {a.shiftLabel ? ` · ${a.shiftLabel}` : ''}
+                          </p>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => deleteAssignmentMutation.mutate(a.id)}
+                          >
+                            Gỡ phân công
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="assign-branch-select">
+                      Cơ sở phân công
+                    </label>
+                    <select
+                      id="assign-branch-select"
+                      className="ui-input"
+                      value={effectiveAssignBranchId}
+                      onChange={(e) => {
+                        setAssignBranchId(e.target.value);
+                        setAssignRoomId('');
+                      }}
+                    >
+                      {branches.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="assign-room-select">
+                      Phòng thuộc cơ sở
+                    </label>
+                    <select
+                      id="assign-room-select"
+                      className="ui-input"
+                      value={assignRoomId || roomsForAssignBranch[0]?.roomId || ''}
+                      onChange={(e) => setAssignRoomId(e.target.value)}
+                    >
+                      {roomsForAssignBranch.map((r) => (
+                        <option key={r.roomId} value={r.roomId}>
+                          {r.roomName} ({r.roomCode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="assign-specialty-select">
+                      Chuyên khoa phân công
+                    </label>
+                    <select
+                      id="assign-specialty-select"
+                      className="ui-input"
+                      value={assignSpecialtyId || selectedDoctor.specialtyIds[0] || ''}
+                      onChange={(e) => setAssignSpecialtyId(e.target.value)}
+                    >
+                      {specialties.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="assign-shift-input">
+                      Ca trực tiếp nhận
+                    </label>
+                    <input
+                      id="assign-shift-input"
+                      className="ui-input"
+                      value={assignShiftLabel}
+                      onChange={(e) => setAssignShiftLabel(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    variant="secondary"
+                    loading={createAssignmentMutation.isPending}
+                    onClick={() => createAssignmentMutation.mutate()}
+                  >
+                    Thêm phân công
+                  </Button>
+                </div>
+              </section>
+            ) : null}
+
+            {activeTab === 'services' && selectedService ? (
+              <section className="ui-card patient-panel" aria-label="Bảng giá dịch vụ snapshot">
+                <div className="patient-panel__head">
+                  <h2 className="patient-panel__title">Phiên bản giá dịch vụ</h2>
+                  <StatusBadge label="Snapshot bất biến" tone="info" />
+                </div>
+
+                <Alert tone="info">
+                  Không sửa hồi tố giá đã áp dụng; thay đổi giá sẽ phát hành phiên bản mới.
+                </Alert>
+
+                <ul className="doctor-audit-list">
+                  {(servicePricesQuery.data?.items ?? []).map((p) => (
+                    <li key={p.id} className="doctor-audit-item">
+                      <div className="doctor-audit-item__head">
+                        <strong>
+                          v{p.version} · {formatVnd(p.priceVnd)}
+                        </strong>
+                        <StatusBadge
+                          label={p.status}
+                          tone={p.status === 'ACTIVE' ? 'success' : 'neutral'}
+                        />
+                      </div>
+                      <p className="doctor-audit-item__detail">
+                        Hiệu lực từ: {p.effectiveFrom}
+                        {p.effectiveTo ? ` → ${p.effectiveTo}` : ''}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="patient-stack">
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="new-price-vnd">
+                      Giá mới (VND)
+                    </label>
+                    <input
+                      id="new-price-vnd"
+                      className="ui-input"
+                      type="number"
+                      min={1000}
+                      value={newPriceVnd}
+                      onChange={(e) => setNewPriceVnd(e.target.value)}
+                      placeholder="VD: 320000"
+                    />
+                  </div>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="new-price-effective">
+                      Ngày hiệu lực
+                    </label>
+                    <input
+                      id="new-price-effective"
+                      className="ui-input"
+                      type="date"
+                      value={newEffectiveFrom}
+                      onChange={(e) => setNewEffectiveFrom(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    variant="secondary"
+                    loading={createPriceMutation.isPending}
+                    onClick={() => createPriceMutation.mutate()}
+                  >
+                    Phát hành phiên bản giá mới
+                  </Button>
+                </div>
+              </section>
+            ) : null}
+          </aside>
+        </div>
+      </div>
+
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title={`Thêm ${activeTabMeta.label.toLowerCase()} mới`}
+        footer={
+          <div className="patient-actions-row">
+            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              loading={createMutation.isPending}
+              onClick={() => createMutation.mutate()}
+            >
+              Tạo mới
+            </Button>
+          </div>
+        }
+      >
+        <div className="patient-stack">
+          {createError ? <Alert tone="danger">{createError}</Alert> : null}
+          {activeTab !== 'doctors' ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="create-catalog-code">
+                Mã
+              </label>
+              <input
+                id="create-catalog-code"
+                className="ui-input"
+                value={createCode}
+                onChange={(e) => setCreateCode(e.target.value)}
+                placeholder="VD: P.401 hoặc KHAM_TONG_QUAT"
+              />
+            </div>
+          ) : null}
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="create-catalog-name">
+              Tên
+            </label>
+            <input
+              id="create-catalog-name"
+              className="ui-input"
+              value={createName}
+              onChange={(e) => setCreateName(e.target.value)}
+              placeholder="Nhập tên bắt buộc"
+            />
+          </div>
+          {activeTab === 'branches' ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="create-branch-hospital">
+                Bệnh viện
+              </label>
+              <select
+                id="create-branch-hospital"
+                className="ui-input"
+                value={createHospitalId || hospitals[0]?.id || ''}
+                onChange={(e) => setCreateHospitalId(e.target.value)}
+              >
+                {hospitals.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          {(activeTab === 'rooms' || activeTab === 'doctors') ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="create-catalog-branch">
+                Cơ sở
+              </label>
+              <select
+                id="create-catalog-branch"
+                className="ui-input"
+                value={createBranchId || branches[0]?.id || ''}
+                onChange={(e) => setCreateBranchId(e.target.value)}
+              >
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          {(activeTab === 'doctors' || activeTab === 'services') ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="create-catalog-specialty">
+                Chuyên khoa
+              </label>
+              <select
+                id="create-catalog-specialty"
+                className="ui-input"
+                value={createSpecialtyId || specialties[0]?.id || ''}
+                onChange={(e) => setCreateSpecialtyId(e.target.value)}
+              >
+                {specialties.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+          {activeTab === 'services' ? (
+            <>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="create-service-duration">
+                  Thời lượng (phút)
+                </label>
+                <input
+                  id="create-service-duration"
+                  className="ui-input"
+                  type="number"
+                  value={createDuration}
+                  onChange={(e) => setCreateDuration(e.target.value)}
+                />
+              </div>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="create-service-price">
+                  Giá ban đầu (VND)
+                </label>
+                <input
+                  id="create-service-price"
+                  className="ui-input"
+                  type="number"
+                  value={createPrice}
+                  onChange={(e) => setCreatePrice(e.target.value)}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="create-catalog-extra">
+                {activeTab === 'branches'
+                  ? 'Địa chỉ'
+                  : activeTab === 'doctors'
+                    ? 'Học hàm / Chức danh'
+                    : 'Mô tả / Tầng'}
+              </label>
+              <input
+                id="create-catalog-extra"
+                className="ui-input"
+                value={createExtra}
+                onChange={(e) => setCreateExtra(e.target.value)}
+              />
+            </div>
+          )}
+        </div>
+      </Modal>
+    </StaffShell>
+  );
+}

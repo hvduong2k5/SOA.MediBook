@@ -1,11 +1,13 @@
 import type {
   Branch,
   Doctor,
+  DoctorAssignment,
   DoctorSchedule,
   DoctorSpecialty,
   Hospital,
   MedicalService,
   ProviderAvailabilitySlot,
+  ServicePrice,
   Specialty,
 } from '@/api/types';
 
@@ -304,3 +306,47 @@ export function buildMockDoctorSchedules(doctorId: string): DoctorSchedule[] {
 
   return schedules;
 }
+
+export const mockDoctorAssignments: DoctorAssignment[] = [
+  {
+    id: '70000000-0000-4000-8000-000000000001',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomId: 'room-101',
+    specialtyId: '30000000-0000-4000-8000-000000000001',
+    shiftLabel: 'Ca sáng (08:00 - 12:00) & Ca chiều',
+    status: 'ACTIVE',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000002',
+    doctorId: '40000000-0000-4000-8000-000000000002',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomId: 'room-102',
+    specialtyId: '30000000-0000-4000-8000-000000000002',
+    shiftLabel: 'Ca sáng (08:00 - 11:30)',
+    status: 'ACTIVE',
+  },
+];
+
+export const mockServicePrices: ServicePrice[] = [
+  {
+    id: '80000000-0000-4000-8000-000000000001',
+    medicalServiceId: '50000000-0000-4000-8000-000000000001',
+    version: 1,
+    priceVnd: 250000,
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    status: 'ACTIVE',
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+  {
+    id: '80000000-0000-4000-8000-000000000002',
+    medicalServiceId: '50000000-0000-4000-8000-000000000002',
+    version: 1,
+    priceVnd: 350000,
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    status: 'ACTIVE',
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+];

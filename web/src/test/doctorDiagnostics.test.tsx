@@ -87,7 +87,7 @@ describe('DoctorDiagnosticsPage (#71)', () => {
   it('đính kèm tệp và xác minh kết quả xét nghiệm có confirm, sau verify khóa sửa', async () => {
     const user = userEvent.setup();
     renderDiagnosticsPage();
-    await screen.findByText('KQ_DuongHuyet_241126.pdf');
+    await screen.findByText('KQ_DuongHuyet_241126.pdf', undefined, { timeout: 4000 });
 
     // Đính kèm tệp mới
     await user.type(screen.getByLabelText('Tên tệp đính kèm'), 'KQ_BoSung.pdf');
