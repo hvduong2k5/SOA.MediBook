@@ -10,7 +10,10 @@ import type {
   ConvertSlotReservationRequest,
   CreateAppointmentRequest,
   CreateDiagnosticFileRequest,
+  CreateFollowUpRequest,
   CreatePatientRequest,
+  CreatePrescriptionItemRequest,
+  CreatePrescriptionRequest,
   CreateSlotReservationRequest,
   CreateTestOrderItemRequest,
   CreateTestOrderRequest,
@@ -32,11 +35,14 @@ import type {
   EncounterNote,
   EncounterSymptom,
   PublishedEncounter,
+  FollowUpRecommendation,
   LeaveDecisionRequest,
   LoginRequest,
   PatchDoctorLeaveRequest,
   PatchDoctorScheduleRequest,
   PatientProfile,
+  Prescription,
+  PrescriptionItem,
   QueueTicket,
   ReasonRequest,
   RefreshRequest,
@@ -52,8 +58,11 @@ import type {
   UpdateEncounterNoteRequest,
   UpdateEncounterRequest,
   UpdateEncounterSymptomRequest,
+  UpdateFollowUpRequest,
   UpdateNotificationPreferencesRequest,
   UpdatePatientRequest,
+  UpdatePrescriptionItemRequest,
+  UpdatePrescriptionRequest,
   UpdateTestOrderRequest,
   UpdateTestResultRequest,
   UpsertEmergencyContactRequest,
@@ -3293,6 +3302,15 @@ export const handlers = [
       );
     }
     const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (user.roles.includes('DOCTOR')) {
+      if (!enc || enc.doctorId !== user.doctorId) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Chỉ bác sĩ được phân công mới xem được đơn thuốc.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      return HttpResponse.json(mockPrescriptions.filter((p) => p.encounterId === enc.id));
+    }
     if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
       return HttpResponse.json(
         { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
@@ -3300,6 +3318,60 @@ export const handlers = [
       );
     }
     return HttpResponse.json(mockPrescriptions.filter((p) => p.encounterId === enc.id));
+  }),
+
+  http.post(`${base}/api/v1/clinical/encounters/:encounterId/prescriptions`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (!enc || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền tạo đơn thuốc cho encounter này.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as CreatePrescriptionRequest;
+    const created: Prescription = {
+      prescriptionId: generateUuid(),
+      encounterId: enc.id,
+      prescriptionCode: `RX-${1030 + mockPrescriptions.length}`,
+      status: 'DRAFT',
+      instructions: body.instructions?.trim() || undefined,
+    };
+    mockPrescriptions.push(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/clinical/encounters/:encounterId/prescriptions/:prescriptionId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId && p.encounterId === params.encounterId);
+    if (!enc || !rx || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền cập nhật đơn thuốc.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (rx.status === 'ISSUED') {
+      return HttpResponse.json(
+        { status: 409, code: 'PRESCRIPTION_ALREADY_ISSUED', detail: 'Đơn thuốc đã phát hành, không thể chỉnh sửa.' },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as UpdatePrescriptionRequest;
+    if (body.instructions !== undefined) rx.instructions = body.instructions.trim();
+    return HttpResponse.json(rx);
   }),
 
   http.get(`${base}/api/v1/clinical/prescriptions/:prescriptionId`, ({ request, params }) => {
@@ -3312,12 +3384,75 @@ export const handlers = [
     }
     const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId);
     const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (user.roles.includes('DOCTOR')) {
+      if (!enc || enc.doctorId !== user.doctorId) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem đơn thuốc.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      return HttpResponse.json(rx);
+    }
     if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
       return HttpResponse.json(
         { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
         { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
+    return HttpResponse.json(rx);
+  }),
+
+  http.post(`${base}/api/v1/clinical/prescriptions/:prescriptionId/issue`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId);
+    const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (!rx || !enc || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền phát hành đơn thuốc.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const items = mockPrescriptionItems.filter((i) => i.prescriptionId === rx.prescriptionId);
+    if (items.length === 0) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Đơn thuốc phải có ít nhất 1 thuốc trước khi phát hành.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    rx.status = 'ISSUED';
+    rx.issuedAt = new Date().toISOString();
+    return HttpResponse.json(rx);
+  }),
+
+  http.post(`${base}/api/v1/clinical/prescriptions/:prescriptionId/cancel`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId);
+    const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (!rx || !enc || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền hủy đơn thuốc.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (rx.status === 'ISSUED') {
+      return HttpResponse.json(
+        { status: 409, code: 'PRESCRIPTION_ALREADY_ISSUED', detail: 'Không thể hủy đơn thuốc đã phát hành.' },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    rx.status = 'CANCELLED';
     return HttpResponse.json(rx);
   }),
 
@@ -3331,6 +3466,17 @@ export const handlers = [
     }
     const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId);
     const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (user.roles.includes('DOCTOR')) {
+      if (!enc || enc.doctorId !== user.doctorId) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem danh sách thuốc.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      return HttpResponse.json(
+        mockPrescriptionItems.filter((i) => i.prescriptionId === rx?.prescriptionId),
+      );
+    }
     if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
       return HttpResponse.json(
         { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
@@ -3342,6 +3488,108 @@ export const handlers = [
     );
   }),
 
+  http.post(`${base}/api/v1/clinical/prescriptions/:prescriptionId/items`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId);
+    const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (!rx || !enc || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền thêm thuốc vào đơn.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (rx.status === 'ISSUED') {
+      return HttpResponse.json(
+        { status: 409, code: 'PRESCRIPTION_ALREADY_ISSUED', detail: 'Đơn thuốc đã phát hành, không thể thêm thuốc.' },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as CreatePrescriptionItemRequest;
+    if (!body.medicationName?.trim()) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Tên thuốc là bắt buộc.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const created: PrescriptionItem = {
+      prescriptionItemId: generateUuid(),
+      prescriptionId: rx.prescriptionId,
+      medicationCode: body.medicationCode?.trim() || undefined,
+      medicationName: body.medicationName.trim(),
+      strength: body.strength?.trim() || undefined,
+      dosage: body.dosage?.trim() || undefined,
+      route: body.route?.trim() || 'Uống',
+      frequency: body.frequency?.trim() || undefined,
+      durationDays: body.durationDays,
+      quantity: body.quantity,
+      usageInstruction: body.usageInstruction?.trim() || undefined,
+    };
+    mockPrescriptionItems.push(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/clinical/prescription-items/:itemId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const item = mockPrescriptionItems.find((i) => i.prescriptionItemId === params.itemId);
+    const rx = item ? mockPrescriptions.find((p) => p.prescriptionId === item.prescriptionId) : null;
+    const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (!item || !rx || !enc || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền sửa thuốc trong đơn.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (rx.status === 'ISSUED') {
+      return HttpResponse.json(
+        { status: 409, code: 'PRESCRIPTION_ALREADY_ISSUED', detail: 'Đơn thuốc đã phát hành, không thể chỉnh sửa.' },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as UpdatePrescriptionItemRequest;
+    Object.assign(item, body);
+    return HttpResponse.json(item);
+  }),
+
+  http.delete(`${base}/api/v1/clinical/prescription-items/:itemId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const idx = mockPrescriptionItems.findIndex((i) => i.prescriptionItemId === params.itemId);
+    const item = idx >= 0 ? mockPrescriptionItems[idx] : null;
+    const rx = item ? mockPrescriptions.find((p) => p.prescriptionId === item.prescriptionId) : null;
+    const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
+    if (!item || !rx || !enc || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xóa thuốc.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (rx.status === 'ISSUED') {
+      return HttpResponse.json(
+        { status: 409, code: 'PRESCRIPTION_ALREADY_ISSUED', detail: 'Đơn thuốc đã phát hành, không thể xóa thuốc.' },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    mockPrescriptionItems.splice(idx, 1);
+    return new HttpResponse(null, { status: 204 });
+  }),
+
   http.get(`${base}/api/v1/clinical/encounters/:encounterId/follow-ups`, ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) {
@@ -3351,6 +3599,15 @@ export const handlers = [
       );
     }
     const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (user.roles.includes('DOCTOR')) {
+      if (!enc || enc.doctorId !== user.doctorId) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem đề xuất tái khám.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+      return HttpResponse.json(mockFollowUpRecommendations.filter((f) => f.encounterId === enc.id));
+    }
     if (!enc || enc.patientId !== user.patientId || enc.status !== 'PUBLISHED') {
       return HttpResponse.json(
         { status: 403, code: 'ENCOUNTER_NOT_PUBLISHED', detail: 'Hồ sơ khám chưa được công bố.' },
@@ -3358,6 +3615,59 @@ export const handlers = [
       );
     }
     return HttpResponse.json(mockFollowUpRecommendations.filter((f) => f.encounterId === enc.id));
+  }),
+
+  http.post(`${base}/api/v1/clinical/encounters/:encounterId/follow-ups`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    if (!enc || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền tạo đề xuất tái khám.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as CreateFollowUpRequest;
+    const created: FollowUpRecommendation = {
+      followUpId: generateUuid(),
+      encounterId: enc.id,
+      recommendedDate: body.recommendedDate,
+      recommendedAfterDays: body.recommendedAfterDays,
+      specialtyId: body.specialtyId,
+      specialtyName: body.specialtyName,
+      instructions: body.instructions?.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    mockFollowUpRecommendations.push(created);
+    return HttpResponse.json(created, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/clinical/encounters/:encounterId/follow-ups/:followUpId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
+    const followUp = mockFollowUpRecommendations.find(
+      (f) => f.followUpId === params.followUpId && f.encounterId === params.encounterId,
+    );
+    if (!enc || !followUp || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền cập nhật tái khám.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as UpdateFollowUpRequest;
+    Object.assign(followUp, body);
+    return HttpResponse.json(followUp);
   }),
 
   http.get(`${base}/api/v1/slots/availability`, ({ request }) => {

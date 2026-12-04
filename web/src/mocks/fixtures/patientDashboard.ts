@@ -707,6 +707,13 @@ export const mockTestResults: TestResult[] = [
 
 export const mockPrescriptions: Prescription[] = [
   {
+    prescriptionId: 'rx000000-0000-4000-8000-000000000010',
+    encounterId: 'a0000000-0000-4000-8000-000000000010',
+    prescriptionCode: 'RX-1028-01',
+    status: 'DRAFT',
+    instructions: 'Uống sau ăn, theo dõi thêm nếu sốt cao.',
+  },
+  {
     prescriptionId: 'rx000000-0000-4000-8000-000000000001',
     encounterId: 'a0000000-0000-4000-8000-000000000001',
     prescriptionCode: 'RX-20261115-01',
@@ -717,6 +724,30 @@ export const mockPrescriptions: Prescription[] = [
 ];
 
 export const mockPrescriptionItems: PrescriptionItem[] = [
+  {
+    prescriptionItemId: 'rxi00000-0000-4000-8000-000000000011',
+    prescriptionId: 'rx000000-0000-4000-8000-000000000010',
+    medicationCode: 'PARA-500',
+    medicationName: 'Paracetamol 500mg',
+    strength: 'Viên nén',
+    dosage: '1 viên',
+    frequency: '2 lần/ngày',
+    durationDays: 5,
+    quantity: 10,
+    usageInstruction: 'Sau ăn',
+  },
+  {
+    prescriptionItemId: 'rxi00000-0000-4000-8000-000000000012',
+    prescriptionId: 'rx000000-0000-4000-8000-000000000010',
+    medicationCode: 'AMOX-500',
+    medicationName: 'Amoxicillin 500mg',
+    strength: 'Viên nang',
+    dosage: 'Theo chỉ định',
+    frequency: '1 lần/ngày',
+    durationDays: 7,
+    quantity: 7,
+    usageInstruction: 'Sau ăn',
+  },
   {
     prescriptionItemId: 'rxi00000-0000-4000-8000-000000000001',
     prescriptionId: 'rx000000-0000-4000-8000-000000000001',
