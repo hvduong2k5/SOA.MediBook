@@ -21,6 +21,7 @@ import { ReceptionCheckInPage } from '@/pages/reception/ReceptionCheckInPage';
 import { ReceptionQueueBoardPage } from '@/pages/reception/ReceptionQueueBoardPage';
 import { ReceptionWalkInPage } from '@/pages/reception/ReceptionWalkInPage';
 import { DoctorSchedulesPage } from '@/pages/doctor/DoctorSchedulesPage';
+import { DoctorAssignedQueuePage } from '@/pages/doctor/DoctorAssignedQueuePage';
 import { RoleLandingPage } from '@/pages/RoleLandingPage';
 
 /**
@@ -110,11 +111,7 @@ const router = createBrowserRouter([
     path: '/doctor/queue',
     element: (
       <RouteGuard roles={['DOCTOR']}>
-        <RoleLandingPage
-          shell="staff"
-          title="Bảng hàng đợi bác sĩ"
-          subtitle="Danh sách bệnh nhân được phân công"
-        />
+        <DoctorAssignedQueuePage />
       </RouteGuard>
     ),
   },
