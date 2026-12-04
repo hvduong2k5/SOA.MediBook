@@ -57,7 +57,7 @@ describe('MedicalHistoryPage (#62)', () => {
 
     // Summary tab active by default
     expect(
-      screen.getByText('Huyết áp ổn định, tiếp tục duy trì chế độ ăn nhạt và tập thể dục nhẹ.'),
+      await screen.findByText('Huyết áp ổn định, tiếp tục duy trì chế độ ăn nhạt và tập thể dục nhẹ.'),
     ).toBeInTheDocument();
 
     // Diagnosis tab
