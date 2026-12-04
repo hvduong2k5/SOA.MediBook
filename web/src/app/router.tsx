@@ -95,6 +95,9 @@ const DoctorAssignedQueuePage = lazy(() =>
     default: m.DoctorAssignedQueuePage,
   })),
 );
+const AdminUsersPage = lazy(() =>
+  import('@/pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })),
+);
 const RoleLandingPage = lazy(() =>
   import('@/pages/RoleLandingPage').then((m) => ({ default: m.RoleLandingPage })),
 );
@@ -338,6 +341,14 @@ const router = createBrowserRouter([
           title="Quản lý cơ sở & danh mục nguồn lực"
           subtitle="Cấu hình bệnh viện, chi nhánh, phòng khám và bác sĩ"
         />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/admin/users',
+    element: (
+      <RouteGuard roles={['ADMIN']}>
+        <AdminUsersPage />
       </RouteGuard>
     ),
   },

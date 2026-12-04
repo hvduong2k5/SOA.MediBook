@@ -42,6 +42,7 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
   if (user.roles.includes('ADMIN')) {
     return [
       { label: 'Danh mục nguồn lực', href: '/admin/catalog', active: active('/admin/catalog') },
+      { label: 'Người dùng & quyền', href: '/admin/users', active: active('/admin/users') },
     ];
   }
 
