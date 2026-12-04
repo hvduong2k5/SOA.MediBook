@@ -1,4 +1,4 @@
-import type { DoctorLeave, DoctorSchedule, WorkShift } from '@/api/types';
+import type { DoctorLeave, DoctorSchedule, Holiday, WorkShift } from '@/api/types';
 import { addDaysIso, ictDateTimeUtc, ictDayEndUtc, ictDayStartUtc, ictToday } from '@/lib/clinicTime';
 import { mockDoctors } from '@/mocks/fixtures/catalog';
 
@@ -209,6 +209,29 @@ export function getMockLeaves(): DoctorLeave[] {
 
 export function getMockWorkShifts(): WorkShift[] {
   return workShifts;
+}
+
+const holidays: Holiday[] = [
+  {
+    holidayId: 'hol-2026-01-01',
+    branchId: null,
+    holidayDate: '2026-01-01',
+    name: 'Tết Dương lịch',
+    description: 'Nghỉ lễ toàn hệ thống — tự động block slot đặt lịch.',
+    status: 'ACTIVE',
+  },
+  {
+    holidayId: 'hol-2026-04-30',
+    branchId: null,
+    holidayDate: '2026-04-30',
+    name: 'Ngày Giải phóng miền Nam',
+    description: 'Nghỉ lễ toàn hệ thống.',
+    status: 'ACTIVE',
+  },
+];
+
+export function getMockHolidays(): Holiday[] {
+  return holidays;
 }
 
 export function resetProviderScheduleFixtures(): void {

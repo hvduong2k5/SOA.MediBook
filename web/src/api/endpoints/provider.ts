@@ -7,6 +7,7 @@ import type {
   DoctorLeaveStatus,
   DoctorSchedule,
   DoctorScheduleStatus,
+  Holiday,
   LeaveDecisionRequest,
   PatchDoctorLeaveRequest,
   PatchDoctorScheduleRequest,
@@ -144,6 +145,82 @@ export const providerApi = {
         page: params?.page,
         size: params?.size ?? 100,
       })}`,
+    );
+  },
+
+  createWorkShift(
+    body: {
+      branchId: string;
+      shiftCode: string;
+      shiftName: string;
+      startsAtTime: string;
+      endsAtTime: string;
+      slotDurationMinutes?: number;
+    },
+    idempotencyKey?: string,
+  ): Promise<DataEnvelope<WorkShift>> {
+    return apiClient.post<DataEnvelope<WorkShift>>('/api/v1/provider/work-shifts', body, {
+      idempotencyKey,
+    });
+  },
+
+  updateWorkShift(
+    workShiftId: string,
+    body: Partial<{
+      shiftName: string;
+      startsAtTime: string;
+      endsAtTime: string;
+      slotDurationMinutes: number;
+      status: 'ACTIVE' | 'INACTIVE';
+    }>,
+  ): Promise<DataEnvelope<WorkShift>> {
+    return apiClient.patch<DataEnvelope<WorkShift>>(
+      `/api/v1/provider/work-shifts/${encodeURIComponent(workShiftId)}`,
+      body,
+    );
+  },
+
+  listHolidays(params?: { branchId?: string }): Promise<PaginatedResponse<Holiday>> {
+    return apiClient.get<PaginatedResponse<Holiday>>(
+      `/api/v1/provider/holidays${toQuery({
+        branchId: params?.branchId,
+        size: 100,
+      })}`,
+    );
+  },
+
+  createHoliday(
+    body: {
+      branchId?: string | null;
+      holidayDate: string;
+      name: string;
+      description?: string;
+    },
+    idempotencyKey?: string,
+  ): Promise<DataEnvelope<Holiday>> {
+    return apiClient.post<DataEnvelope<Holiday>>('/api/v1/provider/holidays', body, {
+      idempotencyKey,
+    });
+  },
+
+  updateHoliday(
+    holidayId: string,
+    body: Partial<{
+      holidayDate: string;
+      name: string;
+      description: string;
+      status: 'ACTIVE' | 'INACTIVE';
+    }>,
+  ): Promise<DataEnvelope<Holiday>> {
+    return apiClient.patch<DataEnvelope<Holiday>>(
+      `/api/v1/provider/holidays/${encodeURIComponent(holidayId)}`,
+      body,
+    );
+  },
+
+  deleteHoliday(holidayId: string): Promise<void> {
+    return apiClient.delete<void>(
+      `/api/v1/provider/holidays/${encodeURIComponent(holidayId)}`,
     );
   },
 };

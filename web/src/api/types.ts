@@ -213,8 +213,18 @@ export interface WorkShift {
   shiftName: string;
   startsAtTime: string;
   endsAtTime: string;
+  slotDurationMinutes?: number;
   status: 'ACTIVE' | 'INACTIVE';
   createdAt?: string;
+}
+
+export interface Holiday {
+  holidayId: string;
+  branchId?: string | null;
+  holidayDate: string;
+  name: string;
+  description?: string;
+  status: 'ACTIVE' | 'INACTIVE';
 }
 
 export interface PatientProfile {
