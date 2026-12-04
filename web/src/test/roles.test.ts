@@ -45,7 +45,12 @@ describe('getNavItemsForRole — nhân viên', () => {
     const doctor = getNavItemsForRole({ ...base, roles: ['DOCTOR'] }, '/doctor/queue');
     const admin = getNavItemsForRole({ ...base, roles: ['ADMIN'] }, '/admin/catalog');
     expect(doctor.map((i) => i.href)).toEqual(['/doctor/queue']);
-    expect(admin.map((i) => i.href)).toEqual(['/admin/catalog', '/admin/schedules', '/admin/users']);
+    expect(admin.map((i) => i.href)).toEqual([
+      '/admin/catalog',
+      '/admin/schedules',
+      '/admin/policies',
+      '/admin/users',
+    ]);
   });
 });
 
