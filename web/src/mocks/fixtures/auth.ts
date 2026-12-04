@@ -38,6 +38,7 @@ export const mockUsersByEmail: Record<string, CurrentUser> = {
       'diagnosis.manage',
       'diagnostic.manage',
       'encounter.publish',
+      'clinical.audit.read',
       'doctor.schedule.manage.self',
       'doctor.schedule.read',
       'doctor.leave.create.self',

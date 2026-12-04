@@ -3,6 +3,7 @@ import type {
   Appointment,
   AppointmentHistoryEntry,
   CheckIn,
+  ClinicalAuditLog,
   DiagnosticFile,
   EmergencyContact,
   EncounterDiagnosis,
@@ -10,6 +11,7 @@ import type {
   EncounterNote,
   EncounterSymptom,
   FollowUpRecommendation,
+  MedicalRecordVersion,
   NotificationPreferences,
   PatientAddress,
   PatientContact,
@@ -427,6 +429,21 @@ export const mockPublishedEncounters: PublishedEncounter[] = [
     publishedAt: '',
   },
   {
+    id: 'a0000000-0000-4000-8000-000000000011',
+    encounterCode: 'ENC-1029',
+    patientId: DEMO_PATIENT_ID,
+    patientName: 'Nguyễn Văn Demo',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    specialtyName: 'Nội tổng quát',
+    visitDate: new Date().toISOString().slice(0, 10),
+    chiefComplaint: 'Khám kiểm tra định kỳ',
+    summary: '',
+    status: 'IN_PROGRESS',
+    publishedAt: '',
+  },
+  {
     id: 'a0000000-0000-4000-8000-000000000001',
     encounterCode: 'ENC-1001',
     patientId: DEMO_PATIENT_ID,
@@ -522,6 +539,15 @@ export const mockEncounterNotes: EncounterNote[] = [
 ];
 
 export const mockEncounterDiagnoses: EncounterDiagnosis[] = [
+  {
+    diagnosisId: 'd0000000-0000-4000-8000-000000000010',
+    encounterId: 'a0000000-0000-4000-8000-000000000010',
+    diagnosisCode: 'J00',
+    diagnosisName: 'Viêm mũi họng cấp',
+    diagnosisKind: 'PRIMARY',
+    notes: 'Chẩn đoán chính phù hợp triệu chứng lâm sàng.',
+    diagnosedAt: new Date().toISOString(),
+  },
   {
     diagnosisId: 'd0000000-0000-4000-8000-000000000001',
     encounterId: 'a0000000-0000-4000-8000-000000000001',
@@ -782,5 +808,32 @@ export const mockDiagnosticFiles: DiagnosticFile[] = [
     contentType: 'application/pdf',
     sizeBytes: 145408,
     uploadedAt: new Date().toISOString(),
+  },
+];
+
+export const mockMedicalRecordVersions: MedicalRecordVersion[] = [
+  {
+    versionId: 'mrv00000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000001',
+    versionNumber: 1,
+    status: 'PUBLISHED',
+    summarySnapshot: 'Huyết áp ổn định, tiếp tục duy trì chế độ ăn nhạt và tập thể dục nhẹ.',
+    diagnosisSnapshot: 'I10 - Tăng huyết áp độ 1 (kiểm soát tốt)',
+    publishedByUserId: '00000000-0000-4000-8000-000000000102',
+    publishedByName: 'BS. Nguyễn Minh An',
+    publishedAt: '2026-11-15T11:20:00.000Z',
+  },
+];
+
+export const mockClinicalAuditLogs: ClinicalAuditLog[] = [
+  {
+    auditId: 'cal00000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000001',
+    action: 'PUBLISH',
+    actorUserId: '00000000-0000-4000-8000-000000000102',
+    actorName: 'BS. Nguyễn Minh An',
+    actorRole: 'DOCTOR',
+    occurredAt: '2026-11-15T11:20:00.000Z',
+    detail: 'Công bố hồ sơ phiên bản v1',
   },
 ];

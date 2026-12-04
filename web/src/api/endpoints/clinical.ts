@@ -3,6 +3,7 @@ import { generateUuid } from '@/lib/correlation';
 import type { PaginatedResponse } from '@/types/common';
 import type {
   ChangeTestOrderItemStatusRequest,
+  ClinicalAuditLog,
   CreateDiagnosticFileRequest,
   CreateEncounterDiagnosisRequest,
   CreateEncounterFindingRequest,
@@ -19,8 +20,10 @@ import type {
   EncounterDiagnosis,
   EncounterFinding,
   EncounterNote,
+  EncounterSummary,
   EncounterSymptom,
   FollowUpRecommendation,
+  MedicalRecordVersion,
   Prescription,
   PrescriptionItem,
   PublishedEncounter,
@@ -460,6 +463,46 @@ export const clinicalApi = {
     return apiClient.patch<FollowUpRecommendation>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups/${encodeURIComponent(followUpId)}`,
       body,
+    );
+  },
+
+  getEncounterSummary(encounterId: string): Promise<EncounterSummary> {
+    return apiClient.get<EncounterSummary>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/summary`,
+    );
+  },
+
+  completeEncounter(
+    encounterId: string,
+    idempotencyKey = generateUuid(),
+  ): Promise<PublishedEncounter> {
+    return apiClient.post<PublishedEncounter>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/complete`,
+      {},
+      { idempotencyKey },
+    );
+  },
+
+  publishEncounter(
+    encounterId: string,
+    idempotencyKey = generateUuid(),
+  ): Promise<MedicalRecordVersion> {
+    return apiClient.post<MedicalRecordVersion>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/publish`,
+      {},
+      { idempotencyKey },
+    );
+  },
+
+  listMedicalRecordVersions(encounterId: string): Promise<MedicalRecordVersion[]> {
+    return apiClient.get<MedicalRecordVersion[]>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/versions`,
+    );
+  },
+
+  listClinicalAuditLogs(encounterId: string): Promise<ClinicalAuditLog[]> {
+    return apiClient.get<ClinicalAuditLog[]>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/audit-logs`,
     );
   },
 };

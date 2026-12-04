@@ -519,7 +519,7 @@ export interface PublishedEncounter {
   chiefComplaint?: string;
   summary?: string;
   diagnosis?: string;
-  status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS';
+  status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS' | 'COMPLETED';
   publishedAt: string;
 }
 
@@ -789,6 +789,51 @@ export interface CreateFollowUpRequest {
 }
 
 export type UpdateFollowUpRequest = Partial<CreateFollowUpRequest>;
+
+export interface MedicalRecordVersion {
+  versionId: string;
+  encounterId: string;
+  versionNumber: number;
+  status: 'PUBLISHED';
+  summarySnapshot?: string;
+  diagnosisSnapshot?: string;
+  publishedByUserId?: string;
+  publishedByName?: string;
+  publishedAt: string;
+}
+
+export interface ClinicalAuditLog {
+  auditId: string;
+  encounterId: string;
+  action: 'COMPLETE' | 'PUBLISH' | 'UPDATE';
+  actorUserId: string;
+  actorName: string;
+  actorRole: string;
+  occurredAt: string;
+  detail?: string;
+}
+
+export interface EncounterChecklistItem {
+  key: string;
+  label: string;
+  description: string;
+  passed: boolean;
+}
+
+export interface EncounterSummary {
+  encounter: PublishedEncounter;
+  symptomsCount: number;
+  findingsCount: number;
+  diagnosesCount: number;
+  notesCount: number;
+  prescriptionsCount: number;
+  testOrdersCount: number;
+  primaryDiagnosis?: string;
+  nextVersionNumber: number;
+  canComplete: boolean;
+  canPublish: boolean;
+  checklist: EncounterChecklistItem[];
+}
 
 export interface SlotAvailabilityItem {
   slotId: string;
