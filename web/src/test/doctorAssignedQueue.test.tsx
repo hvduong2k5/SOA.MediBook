@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
@@ -126,7 +126,7 @@ describe('DoctorAssignedQueuePage (#69)', () => {
         const t = mockQueueBoardTickets.find((x) => x.queueTicketId === completedId)!;
         t.status = 'COMPLETED';
         mockDoctorStatuses[QUEUE_BOARD_DOCTOR_AN_ID] = {
-          ...mockDoctorStatuses[QUEUE_BOARD_DOCTOR_AN_ID],
+          ...mockDoctorStatuses[QUEUE_BOARD_DOCTOR_AN_ID]!,
           state: 'AVAILABLE',
           currentQueueTicketId: null,
         };

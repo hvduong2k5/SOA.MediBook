@@ -105,7 +105,7 @@ export function DoctorAssignedQueuePage(): JSX.Element {
 
   const roomsQuery = useQuery({
     queryKey: ['queue-tickets', 'rooms', branchId],
-    queryFn: () => catalogApi.listRooms({ branchId: branchId ?? undefined, pageSize: 100 }),
+    queryFn: () => catalogApi.listRooms({ branchId: branchId ?? undefined }),
     enabled: Boolean(branchId),
     staleTime: 30_000,
   });
@@ -175,7 +175,7 @@ export function DoctorAssignedQueuePage(): JSX.Element {
   }
 
   const allTickets = ticketsQuery.data?.items ?? [];
-  const { waiting, active, completed, next } = splitDoctorQueue(allTickets);
+  const { next } = splitDoctorQueue(allTickets);
   const patients = patientsQuery.data?.items ?? [];
   const rooms = roomsQuery.data?.items ?? [];
   const doctorStatus = statusQuery.data?.data;
@@ -208,8 +208,6 @@ export function DoctorAssignedQueuePage(): JSX.Element {
     statusMutation.mutate(nextState);
   };
 
-  const inProgress = active.find((ticket) => ticket.status === 'IN_PROGRESS');
-  const called = active.find((ticket) => ticket.status === 'CALLED');
   const isBusy =
     callNextMutation.isPending ||
     startMutation.isPending ||
@@ -226,7 +224,7 @@ export function DoctorAssignedQueuePage(): JSX.Element {
     <StaffShell
       roleLabel={user ? getStaffRoleLabel(user) : 'Bác sĩ'}
       pageTitle="Hàng đợi được phân công"
-      navItems={getNavItemsForRole(user, '/doctor/queue')}
+      navItems={user ? getNavItemsForRole(user, '/doctor/queue') : []}
       user={user}
       onLogout={logout}
       topbarRight={<RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />}
@@ -288,7 +286,7 @@ export function DoctorAssignedQueuePage(): JSX.Element {
               <div className="dqb__next-body">
                 <div className="dqb__next-code-row">
                   <span className="dqb__next-code">{next.ticketCode}</span>
-                  <StatusBadge label={STATUS_LABEL[next.status]} tone="warning" />
+                  <StatusBadge label={STATUS_LABEL[next.status] ?? next.status} tone="warning" />
                 </div>
                 <h4>{patientName(next.patientId)}</h4>
                 <div className="dqb__next-meta">
@@ -339,7 +337,7 @@ export function DoctorAssignedQueuePage(): JSX.Element {
                       <td>{formatCheckInTime(ticket.checkedInAt)}</td>
                       <td>{priorityBadge(ticket)}</td>
                       <td className="dqb__row-actions">
-                        <StatusBadge label={STATUS_LABEL[ticket.status]} tone="neutral" />
+                        <StatusBadge label={STATUS_LABEL[ticket.status] ?? ticket.status} tone="neutral" />
                         {ticket.status === 'CALLED' && canStart && (
                           <Button variant="outline" onClick={() => onStart(ticket)} disabled={isBusy}>
                             Bắt đầu khám

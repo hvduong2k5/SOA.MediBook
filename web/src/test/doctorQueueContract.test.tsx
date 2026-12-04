@@ -69,6 +69,6 @@ describe('Doctor queue contract (#69)', () => {
     await expect(
       queueApi.setDoctorOperationalStatus(QUEUE_BOARD_DOCTOR_AN_ID, { state: 'ON_BREAK' }),
     ).rejects.toMatchObject({ status: 409, code: 'INVALID_STATE_TRANSITION' });
-    expect(mockDoctorStatuses[QUEUE_BOARD_DOCTOR_AN_ID].state).toBe('AVAILABLE');
+    expect(mockDoctorStatuses[QUEUE_BOARD_DOCTOR_AN_ID]?.state).toBe('AVAILABLE');
   });
 });

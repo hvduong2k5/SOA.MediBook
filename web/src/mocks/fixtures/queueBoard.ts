@@ -75,8 +75,8 @@ export const mockDoctorStatuses: Record<string, DoctorOperationalStatus> = {
 };
 
 const DOCTOR_STATUS_SEED: Record<string, DoctorOperationalStatus> = {
-  [QUEUE_BOARD_DOCTOR_AN_ID]: { ...mockDoctorStatuses[QUEUE_BOARD_DOCTOR_AN_ID] },
-  [QUEUE_BOARD_DOCTOR_HA_ID]: { ...mockDoctorStatuses[QUEUE_BOARD_DOCTOR_HA_ID] },
+  [QUEUE_BOARD_DOCTOR_AN_ID]: { ...mockDoctorStatuses[QUEUE_BOARD_DOCTOR_AN_ID]! },
+  [QUEUE_BOARD_DOCTOR_HA_ID]: { ...mockDoctorStatuses[QUEUE_BOARD_DOCTOR_HA_ID]! },
 };
 
 function minutesAgo(minutes: number): string {
