@@ -98,6 +98,9 @@ const DoctorAssignedQueuePage = lazy(() =>
 const AdminCatalogPage = lazy(() =>
   import('@/pages/admin/AdminCatalogPage').then((m) => ({ default: m.AdminCatalogPage })),
 );
+const AdminSchedulesPage = lazy(() =>
+  import('@/pages/admin/AdminSchedulesPage').then((m) => ({ default: m.AdminSchedulesPage })),
+);
 const AdminUsersPage = lazy(() =>
   import('@/pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage })),
 );
@@ -348,6 +351,14 @@ const router = createBrowserRouter([
     element: (
       <RouteGuard roles={['ADMIN']}>
         <AdminUsersPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/admin/schedules',
+    element: (
+      <RouteGuard roles={['ADMIN']}>
+        <AdminSchedulesPage />
       </RouteGuard>
     ),
   },

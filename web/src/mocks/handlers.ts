@@ -34,6 +34,7 @@ import type {
   DoctorAssignment,
   DoctorLeave,
   DoctorSchedule,
+  Holiday,
   Hospital,
   MedicalService,
   Room,
@@ -108,6 +109,7 @@ import {
   mockRooms,
 } from '@/mocks/fixtures/queueBoard';
 import {
+  getMockHolidays,
   getMockLeaves,
   getMockSchedules,
   getMockWorkShifts,
@@ -1101,6 +1103,107 @@ export const handlers = [
       (shift) => (!branchId || shift.branchId === branchId) && (!status || shift.status === status),
     );
     return HttpResponse.json(paginate(items, readPageParams(url)));
+  }),
+
+  http.post(`${base}/api/v1/provider/work-shifts`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as {
+      branchId: string;
+      shiftCode: string;
+      shiftName: string;
+      startsAtTime: string;
+      endsAtTime: string;
+      slotDurationMinutes?: number;
+    };
+    const created: WorkShift = {
+      shiftId: `shift-${Date.now()}`,
+      branchId: body.branchId,
+      shiftCode: body.shiftCode.trim(),
+      shiftName: body.shiftName.trim(),
+      startsAtTime: body.startsAtTime,
+      endsAtTime: body.endsAtTime,
+      slotDurationMinutes: body.slotDurationMinutes ?? 20,
+      status: 'ACTIVE',
+      createdAt: new Date().toISOString(),
+    };
+    getMockWorkShifts().push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-shift-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/work-shifts/:workShiftId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = getMockWorkShifts().find((s) => s.shiftId === params.workShiftId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<WorkShift>;
+    Object.assign(item, body);
+    return HttpResponse.json({ data: item, requestId: 'mock-req-shift-patch' });
+  }),
+
+  http.get(`${base}/api/v1/provider/holidays`, ({ request }) => {
+    const url = new URL(request.url);
+    const branchId = url.searchParams.get('branchId');
+    const items: Holiday[] = getMockHolidays().filter(
+      (h) => !branchId || !h.branchId || h.branchId === branchId,
+    );
+    return HttpResponse.json(paginate(items, readPageParams(url)));
+  }),
+
+  http.post(`${base}/api/v1/provider/holidays`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as {
+      branchId?: string | null;
+      holidayDate: string;
+      name: string;
+      description?: string;
+    };
+    const created: Holiday = {
+      holidayId: `hol-${Date.now()}`,
+      branchId: body.branchId ?? null,
+      holidayDate: body.holidayDate,
+      name: body.name.trim(),
+      description: body.description?.trim(),
+      status: 'ACTIVE',
+    };
+    getMockHolidays().push(created);
+    return HttpResponse.json({ data: created, requestId: 'mock-req-holiday-create' }, { status: 201 });
+  }),
+
+  http.patch(`${base}/api/v1/provider/holidays/:holidayId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const item = getMockHolidays().find((h) => h.holidayId === params.holidayId);
+    if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    const body = (await request.json()) as Partial<Holiday>;
+    Object.assign(item, body);
+    return HttpResponse.json({ data: item, requestId: 'mock-req-holiday-patch' });
+  }),
+
+  http.delete(`${base}/api/v1/provider/holidays/:holidayId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const list = getMockHolidays();
+    const idx = list.findIndex((h) => h.holidayId === params.holidayId);
+    if (idx === -1) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
+    list.splice(idx, 1);
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get(`${base}/api/v1/provider/medical-services`, ({ request }) => {
