@@ -505,14 +505,93 @@ export interface UpdateNotificationPreferencesRequest {
 
 export interface PublishedEncounter {
   id: string;
+  encounterCode?: string;
   patientId: string;
+  patientName?: string;
+  doctorId?: string;
   doctorName: string;
+  branchId?: string;
   specialtyName?: string;
+  appointmentId?: string | null;
+  queueTicketId?: string | null;
+  ticketCode?: string;
   visitDate: string; // YYYY-MM-DD
+  chiefComplaint?: string;
   summary?: string;
   diagnosis?: string;
   status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS';
   publishedAt: string;
+}
+
+export interface CreateEncounterRequest {
+  patientId: string;
+  doctorId?: string;
+  branchId?: string;
+  appointmentId?: string;
+  queueTicketId?: string;
+  chiefComplaint?: string;
+  summary?: string;
+}
+
+export interface UpdateEncounterRequest {
+  chiefComplaint?: string;
+  summary?: string;
+  diagnosis?: string;
+}
+
+export interface EncounterSymptom {
+  symptomId: string;
+  encounterId: string;
+  symptomName: string;
+  durationText?: string;
+  severity?: 'MILD' | 'MODERATE' | 'SEVERE';
+  description?: string;
+  recordedAt: string;
+}
+
+export interface CreateEncounterSymptomRequest {
+  symptomName: string;
+  durationText?: string;
+  severity?: 'MILD' | 'MODERATE' | 'SEVERE';
+  description?: string;
+}
+
+export type UpdateEncounterSymptomRequest = Partial<CreateEncounterSymptomRequest>;
+
+export interface EncounterFinding {
+  findingId: string;
+  encounterId: string;
+  findingArea: string;
+  findingSummary: string;
+  vitalSigns?: string;
+  recordedAt: string;
+}
+
+export interface CreateEncounterFindingRequest {
+  findingArea: string;
+  findingSummary: string;
+  vitalSigns?: string;
+}
+
+export type UpdateEncounterFindingRequest = Partial<CreateEncounterFindingRequest>;
+
+export interface EncounterNote {
+  noteId: string;
+  encounterId: string;
+  noteType: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  content: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CreateEncounterNoteRequest {
+  noteType?: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  content: string;
+}
+
+export interface UpdateEncounterNoteRequest {
+  noteType?: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  content?: string;
 }
 
 export interface EncounterDiagnosis {
@@ -524,6 +603,15 @@ export interface EncounterDiagnosis {
   notes?: string;
   diagnosedAt: string;
 }
+
+export interface CreateEncounterDiagnosisRequest {
+  diagnosisCode?: string;
+  diagnosisName: string;
+  diagnosisKind: 'PRIMARY' | 'SECONDARY';
+  notes?: string;
+}
+
+export type UpdateEncounterDiagnosisRequest = Partial<CreateEncounterDiagnosisRequest>;
 
 export interface TestOrder {
   testOrderId: string;
