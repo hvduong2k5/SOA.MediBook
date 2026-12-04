@@ -5,6 +5,9 @@ import type {
   CheckIn,
   EmergencyContact,
   EncounterDiagnosis,
+  EncounterFinding,
+  EncounterNote,
+  EncounterSymptom,
   FollowUpRecommendation,
   NotificationPreferences,
   PatientAddress,
@@ -405,9 +408,30 @@ export const mockNotificationPreferences: NotificationPreferences = {
 
 export const mockPublishedEncounters: PublishedEncounter[] = [
   {
-    id: 'a0000000-0000-4000-8000-000000000001',
+    id: 'a0000000-0000-4000-8000-000000000010',
+    encounterCode: 'ENC-1028',
     patientId: DEMO_PATIENT_ID,
+    patientName: 'Nguyễn Văn Demo',
+    doctorId: '40000000-0000-4000-8000-000000000001',
     doctorName: 'BS. CKII Nguyễn Minh An',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    specialtyName: 'Nội tổng quát',
+    queueTicketId: '80000000-0000-4000-8000-000000000001',
+    ticketCode: 'A012',
+    visitDate: new Date().toISOString().slice(0, 10),
+    chiefComplaint: 'Đau đầu, mệt mỏi kéo dài 2 ngày',
+    summary: 'Bệnh nhân tỉnh, tiếp xúc tốt, đang thăm khám lâm sàng.',
+    status: 'IN_PROGRESS',
+    publishedAt: '',
+  },
+  {
+    id: 'a0000000-0000-4000-8000-000000000001',
+    encounterCode: 'ENC-1001',
+    patientId: DEMO_PATIENT_ID,
+    patientName: 'Nguyễn Văn Demo',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    doctorName: 'BS. CKII Nguyễn Minh An',
+    branchId: '20000000-0000-4000-8000-000000000001',
     specialtyName: 'Nội tổng quát',
     visitDate: '2026-11-15',
     summary: 'Huyết áp ổn định, tiếp tục duy trì chế độ ăn nhạt và tập thể dục nhẹ.',
@@ -417,8 +441,12 @@ export const mockPublishedEncounters: PublishedEncounter[] = [
   },
   {
     id: 'a0000000-0000-4000-8000-000000000002',
+    encounterCode: 'ENC-0988',
     patientId: DEMO_PATIENT_ID,
+    patientName: 'Nguyễn Văn Demo',
+    doctorId: '40000000-0000-4000-8000-000000000002',
     doctorName: 'BS. Trần Hoàng Nam',
+    branchId: '20000000-0000-4000-8000-000000000001',
     specialtyName: 'Tim mạch',
     visitDate: '2026-08-14',
     summary: 'Nhịp tim đều, không có dấu hiệu thiếu máu cơ tim trên điện tâm đồ.',
@@ -428,8 +456,12 @@ export const mockPublishedEncounters: PublishedEncounter[] = [
   },
   {
     id: 'a0000000-0000-4000-8000-000000000003',
+    encounterCode: 'ENC-1015',
     patientId: DEMO_PATIENT_ID,
+    patientName: 'Nguyễn Văn Demo',
+    doctorId: '40000000-0000-4000-8000-000000000002',
     doctorName: 'BS. Lê Thị Thu Hà',
+    branchId: '20000000-0000-4000-8000-000000000001',
     specialtyName: 'Nội tổng quát',
     visitDate: '2026-11-28',
     summary: 'Hồ sơ nháp chưa công bố.',
@@ -439,14 +471,51 @@ export const mockPublishedEncounters: PublishedEncounter[] = [
   },
   {
     id: 'a0000000-0000-4000-8000-000000000099',
+    encounterCode: 'ENC-9099',
     patientId: OTHER_PATIENT_ID,
+    patientName: 'Trần Thị Người Lạ',
+    doctorId: '40000000-0000-4000-8000-000000000002',
     doctorName: 'ThS. BS Trần Thu Hà',
+    branchId: '20000000-0000-4000-8000-000000000002',
     specialtyName: 'Tim mạch',
     visitDate: '2026-11-10',
     summary: 'Hồ sơ bệnh nhân khác (không được lộ).',
     diagnosis: 'Bảo mật',
     status: 'PUBLISHED',
     publishedAt: '2026-11-10T11:20:00.000Z',
+  },
+];
+
+export const mockEncounterSymptoms: EncounterSymptom[] = [
+  {
+    symptomId: 's0000000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000010',
+    symptomName: 'Đau đầu, mệt mỏi',
+    durationText: 'Khoảng 2 ngày',
+    severity: 'MODERATE',
+    description: 'Đau âm ỉ vùng thái dương, tăng vào buổi chiều.',
+    recordedAt: new Date().toISOString(),
+  },
+];
+
+export const mockEncounterFindings: EncounterFinding[] = [
+  {
+    findingId: 'f0000000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000010',
+    findingArea: 'Tim mạch & Huyết áp',
+    findingSummary: 'Nhịp tim đều 76 l/p, không âm thổi bệnh lý.',
+    vitalSigns: 'HA 125/80 mmHg, Mạch 76 l/p, Nhiệt độ 36.8°C',
+    recordedAt: new Date().toISOString(),
+  },
+];
+
+export const mockEncounterNotes: EncounterNote[] = [
+  {
+    noteId: 'n0000000-0000-4000-8000-000000000001',
+    encounterId: 'a0000000-0000-4000-8000-000000000010',
+    noteType: 'CLINICAL',
+    content: 'Theo dõi thêm huyết áp tại nhà sáng/chiều trong 7 ngày.',
+    createdAt: new Date().toISOString(),
   },
 ];
 
