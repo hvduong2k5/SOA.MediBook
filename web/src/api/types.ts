@@ -613,6 +613,19 @@ export interface CreateEncounterDiagnosisRequest {
 
 export type UpdateEncounterDiagnosisRequest = Partial<CreateEncounterDiagnosisRequest>;
 
+export interface TestCatalogItem {
+  testCatalogId: string;
+  testCode: string;
+  testName: string;
+  category: string;
+  unit?: string;
+  referenceRange?: string;
+  estimatedMinutes?: number;
+  priceAmount: number;
+  currency?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
 export interface TestOrder {
   testOrderId: string;
   encounterId: string;
@@ -623,13 +636,34 @@ export interface TestOrder {
   completedAt?: string;
 }
 
+export interface CreateTestOrderRequest {
+  clinicalIndication?: string;
+}
+
+export interface UpdateTestOrderRequest {
+  status?: 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  clinicalIndication?: string;
+}
+
 export interface TestOrderItem {
   testOrderItemId: string;
   testOrderId: string;
+  testCatalogId?: string;
   testCodeSnapshot?: string;
   testNameSnapshot: string;
+  unitSnapshot?: string;
+  referenceRangeSnapshot?: string;
+  priceSnapshot?: number;
   status: 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
   createdAt?: string;
+}
+
+export interface CreateTestOrderItemRequest {
+  testCatalogId: string;
+}
+
+export interface ChangeTestOrderItemStatusRequest {
+  status: 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 }
 
 export interface TestResult {
@@ -647,6 +681,47 @@ export interface TestResult {
   performedAt?: string;
   verifiedAt?: string;
   sourceSystem: string;
+}
+
+export interface CreateTestResultRequest {
+  resultStatus?: 'PENDING' | 'PRELIMINARY';
+  resultSummary?: string;
+  resultData: {
+    value?: string | number;
+    unit?: string;
+    referenceRange?: string;
+    flag?: 'NORMAL' | 'HIGH' | 'LOW';
+  };
+}
+
+export interface UpdateTestResultRequest {
+  resultSummary?: string;
+  resultData?: {
+    value?: string | number;
+    unit?: string;
+    referenceRange?: string;
+    flag?: 'NORMAL' | 'HIGH' | 'LOW';
+  };
+}
+
+export interface VerifyTestResultRequest {
+  confirm: boolean;
+}
+
+export interface DiagnosticFile {
+  fileId: string;
+  testResultId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  fileUrl?: string;
+  uploadedAt: string;
+}
+
+export interface CreateDiagnosticFileRequest {
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
 }
 
 export interface Prescription {

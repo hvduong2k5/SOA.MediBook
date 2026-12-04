@@ -2,11 +2,17 @@ import { apiClient } from '@/api/client';
 import { generateUuid } from '@/lib/correlation';
 import type { PaginatedResponse } from '@/types/common';
 import type {
+  ChangeTestOrderItemStatusRequest,
+  CreateDiagnosticFileRequest,
   CreateEncounterDiagnosisRequest,
   CreateEncounterFindingRequest,
   CreateEncounterNoteRequest,
   CreateEncounterRequest,
   CreateEncounterSymptomRequest,
+  CreateTestOrderItemRequest,
+  CreateTestOrderRequest,
+  CreateTestResultRequest,
+  DiagnosticFile,
   EncounterDiagnosis,
   EncounterFinding,
   EncounterNote,
@@ -15,6 +21,7 @@ import type {
   Prescription,
   PrescriptionItem,
   PublishedEncounter,
+  TestCatalogItem,
   TestOrder,
   TestOrderItem,
   TestResult,
@@ -23,6 +30,9 @@ import type {
   UpdateEncounterNoteRequest,
   UpdateEncounterRequest,
   UpdateEncounterSymptomRequest,
+  UpdateTestOrderRequest,
+  UpdateTestResultRequest,
+  VerifyTestResultRequest,
 } from '@/api/types';
 
 export const clinicalApi = {
@@ -199,18 +209,131 @@ export const clinicalApi = {
     );
   },
 
+  listTestCatalog(params?: { keyword?: string }): Promise<TestCatalogItem[]> {
+    const search = new URLSearchParams();
+    if (params?.keyword) search.set('keyword', params.keyword);
+    const qs = search.toString();
+    return apiClient.get<TestCatalogItem[]>(
+      `/api/v1/clinical/test-catalog${qs ? `?${qs}` : ''}`,
+    );
+  },
+
   listEncounterTestOrders(encounterId: string): Promise<TestOrder[]> {
     return apiClient.get<TestOrder[]>(
-      `/api/v1/clinical/encounters/${encounterId}/test-orders`,
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/test-orders`,
+    );
+  },
+
+  createEncounterTestOrder(
+    encounterId: string,
+    body: CreateTestOrderRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<TestOrder> {
+    return apiClient.post<TestOrder>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/test-orders`,
+      body,
+      { idempotencyKey },
+    );
+  },
+
+  getTestOrder(testOrderId: string): Promise<TestOrder> {
+    return apiClient.get<TestOrder>(
+      `/api/v1/clinical/test-orders/${encodeURIComponent(testOrderId)}`,
+    );
+  },
+
+  updateEncounterTestOrder(
+    encounterId: string,
+    testOrderId: string,
+    body: UpdateTestOrderRequest,
+  ): Promise<TestOrder> {
+    return apiClient.patch<TestOrder>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/test-orders/${encodeURIComponent(testOrderId)}`,
+      body,
     );
   },
 
   listTestOrderItems(testOrderId: string): Promise<TestOrderItem[]> {
-    return apiClient.get<TestOrderItem[]>(`/api/v1/clinical/test-orders/${testOrderId}/items`);
+    return apiClient.get<TestOrderItem[]>(
+      `/api/v1/clinical/test-orders/${encodeURIComponent(testOrderId)}/items`,
+    );
+  },
+
+  createTestOrderItem(
+    testOrderId: string,
+    body: CreateTestOrderItemRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<TestOrderItem> {
+    return apiClient.post<TestOrderItem>(
+      `/api/v1/clinical/test-orders/${encodeURIComponent(testOrderId)}/items`,
+      body,
+      { idempotencyKey },
+    );
+  },
+
+  changeTestOrderItemStatus(
+    itemId: string,
+    body: ChangeTestOrderItemStatusRequest,
+  ): Promise<TestOrderItem> {
+    return apiClient.patch<TestOrderItem>(
+      `/api/v1/clinical/test-order-items/${encodeURIComponent(itemId)}/status`,
+      body,
+    );
   },
 
   listTestResults(itemId: string): Promise<TestResult[]> {
-    return apiClient.get<TestResult[]>(`/api/v1/clinical/test-order-items/${itemId}/results`);
+    return apiClient.get<TestResult[]>(
+      `/api/v1/clinical/test-order-items/${encodeURIComponent(itemId)}/results`,
+    );
+  },
+
+  createTestResult(
+    itemId: string,
+    body: CreateTestResultRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<TestResult> {
+    return apiClient.post<TestResult>(
+      `/api/v1/clinical/test-order-items/${encodeURIComponent(itemId)}/results`,
+      body,
+      { idempotencyKey },
+    );
+  },
+
+  updateTestResult(resultId: string, body: UpdateTestResultRequest): Promise<TestResult> {
+    return apiClient.patch<TestResult>(
+      `/api/v1/clinical/test-results/${encodeURIComponent(resultId)}`,
+      body,
+    );
+  },
+
+  verifyTestResult(
+    resultId: string,
+    body: VerifyTestResultRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<TestResult> {
+    return apiClient.post<TestResult>(
+      `/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/verify`,
+      body,
+      { idempotencyKey },
+    );
+  },
+
+  listDiagnosticFiles(resultId: string): Promise<DiagnosticFile[]> {
+    return apiClient.get<DiagnosticFile[]>(
+      `/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/files`,
+    );
+  },
+
+  createDiagnosticFile(
+    resultId: string,
+    body: CreateDiagnosticFileRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<DiagnosticFile> {
+    return apiClient.post<DiagnosticFile>(
+      `/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/files`,
+      body,
+      { idempotencyKey },
+    );
   },
 
   listEncounterPrescriptions(encounterId: string): Promise<Prescription[]> {

@@ -22,6 +22,7 @@ import { ReceptionQueueBoardPage } from '@/pages/reception/ReceptionQueueBoardPa
 import { ReceptionWalkInPage } from '@/pages/reception/ReceptionWalkInPage';
 import { DoctorSchedulesPage } from '@/pages/doctor/DoctorSchedulesPage';
 import { DoctorEncounterPage } from '@/pages/doctor/DoctorEncounterPage';
+import { DoctorDiagnosticsPage } from '@/pages/doctor/DoctorDiagnosticsPage';
 import { DoctorAssignedQueuePage } from '@/pages/doctor/DoctorAssignedQueuePage';
 import { RoleLandingPage } from '@/pages/RoleLandingPage';
 
@@ -137,6 +138,22 @@ const router = createBrowserRouter([
     element: (
       <RouteGuard roles={['DOCTOR']}>
         <DoctorEncounterPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/doctor/diagnostics',
+    element: (
+      <RouteGuard roles={['DOCTOR']}>
+        <DoctorDiagnosticsPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/doctor/encounters/:encounterId/diagnostics',
+    element: (
+      <RouteGuard roles={['DOCTOR']}>
+        <DoctorDiagnosticsPage />
       </RouteGuard>
     ),
   },
