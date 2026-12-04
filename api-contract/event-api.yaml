@@ -809,7 +809,7 @@ components:
     AppointmentConfirmed:
       name: AppointmentConfirmed
       title: scheduling.appointment.confirmed.v1
-      summary: Lịch hẹn chuyển sang CONFIRMED (nếu cơ sở áp dụng bước xác nhận riêng).
+      summary: '[Deferred cùng F039] Lịch hẹn chuyển sang CONFIRMED (không phát trong demo vì F039 OUT).'
       contentType: application/json
       headers:
         type: object
@@ -964,7 +964,7 @@ components:
               appointmentId: 00000000-0000-4000-8000-000000000010
               patientId: 00000000-0000-4000-8000-000000000010
               expiredAt: '2026-11-21T09:00:00Z'
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: GRACE_PERIOD_EXCEEDED
     PatientCheckedIn:
       name: PatientCheckedIn
       title: queue.patient.checked-in.v1
@@ -1210,7 +1210,7 @@ components:
               toDoctorId: 00000000-0000-4000-8000-000000000010
               dispatchedAt: '2026-11-21T09:00:00Z'
               actorUserId: 00000000-0000-4000-8000-000000000010
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: DISPATCH
     QueueTicketReordered:
       name: QueueTicketReordered
       title: queue.ticket.reordered.v1
@@ -1251,7 +1251,7 @@ components:
               branchId: 00000000-0000-4000-8000-000000000010
               previousPosition: 5
               newPosition: 2
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: REPRIORITIZE
               actorUserId: 00000000-0000-4000-8000-000000000010
               changedAt: '2026-11-21T09:00:00Z'
     DoctorOperationalStatusChanged:
@@ -1572,7 +1572,7 @@ components:
           format: uuid
         specialtyId:
           type: string
-          description: ID chuyên khoa
+          description: ID chuyên khoa (tùy chọn nếu slot không gắn chuyên khoa)
           format: uuid
         branchId:
           type: string
@@ -1609,7 +1609,6 @@ components:
       - appointmentId
       - patientId
       - doctorId
-      - specialtyId
       - branchId
       - startsAt
       - endsAt
@@ -1964,7 +1963,7 @@ components:
           format: uuid
         specialtyId:
           type: string
-          description: ID chuyên khoa
+          description: ID chuyên khoa (tùy chọn nếu slot không gắn chuyên khoa)
           format: uuid
         branchId:
           type: string
@@ -2252,7 +2251,7 @@ components:
           format: uuid
         reasonCode:
           type: string
-          description: Mã lý do
+          description: Mã lý do (ví dụ DISPATCH, TRANSFER)
       required:
       - queueTicketId
       - patientId
@@ -2313,7 +2312,7 @@ components:
           description: Vị trí sau
         reasonCode:
           type: string
-          description: Mã lý do
+          description: Mã lý do (ví dụ REPRIORITIZE, LATE_ARRIVAL)
         actorUserId:
           type: string
           description: Người thao tác
