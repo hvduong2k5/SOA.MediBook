@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { QueryClient } from '@tanstack/react-query';
+import { clinicalApi } from '@/api/endpoints/clinical';
+import { tokenStore } from '@/api/tokenStore';
+import { AppProviders } from '@/app/providers';
+import { RouteGuard } from '@/features/auth/RouteGuard';
+import { DoctorDiagnosticsPage } from '@/pages/doctor/DoctorDiagnosticsPage';
+
+function renderDiagnosticsPage(
+  initialEntry = '/doctor/encounters/a0000000-0000-4000-8000-000000000010/diagnostics',
+) {
+  tokenStore.setTokens({
+    accessToken: 'mock-access:doctor.demo@medibook.local',
+    refreshToken: 'mock-refresh:doctor.demo@medibook.local',
+  });
+
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/doctor/diagnostics',
+        element: (
+          <RouteGuard roles={['DOCTOR']}>
+            <DoctorDiagnosticsPage />
+          </RouteGuard>
+        ),
+      },
+      {
+        path: '/doctor/encounters/:encounterId/diagnostics',
+        element: (
+          <RouteGuard roles={['DOCTOR']}>
+            <DoctorDiagnosticsPage />
+          </RouteGuard>
+        ),
+      },
+      { path: '/doctor/queue', element: <div>Hàng đợi khám</div> },
+      { path: '/login', element: <div>Login</div> },
+    ],
+    { initialEntries: [initialEntry] },
+  );
+
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  return render(
+    <AppProviders queryClient={queryClient}>
+      <RouterProvider router={router} />
+    </AppProviders>,
+  );
+}
+
+describe('DoctorDiagnosticsPage (#71)', () => {
+  it('hiển thị danh mục xét nghiệm, danh sách chỉ định, tệp đính kèm và placeholder LIS', async () => {
+    renderDiagnosticsPage();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Chỉ định và kết quả xét nghiệm' }),
+    ).toBeInTheDocument();
+
+    const catalogPanel = await screen.findByLabelText('Danh sách danh mục xét nghiệm');
+    expect(await within(catalogPanel).findByText('Chức năng gan')).toBeInTheDocument();
+
+    const orderPanel = screen.getByLabelText('Danh sách chỉ định');
+    expect(await within(orderPanel).findByText('Công thức máu')).toBeInTheDocument();
+    expect(within(orderPanel).getByText('Đường huyết')).toBeInTheDocument();
+    expect(within(orderPanel).getByText(/Tích hợp LIS/)).toBeInTheDocument();
+
+    expect(await screen.findByText('KQ_DuongHuyet_241126.pdf')).toBeInTheDocument();
+  });
+
+  it('thêm chỉ định xét nghiệm từ danh mục và snapshot đúng thông tin', async () => {
+    const user = userEvent.setup();
+    renderDiagnosticsPage();
+    await screen.findByText('Chức năng gan');
+
+    const catalogPanel = await screen.findByLabelText('Danh sách danh mục xét nghiệm');
+    const addButtons = within(catalogPanel).getAllByRole('button', { name: '+ Thêm' });
+    // Chức năng gan là item thứ 3
+    await user.click(addButtons[2]!);
+
+    expect(await screen.findByText(/Đã thêm chỉ định Chức năng gan/)).toBeInTheDocument();
+    const orderPanel = screen.getByLabelText('Danh sách chỉ định');
+    expect(within(orderPanel).getByText('Chức năng gan')).toBeInTheDocument();
+  });
+
+  it('đính kèm tệp và xác minh kết quả xét nghiệm có confirm, sau verify khóa sửa', async () => {
+    const user = userEvent.setup();
+    renderDiagnosticsPage();
+    await screen.findByText('KQ_DuongHuyet_241126.pdf');
+
+    // Đính kèm tệp mới
+    await user.type(screen.getByLabelText('Tên tệp đính kèm'), 'KQ_BoSung.pdf');
+    await user.click(screen.getByRole('button', { name: '+ Thêm tệp' }));
+    expect(await screen.findByText('KQ_BoSung.pdf')).toBeInTheDocument();
+
+    // Xác minh kết quả với confirm
+    await user.click(screen.getByRole('button', { name: 'Xác minh kết quả' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận xác minh' }));
+
+    expect(
+      await screen.findByText(/Kết quả đã được xác minh \(FINAL\), đã khóa chỉnh sửa/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Chỉ số / kết quả')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Lưu kết quả' })).not.toBeInTheDocument();
+
+    // Gọi PATCH trực tiếp sau khi đã verify phải bị chặn 409 RESULT_ALREADY_VERIFIED
+    await expect(
+      clinicalApi.updateTestResult('tr000000-0000-4000-8000-000000000010', {
+        resultSummary: 'Thử sửa lại',
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'RESULT_ALREADY_VERIFIED' });
+  });
+
+  it('bệnh nhân không xem được test order của encounter chưa publish', async () => {
+    tokenStore.setTokens({
+      accessToken: 'mock-access:patient.demo@medibook.local',
+      refreshToken: 'mock-refresh:patient.demo@medibook.local',
+    });
+
+    await expect(
+      clinicalApi.listEncounterTestOrders('a0000000-0000-4000-8000-000000000010'),
+    ).rejects.toMatchObject({ status: 403, code: 'ENCOUNTER_NOT_PUBLISHED' });
+  });
+});

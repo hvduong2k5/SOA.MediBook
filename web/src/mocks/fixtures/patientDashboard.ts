@@ -3,6 +3,7 @@ import type {
   Appointment,
   AppointmentHistoryEntry,
   CheckIn,
+  DiagnosticFile,
   EmergencyContact,
   EncounterDiagnosis,
   EncounterFinding,
@@ -17,6 +18,7 @@ import type {
   PrescriptionItem,
   PublishedEncounter,
   QueueTicket,
+  TestCatalogItem,
   TestOrder,
   TestOrderItem,
   TestResult,
@@ -548,7 +550,66 @@ export const mockEncounterDiagnoses: EncounterDiagnosis[] = [
   },
 ];
 
+export const mockTestCatalog: TestCatalogItem[] = [
+  {
+    testCatalogId: 'tc000000-0000-4000-8000-000000000001',
+    testCode: 'LAB-001',
+    testName: 'Công thức máu',
+    category: 'Huyết học',
+    unit: 'G/L',
+    referenceRange: '4.0 - 10.0',
+    estimatedMinutes: 30,
+    priceAmount: 120000,
+    currency: 'VND',
+    status: 'ACTIVE',
+  },
+  {
+    testCatalogId: 'tc000000-0000-4000-8000-000000000002',
+    testCode: 'LAB-014',
+    testName: 'Đường huyết',
+    category: 'Sinh hóa',
+    unit: 'mmol/L',
+    referenceRange: '3.9 - 6.4',
+    estimatedMinutes: 15,
+    priceAmount: 80000,
+    currency: 'VND',
+    status: 'ACTIVE',
+  },
+  {
+    testCatalogId: 'tc000000-0000-4000-8000-000000000003',
+    testCode: 'LAB-028',
+    testName: 'Chức năng gan',
+    category: 'Sinh hóa',
+    unit: 'U/L',
+    referenceRange: '7 - 40',
+    estimatedMinutes: 45,
+    priceAmount: 180000,
+    currency: 'VND',
+    status: 'ACTIVE',
+  },
+  {
+    testCatalogId: 'tc000000-0000-4000-8000-000000000004',
+    testCode: 'LAB-030',
+    testName: 'Chức năng thận',
+    category: 'Sinh hóa',
+    unit: 'µmol/L',
+    referenceRange: '62 - 106',
+    estimatedMinutes: 30,
+    priceAmount: 160000,
+    currency: 'VND',
+    status: 'ACTIVE',
+  },
+];
+
 export const mockTestOrders: TestOrder[] = [
+  {
+    testOrderId: 'to000000-0000-4000-8000-000000000010',
+    encounterId: 'a0000000-0000-4000-8000-000000000010',
+    orderCode: 'XN-1028-01',
+    status: 'IN_PROGRESS',
+    clinicalIndication: 'Đánh giá mệt mỏi, tầm soát đường huyết',
+    orderedAt: new Date().toISOString(),
+  },
   {
     testOrderId: 'to000000-0000-4000-8000-000000000001',
     encounterId: 'a0000000-0000-4000-8000-000000000001',
@@ -561,6 +622,28 @@ export const mockTestOrders: TestOrder[] = [
 ];
 
 export const mockTestOrderItems: TestOrderItem[] = [
+  {
+    testOrderItemId: 'toi00000-0000-4000-8000-000000000011',
+    testOrderId: 'to000000-0000-4000-8000-000000000010',
+    testCatalogId: 'tc000000-0000-4000-8000-000000000001',
+    testCodeSnapshot: 'LAB-001',
+    testNameSnapshot: 'Công thức máu',
+    unitSnapshot: 'G/L',
+    referenceRangeSnapshot: '4.0 - 10.0',
+    priceSnapshot: 120000,
+    status: 'REQUESTED',
+  },
+  {
+    testOrderItemId: 'toi00000-0000-4000-8000-000000000012',
+    testOrderId: 'to000000-0000-4000-8000-000000000010',
+    testCatalogId: 'tc000000-0000-4000-8000-000000000002',
+    testCodeSnapshot: 'LAB-014',
+    testNameSnapshot: 'Đường huyết',
+    unitSnapshot: 'mmol/L',
+    referenceRangeSnapshot: '3.9 - 6.4',
+    priceSnapshot: 80000,
+    status: 'IN_PROGRESS',
+  },
   {
     testOrderItemId: 'toi00000-0000-4000-8000-000000000001',
     testOrderId: 'to000000-0000-4000-8000-000000000001',
@@ -578,6 +661,20 @@ export const mockTestOrderItems: TestOrderItem[] = [
 ];
 
 export const mockTestResults: TestResult[] = [
+  {
+    testResultId: 'tr000000-0000-4000-8000-000000000010',
+    testOrderItemId: 'toi00000-0000-4000-8000-000000000012',
+    resultStatus: 'PRELIMINARY',
+    resultSummary: 'Giá trị tham chiếu theo catalog',
+    resultData: {
+      value: 5.4,
+      unit: 'mmol/L',
+      referenceRange: '3.9 - 6.4',
+      flag: 'NORMAL',
+    },
+    performedAt: new Date().toISOString(),
+    sourceSystem: 'MANUAL_CLINICAL',
+  },
   {
     testResultId: 'tr000000-0000-4000-8000-000000000001',
     testOrderItemId: 'toi00000-0000-4000-8000-000000000001',
@@ -643,5 +740,16 @@ export const mockFollowUpRecommendations: FollowUpRecommendation[] = [
     recommendedAfterDays: 30,
     instructions: 'Tái khám kiểm tra huyết áp và xét nghiệm lại lipid máu.',
     createdAt: '2026-11-15T11:15:00.000Z',
+  },
+];
+
+export const mockDiagnosticFiles: DiagnosticFile[] = [
+  {
+    fileId: 'df000000-0000-4000-8000-000000000001',
+    testResultId: 'tr000000-0000-4000-8000-000000000010',
+    fileName: 'KQ_DuongHuyet_241126.pdf',
+    contentType: 'application/pdf',
+    sizeBytes: 145408,
+    uploadedAt: new Date().toISOString(),
   },
 ];
