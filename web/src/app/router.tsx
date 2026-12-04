@@ -85,6 +85,11 @@ const DoctorPrescriptionsPage = lazy(() =>
     default: m.DoctorPrescriptionsPage,
   })),
 );
+const DoctorPublishPage = lazy(() =>
+  import('@/pages/doctor/DoctorPublishPage').then((m) => ({
+    default: m.DoctorPublishPage,
+  })),
+);
 const DoctorAssignedQueuePage = lazy(() =>
   import('@/pages/doctor/DoctorAssignedQueuePage').then((m) => ({
     default: m.DoctorAssignedQueuePage,
@@ -253,6 +258,22 @@ const router = createBrowserRouter([
     element: (
       <RouteGuard roles={['DOCTOR']}>
         <DoctorPrescriptionsPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/doctor/publish',
+    element: (
+      <RouteGuard roles={['DOCTOR']}>
+        <DoctorPublishPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/doctor/encounters/:encounterId/publish',
+    element: (
+      <RouteGuard roles={['DOCTOR']}>
+        <DoctorPublishPage />
       </RouteGuard>
     ),
   },

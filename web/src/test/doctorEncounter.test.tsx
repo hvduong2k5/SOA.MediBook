@@ -119,10 +119,10 @@ describe('DoctorEncounterPage (#70)', () => {
 
     // Tab Chẩn đoán
     await user.click(screen.getByRole('tab', { name: 'Chẩn đoán' }));
-    await user.type(screen.getByLabelText('Mã ICD-10'), 'J00');
-    await user.type(screen.getByLabelText('Tên chẩn đoán'), 'Viêm mũi họng cấp');
+    await user.type(screen.getByLabelText('Mã ICD-10'), 'J02');
+    await user.type(screen.getByLabelText('Tên chẩn đoán'), 'Viêm họng cấp tính');
     await user.click(screen.getByRole('button', { name: 'Lưu chẩn đoán' }));
-    expect(await screen.findByText(/\[J00\] Viêm mũi họng cấp/)).toBeInTheDocument();
+    expect(await screen.findByText(/\[J02\] Viêm họng cấp tính/)).toBeInTheDocument();
 
     // Tab Ghi chú
     await user.click(screen.getByRole('tab', { name: 'Ghi chú' }));
