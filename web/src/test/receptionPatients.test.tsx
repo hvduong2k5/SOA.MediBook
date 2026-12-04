@@ -55,7 +55,7 @@ describe('ReceptionPatientsPage (#63)', () => {
     expect(screen.queryByText('Trần Thị Người Lạ')).not.toBeInTheDocument();
 
     // Check-in button is disabled until both checklist items are checked
-    const checkinBtn = screen.getByRole('button', { name: 'Tiếp nhận vào hàng đợi khám' });
+    const checkinBtn = await screen.findByRole('button', { name: 'Tiếp nhận vào hàng đợi khám' });
     expect(checkinBtn).toBeDisabled();
 
     await user.click(screen.getByLabelText('Đối chiếu thông tin (Họ tên, ngày sinh, CCCD)'));
