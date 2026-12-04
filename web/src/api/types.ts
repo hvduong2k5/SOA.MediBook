@@ -917,3 +917,24 @@ export interface IdentityAuditLog {
   action: 'SET_USER_STATUS' | 'REVOKE_SESSION' | 'LOGIN_SUCCESS';
   detail: string;
 }
+
+export interface DoctorAssignment {
+  id: string;
+  doctorId: string;
+  branchId: string;
+  roomId: string;
+  specialtyId: string;
+  shiftLabel?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface ServicePrice {
+  id: string;
+  medicalServiceId: string;
+  version: number;
+  priceVnd: number;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  status: 'ACTIVE' | 'ARCHIVED';
+  createdAt: string;
+}
