@@ -37,6 +37,10 @@ import type {
   EncounterSymptom,
   PublishedEncounter,
   FollowUpRecommendation,
+  IamUserRecord,
+  IamUserSession,
+  IamUserStatus,
+  IdentityAuditLog,
   LeaveDecisionRequest,
   LoginRequest,
   MedicalRecordVersion,
@@ -125,6 +129,15 @@ import {
   mockTestOrders,
   mockTestResults,
 } from '@/mocks/fixtures/patientDashboard';
+import {
+  mockIamSessionsSeed,
+  mockIamUsersSeed,
+  mockIdentityAuditLogsSeed,
+} from '@/mocks/fixtures/adminIam';
+
+const mockIamUsers: IamUserRecord[] = mockIamUsersSeed.map((u) => ({ ...u, roles: [...u.roles], permissions: [...u.permissions] }));
+const mockIamSessions: IamUserSession[] = mockIamSessionsSeed.map((s) => ({ ...s }));
+const mockIdentityAuditLogs: IdentityAuditLog[] = mockIdentityAuditLogsSeed.map((a) => ({ ...a }));
 
 const base = env.VITE_API_BASE_URL;
 
@@ -4183,5 +4196,173 @@ export const handlers = [
     mockAppointments.push(appointment);
     if (idemKey) mockIdempotencyCache.set(`apt:${idemKey}`, appointment);
     return HttpResponse.json({ data: appointment, requestId: 'mock-req-apt-create' }, { status: 201 });
+  }),
+
+  // --- Admin IAM (F022 — #84) ---
+  http.get(`${base}/api/v1/admin/users`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Yêu cầu quyền account.manage trong scope GLOBAL.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const url = new URL(request.url);
+    const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
+    const roleCode = (url.searchParams.get('roleCode') ?? '').trim().toUpperCase();
+    const status = (url.searchParams.get('status') ?? '').trim().toUpperCase();
+
+    const filtered = mockIamUsers.filter((item) => {
+      if (keyword) {
+        const hay = `${item.email} ${item.fullName} ${item.username} ${item.userId}`.toLowerCase();
+        if (!hay.includes(keyword)) return false;
+      }
+      if (roleCode && !item.roles.includes(roleCode as IamUserRecord['roles'][number])) return false;
+      if (status && item.status !== status) return false;
+      return true;
+    });
+
+    const { page, size } = readPageParams(url);
+    const start = page * size;
+    return HttpResponse.json({
+      data: {
+        items: filtered.slice(start, start + size),
+        page,
+        pageSize: size,
+        total: filtered.length,
+      },
+      requestId: 'mock-req-iam-users',
+    });
+  }),
+
+  http.get(`${base}/api/v1/admin/users/:userId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const found = mockIamUsers.find((u) => u.userId === String(params.userId));
+    if (!found) {
+      return HttpResponse.json(
+        { status: 404, code: 'USER_NOT_FOUND', detail: 'Không tìm thấy tài khoản IAM.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    return HttpResponse.json({ data: found, requestId: 'mock-req-iam-user' });
+  }),
+
+  http.patch(`${base}/api/v1/admin/users/:userId/status`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const target = mockIamUsers.find((u) => u.userId === String(params.userId));
+    if (!target) {
+      return HttpResponse.json(
+        { status: 404, code: 'USER_NOT_FOUND', detail: 'Không tìm thấy tài khoản IAM.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as { status: IamUserStatus; reason?: string };
+    target.status = body.status;
+    target.updatedAt = new Date().toISOString();
+    mockIdentityAuditLogs.unshift({
+      id: `AUD-IAM-${Date.now()}`,
+      occurredAt: target.updatedAt,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: target.userId,
+      targetEmail: target.email,
+      action: 'SET_USER_STATUS',
+      detail: `Đổi trạng thái tài khoản sang ${body.status}${body.reason ? ` (${body.reason})` : ''}`,
+    });
+    return HttpResponse.json({ data: target, requestId: 'mock-req-iam-status' });
+  }),
+
+  http.get(`${base}/api/v1/admin/users/:userId/sessions`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const items = mockIamSessions.filter(
+      (s) => s.userId === String(params.userId) && s.status === 'ACTIVE',
+    );
+    return HttpResponse.json({
+      data: { items, page: 0, pageSize: 50, total: items.length },
+      requestId: 'mock-req-iam-sessions',
+    });
+  }),
+
+  http.delete(`${base}/api/v1/admin/sessions/:sessionId`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const session = mockIamSessions.find((s) => s.sessionId === String(params.sessionId));
+    if (!session || session.status === 'REVOKED') {
+      return HttpResponse.json(
+        { status: 404, code: 'SESSION_NOT_FOUND', detail: 'Không tìm thấy phiên đăng nhập.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    session.status = 'REVOKED';
+    const targetUser = mockIamUsers.find((u) => u.userId === session.userId);
+    mockIdentityAuditLogs.unshift({
+      id: `AUD-IAM-${Date.now()}`,
+      occurredAt: new Date().toISOString(),
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: session.userId,
+      targetEmail: targetUser?.email,
+      action: 'REVOKE_SESSION',
+      detail: `Thu hồi phiên ${session.sessionId} (${session.clientLabel})`,
+    });
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  http.get(`${base}/api/v1/admin/identity-audit-logs`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('audit.identity.read') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const url = new URL(request.url);
+    const userIdFilter = (url.searchParams.get('userId') ?? '').trim().toLowerCase();
+    const actionFilter = (url.searchParams.get('action') ?? '').trim().toUpperCase();
+    const fromFilter = (url.searchParams.get('from') ?? '').trim();
+    const toFilter = (url.searchParams.get('to') ?? '').trim();
+
+    const filtered = mockIdentityAuditLogs.filter((log) => {
+      if (userIdFilter) {
+        const hay = `${log.actorUserId} ${log.actorEmail} ${log.targetUserId ?? ''} ${log.targetEmail ?? ''}`.toLowerCase();
+        if (!hay.includes(userIdFilter)) return false;
+      }
+      if (actionFilter && log.action !== actionFilter) return false;
+      const logDate = log.occurredAt.slice(0, 10);
+      if (fromFilter && logDate < fromFilter) return false;
+      if (toFilter && logDate > toFilter) return false;
+      return true;
+    });
+
+    return HttpResponse.json({
+      data: { items: filtered, page: 0, pageSize: 50, total: filtered.length },
+      requestId: 'mock-req-iam-audit',
+    });
   }),
 ];

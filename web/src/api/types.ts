@@ -878,3 +878,42 @@ export interface CreateAppointmentRequest {
   source?: 'ONLINE' | 'RECEPTION';
   note?: string;
 }
+
+export type IamUserStatus = 'PENDING' | 'ACTIVE' | 'LOCKED' | 'DISABLED';
+export type IamDataScope = 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL';
+
+export interface IamUserRecord {
+  userId: string;
+  username: string;
+  email: string;
+  fullName: string;
+  phone?: string | null;
+  roles: UserRole[];
+  dataScope: IamDataScope;
+  permissions: string[];
+  status: IamUserStatus;
+  lastLoginAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IamUserSession {
+  sessionId: string;
+  userId: string;
+  clientLabel: string;
+  ipMasked: string;
+  createdAt: string;
+  lastActiveAt: string;
+  status: 'ACTIVE' | 'REVOKED';
+}
+
+export interface IdentityAuditLog {
+  id: string;
+  occurredAt: string;
+  actorUserId: string;
+  actorEmail: string;
+  targetUserId?: string;
+  targetEmail?: string;
+  action: 'SET_USER_STATUS' | 'REVOKE_SESSION' | 'LOGIN_SUCCESS';
+  detail: string;
+}

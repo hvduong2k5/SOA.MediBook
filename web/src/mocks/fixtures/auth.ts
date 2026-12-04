@@ -83,6 +83,9 @@ export const mockUsersByEmail: Record<string, CurrentUser> = {
     permissions: [
       'account.self.read',
       'account.self.update',
+      'account.manage',
+      'audit.identity.read',
+      'identity.admin',
       'provider.read',
       'provider.manage',
       'scheduling.admin',
