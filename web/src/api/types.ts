@@ -948,3 +948,55 @@ export interface ServicePrice {
   status: 'ACTIVE' | 'ARCHIVED';
   createdAt: string;
 }
+
+export interface BookingPolicy {
+  policyId: string;
+  policyName: string;
+  policyType: string;
+  maxAdvanceBookingDays: number;
+  maxAdvanceCheckinDays: number;
+  minAdvanceBookingDays: number;
+  cancellationWindowMinutes: number;
+  noShowThresholdMinutes: number;
+  allowOnlineCancellation: boolean;
+  allowOnlineReschedule: boolean;
+  defaultSlotDurationMinutes: number;
+  defaultSlotCapacity: number;
+  reservationHoldMinutes?: number;
+  version?: number;
+  updatedAt?: string;
+}
+
+export interface UpdateBookingPolicyRequest {
+  maxAdvanceBookingDays: number;
+  maxAdvanceCheckinDays: number;
+  minAdvanceBookingDays: number;
+  cancellationWindowMinutes: number;
+  noShowThresholdMinutes: number;
+  allowOnlineCancellation: boolean;
+  allowOnlineReschedule: boolean;
+  defaultSlotDurationMinutes: number;
+  defaultSlotCapacity: number;
+  reservationHoldMinutes?: number;
+}
+
+export interface QueuePolicy {
+  policyId: string;
+  onTimePriorityScore: number;
+  latePriorityScore: number;
+  walkInPriorityScore: number;
+  gracePeriodMinutes: number;
+  averageConsultationMinutes: number;
+  priorityStrategy?: string;
+  version?: number;
+  updatedAt?: string;
+}
+
+export interface UpdateQueuePolicyRequest {
+  onTimePriorityScore: number;
+  latePriorityScore: number;
+  walkInPriorityScore: number;
+  gracePeriodMinutes: number;
+  averageConsultationMinutes: number;
+  priorityStrategy?: string;
+}

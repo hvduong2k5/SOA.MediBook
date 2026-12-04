@@ -3,6 +3,7 @@ import { env } from '@/lib/env';
 import { generateUuid } from '@/lib/correlation';
 import type {
   Appointment,
+  BookingPolicy,
   Branch,
   CancelAppointmentRequest,
   ChangeTestOrderItemStatusRequest,
@@ -58,6 +59,7 @@ import type {
   PatientProfile,
   Prescription,
   PrescriptionItem,
+  QueuePolicy,
   QueueTicket,
   ReasonRequest,
   RefreshRequest,
@@ -70,7 +72,9 @@ import type {
   TestResult,
   UpdateEncounterDiagnosisRequest,
   UpdateEncounterFindingRequest,
+  UpdateBookingPolicyRequest,
   UpdateEncounterNoteRequest,
+  UpdateQueuePolicyRequest,
   UpdateEncounterRequest,
   UpdateEncounterSymptomRequest,
   UpdateFollowUpRequest,
@@ -146,6 +150,13 @@ import {
   mockIamUsersSeed,
   mockIdentityAuditLogsSeed,
 } from '@/mocks/fixtures/adminIam';
+import {
+  mockBookingPolicySeed,
+  mockQueuePolicySeed,
+} from '@/mocks/fixtures/adminPolicies';
+
+const mockBookingPolicy: BookingPolicy = { ...mockBookingPolicySeed };
+const mockQueuePolicy: QueuePolicy = { ...mockQueuePolicySeed };
 
 const mockIamUsers: IamUserRecord[] = mockIamUsersSeed.map((u) => ({ ...u, roles: [...u.roles], permissions: [...u.permissions] }));
 const mockIamSessions: IamUserSession[] = mockIamSessionsSeed.map((s) => ({ ...s }));
@@ -4837,5 +4848,97 @@ export const handlers = [
       data: { items: filtered, page: 0, pageSize: 50, total: filtered.length },
       requestId: 'mock-req-iam-audit',
     });
+  }),
+
+  // --- Admin Booking & Queue Policies (#87) ---
+  http.get(`${base}/api/v1/admin/booking-policy`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (
+      !user.roles.includes('ADMIN') ||
+      (!user.permissions.includes('scheduling.admin') &&
+        !user.permissions.includes('booking_policy.manage'))
+    ) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    return HttpResponse.json({ data: mockBookingPolicy, requestId: 'mock-req-booking-policy' });
+  }),
+
+  http.put(`${base}/api/v1/admin/booking-policy`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (
+      !user.roles.includes('ADMIN') ||
+      (!user.permissions.includes('scheduling.admin') &&
+        !user.permissions.includes('booking_policy.manage'))
+    ) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as UpdateBookingPolicyRequest;
+    if (
+      body.maxAdvanceBookingDays < 1 ||
+      body.maxAdvanceBookingDays > 365 ||
+      body.defaultSlotDurationMinutes < 5 ||
+      body.defaultSlotCapacity < 1
+    ) {
+      return HttpResponse.json(
+        {
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          detail: 'Giá trị chính sách đặt lịch nằm ngoài ngưỡng cho phép.',
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    Object.assign(mockBookingPolicy, body, {
+      version: (mockBookingPolicy.version ?? 1) + 1,
+      updatedAt: new Date().toISOString(),
+    });
+    return HttpResponse.json({ data: mockBookingPolicy, requestId: 'mock-req-booking-policy-put' });
+  }),
+
+  http.get(`${base}/api/v1/admin/queue-policy`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (
+      !user.roles.includes('ADMIN') ||
+      (!user.permissions.includes('scheduling.admin') &&
+        !user.permissions.includes('queue.policy.manage'))
+    ) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    return HttpResponse.json({ data: mockQueuePolicy, requestId: 'mock-req-queue-policy' });
+  }),
+
+  http.put(`${base}/api/v1/admin/queue-policy`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (
+      !user.roles.includes('ADMIN') ||
+      (!user.permissions.includes('scheduling.admin') &&
+        !user.permissions.includes('queue.policy.manage'))
+    ) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as UpdateQueuePolicyRequest;
+    if (
+      body.gracePeriodMinutes < 0 ||
+      body.gracePeriodMinutes > 120 ||
+      !(body.onTimePriorityScore > body.latePriorityScore && body.latePriorityScore > body.walkInPriorityScore)
+    ) {
+      return HttpResponse.json(
+        {
+          status: 422,
+          code: 'VALIDATION_ERROR',
+          detail: 'Phải thỏa điều kiện: Điểm đúng giờ > Điểm đến trễ > Điểm walk-in.',
+        },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    Object.assign(mockQueuePolicy, body, {
+      version: (mockQueuePolicy.version ?? 1) + 1,
+      updatedAt: new Date().toISOString(),
+    });
+    return HttpResponse.json({ data: mockQueuePolicy, requestId: 'mock-req-queue-policy-put' });
   }),
 ];
