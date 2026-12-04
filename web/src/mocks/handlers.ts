@@ -72,6 +72,7 @@ import type {
   ReminderAttempt,
   ReminderJob,
   RescheduleAppointmentRequest,
+  ServiceAuditLogEntry,
   SlotAvailabilityItem,
   SlotReservation,
   TestOrder,
@@ -169,6 +170,11 @@ import {
   mockReminderAttemptsSeed,
   mockReminderJobsSeed,
 } from '@/mocks/fixtures/adminNotifications';
+import {
+  mockPatientAuditLogsSeed,
+  mockProviderAuditLogsSeed,
+  mockSchedulingAuditLogsSeed,
+} from '@/mocks/fixtures/adminAudit';
 
 const mockBookingPolicy: BookingPolicy = { ...mockBookingPolicySeed };
 const mockQueuePolicy: QueuePolicy = { ...mockQueuePolicySeed };
@@ -5224,5 +5230,79 @@ export const handlers = [
       return true;
     });
     return HttpResponse.json({ items, page: 1, pageSize: 50, total: items.length });
+  }),
+
+  // --- Cross-service Audit Logs (F111 — #89) ---
+  http.get(`${base}/api/v1/provider/audit-logs`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') && !user.roles.includes('RECEPTIONIST')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const url = new URL(request.url);
+    const actor = (url.searchParams.get('actor') ?? '').trim().toLowerCase();
+    const action = (url.searchParams.get('action') ?? '').trim().toUpperCase();
+    const from = (url.searchParams.get('from') ?? '').trim();
+    const to = (url.searchParams.get('to') ?? '').trim();
+    const filtered: ServiceAuditLogEntry[] = mockProviderAuditLogsSeed.filter((log) => {
+      if (user.roles.includes('RECEPTIONIST') && user.branchId && log.branchId && log.branchId !== user.branchId) {
+        return false;
+      }
+      if (actor && !log.actorLabel.toLowerCase().includes(actor) && !log.actorUserId.toLowerCase().includes(actor)) {
+        return false;
+      }
+      if (action && !log.action.toUpperCase().includes(action)) return false;
+      const d = log.occurredAt.slice(0, 10);
+      if (from && d < from) return false;
+      if (to && d > to) return false;
+      return true;
+    });
+    return HttpResponse.json(paginate(filtered, readPageParams(url)));
+  }),
+
+  http.get(`${base}/api/v1/patients/:patientId/audit-logs`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') && !user.roles.includes('RECEPTIONIST')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const url = new URL(request.url);
+    const actor = (url.searchParams.get('actor') ?? '').trim().toLowerCase();
+    const action = (url.searchParams.get('action') ?? '').trim().toUpperCase();
+    const filtered = mockPatientAuditLogsSeed.filter((log) => {
+      if (log.resourceId && log.resourceId !== params.patientId) return false;
+      if (user.roles.includes('RECEPTIONIST') && user.branchId && log.branchId && log.branchId !== user.branchId) {
+        return false;
+      }
+      if (actor && !log.actorLabel.toLowerCase().includes(actor)) return false;
+      if (action && !log.action.toUpperCase().includes(action)) return false;
+      return true;
+    });
+    return HttpResponse.json(paginate(filtered, readPageParams(url)));
+  }),
+
+  http.get(`${base}/api/v1/admin/scheduling-audit-logs`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN') && !user.roles.includes('RECEPTIONIST')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const url = new URL(request.url);
+    const actor = (url.searchParams.get('actor') ?? '').trim().toLowerCase();
+    const action = (url.searchParams.get('action') ?? '').trim().toUpperCase();
+    const from = (url.searchParams.get('from') ?? '').trim();
+    const to = (url.searchParams.get('to') ?? '').trim();
+    const filtered = mockSchedulingAuditLogsSeed.filter((log) => {
+      if (user.roles.includes('RECEPTIONIST') && user.branchId && log.branchId && log.branchId !== user.branchId) {
+        return false;
+      }
+      if (actor && !log.actorLabel.toLowerCase().includes(actor)) return false;
+      if (action && !log.action.toUpperCase().includes(action)) return false;
+      const d = log.occurredAt.slice(0, 10);
+      if (from && d < from) return false;
+      if (to && d > to) return false;
+      return true;
+    });
+    return HttpResponse.json(paginate(filtered, readPageParams(url)));
   }),
 ];
