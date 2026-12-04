@@ -733,6 +733,14 @@ export interface Prescription {
   issuedAt?: string;
 }
 
+export interface CreatePrescriptionRequest {
+  instructions?: string;
+}
+
+export interface UpdatePrescriptionRequest {
+  instructions?: string;
+}
+
 export interface PrescriptionItem {
   prescriptionItemId: string;
   prescriptionId: string;
@@ -747,14 +755,40 @@ export interface PrescriptionItem {
   usageInstruction?: string;
 }
 
+export interface CreatePrescriptionItemRequest {
+  medicationCode?: string;
+  medicationName: string;
+  strength?: string;
+  dosage?: string;
+  route?: string;
+  frequency?: string;
+  durationDays?: number;
+  quantity?: number;
+  usageInstruction?: string;
+}
+
+export type UpdatePrescriptionItemRequest = Partial<CreatePrescriptionItemRequest>;
+
 export interface FollowUpRecommendation {
   followUpId: string;
   encounterId: string;
   recommendedDate?: string;
   recommendedAfterDays?: number;
+  specialtyId?: string;
+  specialtyName?: string;
   instructions?: string;
   createdAt?: string;
 }
+
+export interface CreateFollowUpRequest {
+  recommendedDate?: string;
+  recommendedAfterDays?: number;
+  specialtyId?: string;
+  specialtyName?: string;
+  instructions?: string;
+}
+
+export type UpdateFollowUpRequest = Partial<CreateFollowUpRequest>;
 
 export interface SlotAvailabilityItem {
   slotId: string;

@@ -9,6 +9,9 @@ import type {
   CreateEncounterNoteRequest,
   CreateEncounterRequest,
   CreateEncounterSymptomRequest,
+  CreateFollowUpRequest,
+  CreatePrescriptionItemRequest,
+  CreatePrescriptionRequest,
   CreateTestOrderItemRequest,
   CreateTestOrderRequest,
   CreateTestResultRequest,
@@ -30,6 +33,9 @@ import type {
   UpdateEncounterNoteRequest,
   UpdateEncounterRequest,
   UpdateEncounterSymptomRequest,
+  UpdateFollowUpRequest,
+  UpdatePrescriptionItemRequest,
+  UpdatePrescriptionRequest,
   UpdateTestOrderRequest,
   UpdateTestResultRequest,
   VerifyTestResultRequest,
@@ -338,23 +344,122 @@ export const clinicalApi = {
 
   listEncounterPrescriptions(encounterId: string): Promise<Prescription[]> {
     return apiClient.get<Prescription[]>(
-      `/api/v1/clinical/encounters/${encounterId}/prescriptions`,
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions`,
+    );
+  },
+
+  createEncounterPrescription(
+    encounterId: string,
+    body: CreatePrescriptionRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<Prescription> {
+    return apiClient.post<Prescription>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions`,
+      body,
+      { idempotencyKey },
+    );
+  },
+
+  updateEncounterPrescription(
+    encounterId: string,
+    prescriptionId: string,
+    body: UpdatePrescriptionRequest,
+  ): Promise<Prescription> {
+    return apiClient.patch<Prescription>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions/${encodeURIComponent(prescriptionId)}`,
+      body,
     );
   },
 
   getPrescription(prescriptionId: string): Promise<Prescription> {
-    return apiClient.get<Prescription>(`/api/v1/clinical/prescriptions/${prescriptionId}`);
+    return apiClient.get<Prescription>(
+      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}`,
+    );
+  },
+
+  issuePrescription(
+    prescriptionId: string,
+    idempotencyKey = generateUuid(),
+  ): Promise<Prescription> {
+    return apiClient.post<Prescription>(
+      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/issue`,
+      {},
+      { idempotencyKey },
+    );
+  },
+
+  cancelPrescription(
+    prescriptionId: string,
+    reason?: string,
+    idempotencyKey = generateUuid(),
+  ): Promise<Prescription> {
+    return apiClient.post<Prescription>(
+      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/cancel`,
+      { reason },
+      { idempotencyKey },
+    );
   },
 
   listPrescriptionItems(prescriptionId: string): Promise<PrescriptionItem[]> {
     return apiClient.get<PrescriptionItem[]>(
-      `/api/v1/clinical/prescriptions/${prescriptionId}/items`,
+      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/items`,
+    );
+  },
+
+  createPrescriptionItem(
+    prescriptionId: string,
+    body: CreatePrescriptionItemRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<PrescriptionItem> {
+    return apiClient.post<PrescriptionItem>(
+      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/items`,
+      body,
+      { idempotencyKey },
+    );
+  },
+
+  updatePrescriptionItem(
+    itemId: string,
+    body: UpdatePrescriptionItemRequest,
+  ): Promise<PrescriptionItem> {
+    return apiClient.patch<PrescriptionItem>(
+      `/api/v1/clinical/prescription-items/${encodeURIComponent(itemId)}`,
+      body,
+    );
+  },
+
+  deletePrescriptionItem(itemId: string): Promise<void> {
+    return apiClient.delete<void>(
+      `/api/v1/clinical/prescription-items/${encodeURIComponent(itemId)}`,
     );
   },
 
   listEncounterFollowUps(encounterId: string): Promise<FollowUpRecommendation[]> {
     return apiClient.get<FollowUpRecommendation[]>(
-      `/api/v1/clinical/encounters/${encounterId}/follow-ups`,
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups`,
+    );
+  },
+
+  createEncounterFollowUp(
+    encounterId: string,
+    body: CreateFollowUpRequest,
+    idempotencyKey = generateUuid(),
+  ): Promise<FollowUpRecommendation> {
+    return apiClient.post<FollowUpRecommendation>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups`,
+      body,
+      { idempotencyKey },
+    );
+  },
+
+  updateEncounterFollowUp(
+    encounterId: string,
+    followUpId: string,
+    body: UpdateFollowUpRequest,
+  ): Promise<FollowUpRecommendation> {
+    return apiClient.patch<FollowUpRecommendation>(
+      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups/${encodeURIComponent(followUpId)}`,
+      body,
     );
   },
 };
