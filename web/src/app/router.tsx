@@ -1,30 +1,108 @@
+import { Suspense, lazy } from 'react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { Skeleton } from '@/components';
 import { RouteGuard } from '@/features/auth/RouteGuard';
 import { HomePage } from '@/pages/HomePage';
-import { SpecialtiesPage } from '@/pages/public/SpecialtiesPage';
-import { SpecialtyDetailPage } from '@/pages/public/SpecialtyDetailPage';
-import { DoctorsPage } from '@/pages/public/DoctorsPage';
-import { DoctorDetailPage } from '@/pages/public/DoctorDetailPage';
-import { LoginPage } from '@/pages/auth/LoginPage';
-import { RegisterPage } from '@/pages/auth/RegisterPage';
-import { ChangePasswordPage } from '@/pages/auth/ChangePasswordPage';
-import { PatientDashboardPage } from '@/pages/patient/PatientDashboardPage';
-import { PatientProfilePage } from '@/pages/patient/PatientProfilePage';
-import { BookAppointmentPage } from '@/pages/patient/BookAppointmentPage';
-import { NotificationsPage } from '@/pages/patient/NotificationsPage';
-import { AppointmentsPage } from '@/pages/patient/AppointmentsPage';
-import { QueueTrackerPage } from '@/pages/patient/QueueTrackerPage';
-import { MedicalHistoryPage } from '@/pages/patient/MedicalHistoryPage';
-import { ReceptionPatientsPage } from '@/pages/reception/ReceptionPatientsPage';
-import { ReceptionBookingPage } from '@/pages/reception/ReceptionBookingPage';
-import { ReceptionCheckInPage } from '@/pages/reception/ReceptionCheckInPage';
-import { ReceptionQueueBoardPage } from '@/pages/reception/ReceptionQueueBoardPage';
-import { ReceptionWalkInPage } from '@/pages/reception/ReceptionWalkInPage';
-import { DoctorSchedulesPage } from '@/pages/doctor/DoctorSchedulesPage';
-import { DoctorEncounterPage } from '@/pages/doctor/DoctorEncounterPage';
-import { DoctorDiagnosticsPage } from '@/pages/doctor/DoctorDiagnosticsPage';
-import { DoctorAssignedQueuePage } from '@/pages/doctor/DoctorAssignedQueuePage';
-import { RoleLandingPage } from '@/pages/RoleLandingPage';
+
+const SpecialtiesPage = lazy(() =>
+  import('@/pages/public/SpecialtiesPage').then((m) => ({ default: m.SpecialtiesPage })),
+);
+const SpecialtyDetailPage = lazy(() =>
+  import('@/pages/public/SpecialtyDetailPage').then((m) => ({ default: m.SpecialtyDetailPage })),
+);
+const DoctorsPage = lazy(() =>
+  import('@/pages/public/DoctorsPage').then((m) => ({ default: m.DoctorsPage })),
+);
+const DoctorDetailPage = lazy(() =>
+  import('@/pages/public/DoctorDetailPage').then((m) => ({ default: m.DoctorDetailPage })),
+);
+const LoginPage = lazy(() =>
+  import('@/pages/auth/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
+const RegisterPage = lazy(() =>
+  import('@/pages/auth/RegisterPage').then((m) => ({ default: m.RegisterPage })),
+);
+const ChangePasswordPage = lazy(() =>
+  import('@/pages/auth/ChangePasswordPage').then((m) => ({ default: m.ChangePasswordPage })),
+);
+const PatientDashboardPage = lazy(() =>
+  import('@/pages/patient/PatientDashboardPage').then((m) => ({ default: m.PatientDashboardPage })),
+);
+const PatientProfilePage = lazy(() =>
+  import('@/pages/patient/PatientProfilePage').then((m) => ({ default: m.PatientProfilePage })),
+);
+const BookAppointmentPage = lazy(() =>
+  import('@/pages/patient/BookAppointmentPage').then((m) => ({ default: m.BookAppointmentPage })),
+);
+const NotificationsPage = lazy(() =>
+  import('@/pages/patient/NotificationsPage').then((m) => ({ default: m.NotificationsPage })),
+);
+const AppointmentsPage = lazy(() =>
+  import('@/pages/patient/AppointmentsPage').then((m) => ({ default: m.AppointmentsPage })),
+);
+const QueueTrackerPage = lazy(() =>
+  import('@/pages/patient/QueueTrackerPage').then((m) => ({ default: m.QueueTrackerPage })),
+);
+const MedicalHistoryPage = lazy(() =>
+  import('@/pages/patient/MedicalHistoryPage').then((m) => ({ default: m.MedicalHistoryPage })),
+);
+const ReceptionPatientsPage = lazy(() =>
+  import('@/pages/reception/ReceptionPatientsPage').then((m) => ({
+    default: m.ReceptionPatientsPage,
+  })),
+);
+const ReceptionBookingPage = lazy(() =>
+  import('@/pages/reception/ReceptionBookingPage').then((m) => ({
+    default: m.ReceptionBookingPage,
+  })),
+);
+const ReceptionCheckInPage = lazy(() =>
+  import('@/pages/reception/ReceptionCheckInPage').then((m) => ({
+    default: m.ReceptionCheckInPage,
+  })),
+);
+const ReceptionQueueBoardPage = lazy(() =>
+  import('@/pages/reception/ReceptionQueueBoardPage').then((m) => ({
+    default: m.ReceptionQueueBoardPage,
+  })),
+);
+const ReceptionWalkInPage = lazy(() =>
+  import('@/pages/reception/ReceptionWalkInPage').then((m) => ({ default: m.ReceptionWalkInPage })),
+);
+const DoctorSchedulesPage = lazy(() =>
+  import('@/pages/doctor/DoctorSchedulesPage').then((m) => ({ default: m.DoctorSchedulesPage })),
+);
+const DoctorEncounterPage = lazy(() =>
+  import('@/pages/doctor/DoctorEncounterPage').then((m) => ({ default: m.DoctorEncounterPage })),
+);
+const DoctorDiagnosticsPage = lazy(() =>
+  import('@/pages/doctor/DoctorDiagnosticsPage').then((m) => ({
+    default: m.DoctorDiagnosticsPage,
+  })),
+);
+const DoctorAssignedQueuePage = lazy(() =>
+  import('@/pages/doctor/DoctorAssignedQueuePage').then((m) => ({
+    default: m.DoctorAssignedQueuePage,
+  })),
+);
+const RoleLandingPage = lazy(() =>
+  import('@/pages/RoleLandingPage').then((m) => ({ default: m.RoleLandingPage })),
+);
+
+function RouteFallback() {
+  return (
+    <main className="route-loading-fallback" aria-busy="true" aria-label="Đang tải trang">
+      <Skeleton height="220px" />
+    </main>
+  );
+}
+
+export function preloadPrimaryRoutes() {
+  void import('@/pages/auth/LoginPage');
+  void import('@/pages/patient/BookAppointmentPage');
+  void import('@/pages/reception/ReceptionQueueBoardPage');
+  void import('@/pages/doctor/DoctorEncounterPage');
+}
 
 /**
  * Note: F004 (forgot/reset password) is OUT per demo-scope.md — NO routes for it.
@@ -225,5 +303,9 @@ const router = createBrowserRouter([
 ]);
 
 export function AppRouter() {
-  return <RouterProvider router={router} />;
+  return (
+    <Suspense fallback={<RouteFallback />}>
+      <RouterProvider router={router} />
+    </Suspense>
+  );
 }
