@@ -100,25 +100,26 @@ describe('ReceptionWalkInPage (#66)', () => {
   it('cảnh báo năng lực tiếp nhận khi hết slot nhưng không chặn cứng tạo phiếu WALK_IN', async () => {
     const user = userEvent.setup();
     server.use(
-      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/resources/availability`, () =>
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () =>
         HttpResponse.json({
-          items: [
+          data: [
             {
-              id: 'avail-full-1',
-              doctorId: '40000000-0000-4000-8000-000000000001',
-              branchId: '20000000-0000-4000-8000-000000000001',
-              roomName: 'Phòng 101 - Tầng 1',
               date: new Date().toISOString().slice(0, 10),
-              startTime: '08:00',
-              endTime: '11:30',
-              availableSlots: 0,
-              totalSlots: 10,
-              status: 'FULL',
+              branchId: '20000000-0000-4000-8000-000000000001',
+              doctorId: '40000000-0000-4000-8000-000000000001',
+              specialtyId: '30000000-0000-4000-8000-000000000001',
+              slots: [
+                {
+                  slotId: 'slot-capacity-1',
+                  roomId: null,
+                  startsAt: `${new Date().toISOString().slice(0, 10)}T08:00:00+07:00`,
+                  endsAt: `${new Date().toISOString().slice(0, 10)}T08:30:00+07:00`,
+                  remainingCapacity: 1,
+                },
+              ],
             },
           ],
-          page: 1,
-          pageSize: 50,
-          total: 1,
+          meta: { page: 0, size: 50, totalElements: 1, totalPages: 1 },
         }),
       ),
     );

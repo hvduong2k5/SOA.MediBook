@@ -219,7 +219,7 @@ describe('ReceptionCheckInPage (#65) — check-in & phiếu số thứ tự', ()
       ),
       http.get(`${env.VITE_API_BASE_URL}/api/v1/check-ins`, () =>
         HttpResponse.json({
-          items: [
+          data: [
             {
               checkInId: 'a0000000-0000-4000-8000-0000000000c2',
               appointmentId: APPOINTMENT_ID,
@@ -230,9 +230,7 @@ describe('ReceptionCheckInPage (#65) — check-in & phiếu số thứ tự', ()
               queueTicket: makeTicket({ ticketCode: 'A012', ticketNumber: 12, status: 'WAITING' }),
             },
           ],
-          page: 1,
-          pageSize: 20,
-          total: 1,
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
         }),
       ),
     );
@@ -360,16 +358,29 @@ describe('ReceptionCheckInPage (#65) — grace, trễ & không đến', () => {
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/appointments`, () =>
         HttpResponse.json({
-          items: [
+          data: [
             {
-              ...pastAppointment,
+              appointmentId: pastAppointment.id,
+              appointmentCode: pastAppointment.appointmentCode,
+              patientId: pastAppointment.patientId,
+              patientName: pastAppointment.patientName,
+              doctorId: pastAppointment.doctorId,
+              doctorName: pastAppointment.doctorName,
+              specialtyName: pastAppointment.specialtyName,
+              branchId: pastAppointment.branchId,
+              branchName: pastAppointment.branchName,
+              roomName: pastAppointment.roomName,
+              slotId:
+                pastAppointment.slotId ??
+                `slot-${pastAppointment.doctorId}-${pastAppointment.scheduledDate}-0000`,
+              source: pastAppointment.source ?? 'ONLINE',
               status: 'CHECKED_IN',
+              scheduledAt: `${pastAppointment.scheduledDate}T${pastAppointment.startTime}:00+07:00`,
+              endTime: pastAppointment.endTime,
               queueTicketId: '80000000-0000-4000-8000-0000000000bb',
             },
           ],
-          page: 1,
-          pageSize: 50,
-          total: 1,
+          meta: { page: 0, size: 50, totalElements: 1, totalPages: 1 },
         }),
       ),
       http.get(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets/:queueTicketId`, () =>

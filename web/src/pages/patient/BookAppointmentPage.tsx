@@ -107,17 +107,6 @@ export function BookAppointmentPage() {
     queryFn: () => catalogApi.listBranches({ page: 1, pageSize: 50 }),
   });
 
-  const availabilityQuery = useQuery({
-    queryKey: ['catalog', 'availability', 'booking', doctorId, selectedDate],
-    queryFn: () =>
-      catalogApi.getProviderAvailability({
-        doctorId,
-        fromDate: selectedDate,
-        toDate: selectedDate,
-      }),
-    enabled: Boolean(doctorId && selectedDate),
-  });
-
   const slotsQuery = useQuery({
     queryKey: ['slots', 'availability', doctorId, selectedDate],
     queryFn: () =>
@@ -347,8 +336,8 @@ export function BookAppointmentPage() {
             <div className="wizard-summary__row">
               <span>Thời gian</span>
               <strong>
-                {bookedAppointment.scheduledDate} · {bookedAppointment.startTime} –{' '}
-                {bookedAppointment.endTime}
+                {bookedAppointment.scheduledDate} · {bookedAppointment.startTime}
+                {bookedAppointment.endTime ? ` – ${bookedAppointment.endTime}` : ''}
               </strong>
             </div>
             <div className="wizard-summary__row">
@@ -528,13 +517,6 @@ export function BookAppointmentPage() {
                         )}
                       </div>
 
-                      {availabilityQuery.isSuccess && availabilityQuery.data.items.length > 0 && (
-                        <p className="patient-list-item__meta booking-picker__room">
-                          Phòng khám dự kiến:{' '}
-                          {availabilityQuery.data.items[0]?.roomName ?? 'Phòng khám'}
-                        </p>
-                      )}
-
                       {slotsQuery.isLoading && <Skeleton height="100px" />}
 
                       {slotsQuery.isError && (
@@ -634,14 +616,12 @@ export function BookAppointmentPage() {
               <div className="booking-summary-block">
                 <span className="booking-summary-block__label">Ngày khám</span>
                 <span className="booking-summary-block__value booking-summary-block__value--lg">
-                  {formatDate(reservation?.date ?? selectedDate)}
+                  {formatDate(selectedSlot?.date ?? selectedDate)}
                 </span>
                 <span className="booking-summary-card__time">
-                  {reservation
-                    ? `${reservation.startTime} – ${reservation.endTime}`
-                    : selectedSlot
-                      ? `${selectedSlot.startTime} – ${selectedSlot.endTime}`
-                      : 'Chưa chọn khung giờ'}
+                  {selectedSlot
+                    ? `${selectedSlot.startTime} – ${selectedSlot.endTime}`
+                    : 'Chưa chọn khung giờ'}
                 </span>
               </div>
 
@@ -749,7 +729,8 @@ export function BookAppointmentPage() {
         <p>
           Xác nhận đặt lịch với <strong>{selectedDoctor?.fullName}</strong> vào{' '}
           <strong>
-            {reservation?.date} ({reservation?.startTime} – {reservation?.endTime})
+            {selectedSlot?.date ?? selectedDate} ({selectedSlot?.startTime} –{' '}
+            {selectedSlot?.endTime})
           </strong>
           ?
         </p>

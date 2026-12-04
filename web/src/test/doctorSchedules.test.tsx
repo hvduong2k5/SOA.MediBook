@@ -294,13 +294,31 @@ describe('DoctorSchedulesPage (#68)', () => {
       ),
       http.get(`${env.VITE_API_BASE_URL}/api/v1/appointments`, () =>
         HttpResponse.json({
-          items: [
-            { id: '1', doctorId: schedule.doctorId, scheduledDate: ictToday(), status: 'CONFIRMED' },
-            { id: '2', doctorId: schedule.doctorId, scheduledDate: ictToday(), status: 'CANCELLED' },
+          data: [
+            {
+              appointmentId: '1',
+              appointmentCode: 'APT-0001',
+              patientId: '00000000-0000-4000-8000-000000000201',
+              doctorId: schedule.doctorId,
+              branchId: schedule.branchId ?? '20000000-0000-4000-8000-000000000001',
+              slotId: 'slot-1',
+              source: 'ONLINE',
+              status: 'CONFIRMED',
+              scheduledAt: `${ictToday()}T08:00:00+07:00`,
+            },
+            {
+              appointmentId: '2',
+              appointmentCode: 'APT-0002',
+              patientId: '00000000-0000-4000-8000-000000000201',
+              doctorId: schedule.doctorId,
+              branchId: schedule.branchId ?? '20000000-0000-4000-8000-000000000001',
+              slotId: 'slot-2',
+              source: 'ONLINE',
+              status: 'CANCELLED',
+              scheduledAt: `${ictToday()}T08:30:00+07:00`,
+            },
           ],
-          page: 1,
-          pageSize: 100,
-          total: 2,
+          meta: { page: 0, size: 100, totalElements: 2, totalPages: 1 },
         }),
       ),
     );

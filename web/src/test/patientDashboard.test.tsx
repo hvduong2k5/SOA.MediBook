@@ -123,7 +123,7 @@ describe('PatientDashboardPage (#56)', () => {
       }),
       http.get(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets/me`, () => {
         return HttpResponse.json({
-          items: [
+          data: [
             {
               queueTicketId: 'q1',
               patientId: '00000000-0000-4000-8000-000000000201',
@@ -137,9 +137,7 @@ describe('PatientDashboardPage (#56)', () => {
               checkedInAt: new Date().toISOString(),
             },
           ],
-          page: 1,
-          pageSize: 20,
-          total: 1,
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
         });
       }),
       http.get(env.VITE_SSE_URL, () => {

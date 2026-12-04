@@ -239,7 +239,8 @@ export function PatientDashboardPage() {
                       <StatusBadge label={badge.label} tone={badge.tone} />
                     </div>
                     <p className="patient-list-item__meta">
-                      {apt.scheduledDate} · {apt.startTime} – {apt.endTime}
+                      {apt.scheduledDate} · {apt.startTime}
+                      {apt.endTime ? ` – ${apt.endTime}` : ''}
                     </p>
                     {apt.branchName && (
                       <p className="patient-list-item__meta">{apt.branchName}</p>

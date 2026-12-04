@@ -366,7 +366,7 @@ export function ReceptionCheckInPage() {
         {
           key: 'schedule',
           label: 'Đúng lịch hẹn',
-          detail: `${selectedAppointment.appointmentCode ?? selectedAppointment.id} · ${selectedAppointment.startTime}–${selectedAppointment.endTime}`,
+          detail: `${selectedAppointment.appointmentCode ?? selectedAppointment.id} · ${selectedAppointment.startTime}${selectedAppointment.endTime ? `–${selectedAppointment.endTime}` : ''}`,
           ok: selectedAppointment.scheduledDate === date,
         },
         {
@@ -504,7 +504,8 @@ export function ReceptionCheckInPage() {
                           <strong>{appointment.patientName ?? 'Bệnh nhân'}</strong>
                         </td>
                         <td>
-                          {appointment.startTime}–{appointment.endTime}
+                          {appointment.startTime}
+                          {appointment.endTime ? `–${appointment.endTime}` : ''}
                         </td>
                         <td>
                           <StatusBadge label={status.label} tone={status.tone} />

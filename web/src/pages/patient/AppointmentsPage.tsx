@@ -137,10 +137,7 @@ export function AppointmentsPage() {
         throw new Error('Missing slot');
       }
       return appointmentsApi.rescheduleAppointment(rescheduleTarget.id, {
-        slotId: slot.slotId,
-        scheduledDate: slot.date,
-        startTime: slot.startTime,
-        endTime: slot.endTime,
+        newSlotId: slot.slotId,
         reason: rescheduleReason.trim() || undefined,
       });
     },
@@ -214,7 +211,8 @@ export function AppointmentsPage() {
     {
       key: 'time',
       header: 'Ngày & Giờ',
-      render: (row) => `${row.scheduledDate} · ${row.startTime} – ${row.endTime}`,
+      render: (row) =>
+        `${row.scheduledDate} · ${row.startTime}${row.endTime ? ` – ${row.endTime}` : ''}`,
     },
     {
       key: 'doctor',
@@ -438,8 +436,11 @@ export function AppointmentsPage() {
                     <div className="patient-modal-details__row">
                       <span>Thời gian</span>
                       <strong>
-                        {detailQuery.data.data.scheduledDate} · {detailQuery.data.data.startTime} –{' '}
-                        {detailQuery.data.data.endTime}
+                        {detailQuery.data.data.scheduledDate} ·{' '}
+                        {detailQuery.data.data.startTime}
+                        {detailQuery.data.data.endTime
+                          ? ` – ${detailQuery.data.data.endTime}`
+                          : ''}
                       </strong>
                     </div>
                     <div className="patient-modal-details__row">

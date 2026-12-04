@@ -549,8 +549,8 @@ export function ReceptionBookingPage() {
                 <div className="reception-kv">
                   <span>Thời gian</span>
                   <strong>
-                    {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}–
-                    {bookedAppointment.endTime}
+                    {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}
+                    {bookedAppointment.endTime ? `–${bookedAppointment.endTime}` : ''}
                   </strong>
                 </div>
                 <div className="reception-kv">
@@ -611,7 +611,7 @@ export function ReceptionBookingPage() {
                   {duplicateAppointments
                     .map(
                       (appointment) =>
-                        `${appointment.startTime}–${appointment.endTime} (${appointment.doctorName ?? 'bác sĩ'})`,
+                        `${appointment.startTime}${appointment.endTime ? `–${appointment.endTime}` : ''} (${appointment.doctorName ?? 'bác sĩ'})`,
                     )
                     .join(', ')}
                   . Kiểm tra lại trước khi tạo lịch.
@@ -636,8 +636,8 @@ export function ReceptionBookingPage() {
           <p>Mã lịch: {bookedAppointment.appointmentCode ?? bookedAppointment.id}</p>
           <p>Bệnh nhân: {bookedAppointment.patientName ?? patient?.fullName}</p>
           <p>
-            Thời gian: {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}–
-            {bookedAppointment.endTime}
+            Thời gian: {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}
+            {bookedAppointment.endTime ? `–${bookedAppointment.endTime}` : ''}
           </p>
           <p>Bác sĩ: {bookedAppointment.doctorName}</p>
           <p>Cơ sở: {bookedAppointment.branchName ?? branchName}</p>

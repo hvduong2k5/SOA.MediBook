@@ -38,8 +38,19 @@ function localDateIso(date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Giờ `HH:mm` cùng ngày, lệch `minutes` phút so với hiện tại.
+ * Kẹp trong [00:00, 23:59] để fixture không bị rollover sang ngày khác khi test
+ * chạy sát nửa đêm (scheduledDate luôn là TODAY).
+ */
 function localTimePlus(minutes: number): string {
-  const date = new Date(Date.now() + minutes * 60_000);
+  const now = new Date();
+  const minutesSinceMidnight = now.getHours() * 60 + now.getMinutes();
+  const clamped = Math.max(
+    -minutesSinceMidnight,
+    Math.min(minutes, 24 * 60 - 1 - minutesSinceMidnight),
+  );
+  const date = new Date(now.getTime() + clamped * 60_000);
   const hour = String(date.getHours()).padStart(2, '0');
   const minute = String(date.getMinutes()).padStart(2, '0');
   return `${hour}:${minute}`;

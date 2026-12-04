@@ -7,7 +7,6 @@ import type {
   DoctorSpecialty,
   Hospital,
   MedicalService,
-  ProviderAvailabilitySlot,
   Room,
   Specialty,
 } from '@/api/types';
@@ -140,23 +139,6 @@ export const catalogApi = {
       `/api/v1/provider/rooms${toQuery({
         size: 100,
         branchId: params?.branchId,
-      })}`,
-      { skipAuth: true },
-    );
-  },
-
-  getProviderAvailability(params?: {
-    doctorId?: string;
-    branchId?: string;
-    fromDate?: string;
-    toDate?: string;
-  }): Promise<PaginatedResponse<ProviderAvailabilitySlot>> {
-    return apiClient.get<PaginatedResponse<ProviderAvailabilitySlot>>(
-      `/api/v1/provider/resources/availability${toQuery({
-        doctorId: params?.doctorId,
-        branchId: params?.branchId,
-        fromDate: params?.fromDate,
-        toDate: params?.toDate,
       })}`,
       { skipAuth: true },
     );
