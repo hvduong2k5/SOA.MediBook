@@ -77,6 +77,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
     try {
       await this.start();
     } catch (err) {
+      if (this.stopping) return; // Shutdown closed the connection mid-start: nothing to retry or report.
       this.logger.warn(`schedule consumer cannot connect (${(err as Error).message}); retrying`);
       this.scheduleReconnect();
     }
