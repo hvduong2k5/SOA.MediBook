@@ -4499,6 +4499,75 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/statistics/queues/wait-times:
+    get:
+      operationId: getQueueWaitTimeStatistics
+      summary: Thống kê thời gian chờ hàng đợi
+      description: '**Deferred (OUT, F103)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Tính trên queue ticket có ngày hoạt động của cơ sở (`queueDate`) trong khoảng `fromDate`–`toDate`: thời gian chờ = `called_at` − `checked_in_at` (chỉ ticket đã được gọi), thời gian khám = `completed_at` − `started_at` (chỉ ticket đã hoàn tất).'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.statistics.read
+      x-data-scope: BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data.ticketsSampled=0, các chỉ số thời gian = null
+      x-deferred: true
+      x-demo-scope: OUT
+      x-demo-feature: F103
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Từ ngày
+        - in: query
+          name: toDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Đến ngày
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueWaitTimeStatistic'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/scheduling-audit-logs:
     get:
       operationId: listSchedulingAuditLogs
@@ -18351,6 +18420,52 @@ components:
           type:
             - number
             - 'null'
+    QueueWaitTimeStatistic:
+      type: object
+      required:
+        - fromDate
+        - toDate
+        - ticketsSampled
+        - averageWaitMinutes
+        - p50WaitMinutes
+        - p90WaitMinutes
+        - averageServiceMinutes
+      properties:
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        branchId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        ticketsSampled:
+          type: integer
+          minimum: 0
+          description: Số ticket đã được gọi (có `called_at`) trong khoảng, dùng để tính thời gian chờ.
+        averageWaitMinutes:
+          type:
+            - number
+            - 'null'
+          description: Thời gian chờ trung bình (phút); null khi ticketsSampled = 0.
+        p50WaitMinutes:
+          type:
+            - number
+            - 'null'
+          description: Trung vị thời gian chờ (phút); null khi ticketsSampled = 0.
+        p90WaitMinutes:
+          type:
+            - number
+            - 'null'
+          description: Phân vị 90 của thời gian chờ (phút); null khi ticketsSampled = 0.
+        averageServiceMinutes:
+          type:
+            - number
+            - 'null'
+          description: Thời gian khám trung bình (phút) trên ticket đã hoàn tất; null khi chưa có ticket hoàn tất.
     NoShowStatistic:
       type: object
       required:
