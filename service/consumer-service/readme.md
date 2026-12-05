@@ -63,6 +63,8 @@ Xem contract tag `Consumers` và ma trận mục 6.
 
 `POST /api/v1/patients` accepts service-to-service requests from Identity only. It requires a shared bearer credential with at least 32 characters, an `Idempotency-Key`, and a correlation ID. The unique `patients.user_id` key makes retries safe; a retry with matching profile data returns the existing patient, while a conflicting profile returns `409`.
 
+Profile creation writes `consumer.patient.profile.created.v1` to the local outbox in the same database transaction. The publisher confirms delivery to `clinic.events` and retries failed publishes. The event contains distinct `patientId` and Identity `userId` values.
+
 Configure `CONSUMER_DB_URL` and `IDENTITY_CONSUMER_SERVICE_TOKEN` from `.env.example`, apply `consumer.sql`, then run `npm install` and `npm run start:dev` in this directory.
 - Không dùng dữ liệu bệnh nhân thật trong mock/test.
 
@@ -90,4 +92,4 @@ Configure `CONSUMER_DB_URL` and `IDENTITY_CONSUMER_SERVICE_TOKEN` from `.env.exa
 - [ ] Chốt chính sách lưu PII (mask log, mã hoá cột nhạy cảm).
 - [ ] Chốt API nội bộ cho scheduling/reminder.
 - [ ] Xác định feature mới thuộc mức MUST / SHOULD / OUT theo demo-scope.md.
-- [ ] Triển khai outbox migration và consumer deduplicate theo eventId.
+- [x] Outbox migration and eventId deduplication are part of the Consumer database and publisher flow.
