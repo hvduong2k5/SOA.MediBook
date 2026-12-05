@@ -55,7 +55,7 @@ export function PatientShell({
 
   const unreadQuery = useQuery({
     queryKey: ['notifications', 'unread'],
-    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 1, isRead: false }),
+    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 1, unreadOnly: true }),
     enabled: Boolean(user),
   });
 

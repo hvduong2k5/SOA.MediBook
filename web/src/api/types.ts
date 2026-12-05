@@ -531,12 +531,44 @@ export interface WalkInTicket {
   queueTicket: QueueTicket;
 }
 
+/** Contract DTO for `Notification` in api-contract.yaml. */
+export interface NotificationDto {
+  notificationId: string;
+  notificationType: string;
+  title: string;
+  body: string;
+  deepLink: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface PagedNotificationsEnvelope {
+  data: {
+    items: NotificationDto[];
+    page: number;
+    pageSize: number;
+    total: number;
+  };
+  requestId: string;
+}
+
+export interface NotificationEnvelope {
+  data: NotificationDto;
+  requestId: string;
+}
+
+export interface MarkAllReadEnvelope {
+  data: { updatedCount: number };
+  requestId: string;
+}
+
+/** UI view model: flattened from the contract DTO for existing components. */
 export interface AppNotification {
   id: string;
-  recipientUserId: string;
+  type: string;
   title: string;
   message: string;
-  type: string;
+  deepLink: string | null;
   isRead: boolean;
   createdAt: string;
 }

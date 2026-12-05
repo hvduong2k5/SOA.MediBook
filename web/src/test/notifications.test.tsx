@@ -43,7 +43,62 @@ function renderNotifications() {
   );
 }
 
-describe('NotificationsPage (#61)', () => {
+describe('NotificationsPage (#61, #136)', () => {
+  it('renders the first Reminder page with one read and one unread notification', async () => {
+    const requestedUrls: URL[] = [];
+
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/notifications`, ({ request }) => {
+        requestedUrls.push(new URL(request.url));
+        return HttpResponse.json({
+          data: {
+            items: [
+              {
+                notificationId: '90000000-0000-4000-8000-000000000001',
+                notificationType: 'APPOINTMENT_CONFIRMED',
+                title: 'Xác nhận lịch hẹn',
+                body: 'Lịch hẹn đã được xác nhận.',
+                deepLink: '/patient/appointments',
+                readAt: null,
+                createdAt: new Date().toISOString(),
+              },
+              {
+                notificationId: '90000000-0000-4000-8000-000000000002',
+                notificationType: 'MEDICAL_RECORD_PUBLISHED',
+                title: 'Hồ sơ khám đã công bố',
+                body: 'Kết quả khám đã sẵn sàng để xem.',
+                deepLink: '/patient/records',
+                readAt: new Date().toISOString(),
+                createdAt: new Date(Date.now() - 86_400_000).toISOString(),
+              },
+            ],
+            page: 0,
+            pageSize: 50,
+            total: 2,
+          },
+          requestId: 'mock-req-notif-contract',
+        });
+      }),
+    );
+
+    renderNotifications();
+
+    expect(
+      await screen.findByText('Xác nhận lịch hẹn', {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Hồ sơ khám đã công bố')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tất cả (2)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Chưa đọc (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Đã đọc (1)' })).toBeInTheDocument();
+
+    const listRequest = requestedUrls.find((url) => url.searchParams.get('pageSize') === '50');
+    expect(listRequest?.searchParams.get('page')).toBe('0');
+    const unreadRequest = requestedUrls.find(
+      (url) => url.searchParams.get('unreadOnly') === 'true',
+    );
+    expect(unreadRequest?.searchParams.get('page')).toBe('0');
+  });
+
   it('loads only SELF notifications, filters unread, opens detail and marks read', async () => {
     const user = userEvent.setup();
     renderNotifications();

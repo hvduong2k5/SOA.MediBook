@@ -1,5 +1,4 @@
 import type {
-  AppNotification,
   Appointment,
   AppointmentHistoryEntry,
   CheckIn,
@@ -12,6 +11,7 @@ import type {
   EncounterSymptom,
   FollowUpRecommendation,
   MedicalRecordVersion,
+  NotificationDto,
   NotificationPreferences,
   PatientAddress,
   PatientContact,
@@ -381,32 +381,40 @@ export const mockQueueTickets: QueueTicket[] = [
 
 export const mockCheckIns: CheckIn[] = [];
 
-export const mockNotifications: AppNotification[] = [
+/** Mock-only owner field used to enforce the SELF data scope in handlers. */
+export interface MockNotification extends NotificationDto {
+  recipientUserId: string;
+}
+
+export const mockNotifications: MockNotification[] = [
   {
-    id: '90000000-0000-4000-8000-000000000001',
+    notificationId: '90000000-0000-4000-8000-000000000001',
     recipientUserId: DEMO_PATIENT_USER_ID,
+    notificationType: 'APPOINTMENT_CONFIRMED',
     title: 'Xác nhận lịch hẹn',
-    message: 'Lịch hẹn khám Nội tổng quát lúc 08:30 ngày mai đã được xác nhận.',
-    type: 'APPOINTMENT_CONFIRMED',
-    isRead: false,
+    body: 'Lịch hẹn khám Nội tổng quát lúc 08:30 ngày mai đã được xác nhận.',
+    deepLink: '/patient/appointments',
+    readAt: null,
     createdAt: new Date(Date.now() - 1800_000).toISOString(),
   },
   {
-    id: '90000000-0000-4000-8000-000000000002',
+    notificationId: '90000000-0000-4000-8000-000000000002',
     recipientUserId: DEMO_PATIENT_USER_ID,
+    notificationType: 'MEDICAL_RECORD_PUBLISHED',
     title: 'Hồ sơ khám đã công bố',
-    message: 'Kết quả khám ngày 15/11/2026 đã sẵn sàng để xem.',
-    type: 'MEDICAL_RECORD_PUBLISHED',
-    isRead: true,
+    body: 'Kết quả khám ngày 15/11/2026 đã sẵn sàng để xem.',
+    deepLink: '/patient/records',
+    readAt: new Date(Date.now() - 86_400_000).toISOString(),
     createdAt: new Date(Date.now() - 86_400_000).toISOString(),
   },
   {
-    id: '90000000-0000-4000-8000-000000000099',
+    notificationId: '90000000-0000-4000-8000-000000000099',
     recipientUserId: OTHER_PATIENT_USER_ID,
+    notificationType: 'APPOINTMENT_CONFIRMED',
     title: 'Thông báo của bệnh nhân khác',
-    message: 'Không được lộ cho patient demo.',
-    type: 'APPOINTMENT_CONFIRMED',
-    isRead: false,
+    body: 'Không được lộ cho patient demo.',
+    deepLink: null,
+    readAt: null,
     createdAt: new Date().toISOString(),
   },
 ];
