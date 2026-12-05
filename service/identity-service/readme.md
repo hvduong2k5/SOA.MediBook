@@ -2,7 +2,7 @@
 
 > Trạng thái: 🚧 Khung - chưa triển khai
 > Vai trò: quản lý danh tính, xác thực và phân quyền
-> API prefix: `/v1/identity`
+> API prefix: `/api/v1/auth`; admin API prefix: `/api/v1/admin`
 
 ## 1. Trách nhiệm
 
