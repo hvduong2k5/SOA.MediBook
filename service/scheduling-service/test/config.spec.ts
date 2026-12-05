@@ -13,6 +13,7 @@ const file = {
     exchange: 'ex.test',
     producer: 'P',
     reconnectDelayMs: 100,
+    connectTimeoutMs: 1000,
     outbox: {
       enabled: true,
       pollIntervalMs: 1000,
