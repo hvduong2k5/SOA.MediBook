@@ -235,11 +235,18 @@ export function ReceptionBookingPage() {
   const duplicateAppointments = (duplicateQuery.data?.items ?? []).filter((appointment) => {
     if (!ACTIVE_STATUSES.has(appointment.status)) return false;
     if (selectedSlot) {
-      return timeRangesOverlap(
-        appointment.startTime,
-        appointment.endTime,
-        selectedSlot.startTime,
-        selectedSlot.endTime,
+      if (appointment.endTime) {
+        return timeRangesOverlap(
+          appointment.startTime,
+          appointment.endTime,
+          selectedSlot.startTime,
+          selectedSlot.endTime,
+        );
+      }
+      // Contract không trả endTime; coi là trùng nếu giờ bắt đầu lịch cũ rơi vào slot mới.
+      return (
+        appointment.startTime >= selectedSlot.startTime &&
+        appointment.startTime < selectedSlot.endTime
       );
     }
     return true;
