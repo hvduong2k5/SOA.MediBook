@@ -125,6 +125,26 @@ describe('Schedule-affected appointments API (#120)', () => {
       expect(await ids({ fromDate: day(6) })).toEqual([]);
     });
 
+    it('filters by the clinic-local date, not the UTC date', async () => {
+      const branchId = randomUUID();
+      // 00:30 local is still the previous day in UTC whenever the clinic is ahead of UTC (Asia/Ho_Chi_Minh: 17:30 UTC).
+      const { appointmentId } = await insertAppointment(ctx.db, {
+        branchId,
+        patientId: randomUUID(),
+        startsAt: daysFromNow(9, -450),
+      });
+      await ctx.db.query(
+        `INSERT INTO schedule_affected_appointments (appointment_id, schedule_id, branch_id, doctor_id, change_type)
+         SELECT appointment_id, $2, branch_id, doctor_id, 'CANCELLED' FROM appointments WHERE appointment_id = $1`,
+        [appointmentId, randomUUID()],
+      );
+      const day = (n: number) => daysFromNow(n).slice(0, 10);
+      const found = async (query: object) =>
+        ((await list(receptionist([branchId]), query).expect(200)).body.data as { appointmentId: string }[]).map((i) => i.appointmentId);
+      expect(await found({ fromDate: day(9), toDate: day(9) })).toEqual([appointmentId]);
+      expect(await found({ toDate: day(8) })).toEqual([]);
+    });
+
     it('returns an empty page when nothing is affected', async () => {
       const res = await list(receptionist([randomUUID()])).expect(200);
       expect(res.body).toMatchObject({ data: [], meta: { page: 0, size: 20, totalElements: 0, totalPages: 0 } });
@@ -177,6 +197,7 @@ describe('Schedule-affected appointments API (#120)', () => {
       expect((await resolve(row.affectedId, receptionist([randomUUID()])).expect(404)).body.code).toBe('RESOURCE_NOT_FOUND');
       await resolve(randomUUID(), receptionist([branchId])).expect(404);
       await resolve(row.affectedId, readOnly([branchId])).expect(403);
+      await resolve('not-a-uuid', receptionist([branchId])).expect(400);
       expect(await resolvedAt(row.affectedId)).toBeNull();
     });
   });
