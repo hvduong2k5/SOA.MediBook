@@ -20,7 +20,7 @@ Tài liệu mô tả cấu trúc lưu trữ hiện hành được triển khai t
 |------------------------------|-----------------------------------------------------|
 | Số Microservices có database | 6                                                   |
 | Tổng số bảng                 | 75                                                  |
-| Tổng số cột                  | 748                                                 |
+| Tổng số cột                  | 751                                                 |
 | Tổng số ENUM                 | 26                                                  |
 | Transactional Outbox         | 4 service phát Event; bảng đã gộp vào SQL bootstrap |
 
@@ -66,7 +66,7 @@ Các database độc lập về quyền sở hữu. UUID như patient_id, doctor
 | Database       | identity_db                                                                                            |
 | SQL file       | identity_access.sql                                                                                    |
 | Phạm vi sở hữu | Quản lý tài khoản, thông tin xác thực, vai trò, permission, session, reset mật khẩu và audit xác thực. |
-| Số bảng / cột  | 10 / 76                                                                                                |
+| Số bảng / cột  | 10 / 79                                                                                                |
 
 ### Danh sách bảng
 
@@ -78,7 +78,7 @@ Các database độc lập về quyền sở hữu. UUID như patient_id, doctor
 | 4     | user_roles            | Liên kết nhiều-nhiều giữa tài khoản và vai trò.                                            |
 | 5     | user_role_scopes      | Phạm vi dữ liệu được cấp cho một role của tài khoản (SELF/ASSIGNED/BRANCH/GLOBAL).         |
 | 6     | role_permissions      | Liên kết vai trò với các permission.                                                       |
-| 7     | user_sessions         | Phiên đăng nhập và hash refresh token.                                                     |
+| 7     | user_sessions         | Current refresh-token hash plus consumed hashes for refresh-reuse detection.                       |
 | 8     | password_reset_tokens | Token đặt lại mật khẩu dưới dạng hash và trạng thái sử dụng.                               |
 | 9     | identity_audit_logs   | Audit sự kiện xác thực, quản lý tài khoản và phân quyền.                                   |
 | 10    | idempotency_records   | Bảng dữ liệu nghiệp vụ thuộc service sở hữu; xem mô tả từng cột và các ràng buộc bên dưới. |
@@ -130,6 +130,7 @@ Danh mục quyền nghiệp vụ/API.
 | permission_name | VARCHAR(150)     | Không         | —                 | —                     | Quyền tên             |
 | description     | TEXT             | Có            | —                 | —                     | Mô tả                 |
 | created_at      | TIMESTAMPTZ      | Không         | now()             | —                     | Thời điểm tạo bản ghi |
+| updated_at      | TIMESTAMPTZ      | Not null      | now()             | —                     | Update timestamp |
 
 #### 1.4 Bảng user_roles
 
@@ -188,6 +189,7 @@ Phiên đăng nhập và hash refresh token.
 | session_id         | UUID             | Không         | gen_random_uuid() | PK                    | Phiên đăng nhập ID                           |
 | user_id            | UUID             | Không         | —                 | FK → users(user_id)   | ID tài khoản thuộc Identity & Access Service |
 | refresh_token_hash | TEXT             | Không         | —                 | UNIQUE                | Refresh token hash                           |
+| consumed_refresh_token_hashes | TEXT[] | Not null | '{}' | GIN index | Consumed refresh-token hashes used to detect reuse. |
 | status             | session_status   | Không         | 'ACTIVE'          | —                     | Trạng thái                                   |
 | ip_address         | INET             | Có            | —                 | —                     | IP địa chỉ                                   |
 | user_agent         | TEXT             | Có            | —                 | —                     | Tài khoản người dùng agent                   |
