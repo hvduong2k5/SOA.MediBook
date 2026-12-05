@@ -1,6 +1,6 @@
 # api-gateway
 
-> Trạng thái: 🚧 Khung - chưa triển khai
+> Trạng thái: JWT validation and service routing are being implemented in integration issue #8.
 > Vai trò: cửa ngõ duy nhất của toàn bộ API MediBook
 > Health check: `/health`. Đường dẫn nghiệp vụ theo OpenAPI.
 
@@ -86,3 +86,7 @@ Giá trị mẫu nằm trong `.env.example` ở root repo.
 - [ ] Thiết lập health check tổng hợp và readiness probe.
 - [ ] Viết Dockerfile + cấu hình local.
 - [ ] Xác định route cần bảo vệ theo permission + data scope theo demo-scope.md.
+
+## Identity integration
+
+The runtime gateway validates RS256/ES256 JWTs against Identity JWKS, checks issuer and audience, and verifies the backing session through the internal Identity introspection endpoint before proxying authenticated requests. JWKS caching and key refresh are handled by `jose`. Public paths are limited to register, login, refresh, JWKS, and health. Configure `JWT_JWKS_URL`, issuer/audience, service URLs, and the shared `IDENTITY_INTROSPECTION_TOKEN`; run `npm install`, `npm run build`, then `npm start`.
