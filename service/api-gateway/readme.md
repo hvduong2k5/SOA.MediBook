@@ -32,6 +32,7 @@
 | `/api/v1/provider/*` | `provider-service` | Gateway tra `security` theo từng operation. Route `/resources/availability` dùng service JWT trong mạng nội bộ. Provider kiểm tra permission và data scope. |
 | `/v1/availability/*` | `scheduling-service` | Yêu cầu token |
 | `/v1/appointments/*` | `scheduling-service` | Yêu cầu token |
+| `/api/v1/affected-appointments/*` | `scheduling-service` | Yêu cầu token; gồm danh sách lịch bị ảnh hưởng và thao tác resolve |
 | `/v1/clinical/*` | `clinical-service` | Yêu cầu token + role phù hợp |
 | `/v1/reminders/*` | `reminder-service` | Yêu cầu token |
 
