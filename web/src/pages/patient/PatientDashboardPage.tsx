@@ -90,6 +90,12 @@ export function PatientDashboardPage() {
     enabled: Boolean(user),
   });
 
+  const unreadNotificationsQuery = useQuery({
+    queryKey: ['notifications', 'unread'],
+    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 1, unreadOnly: true }),
+    enabled: Boolean(user),
+  });
+
   const encountersQuery = useQuery({
     queryKey: ['encounters', 'me'],
     queryFn: () => clinicalApi.listMyPublishedEncounters({ page: 1, pageSize: 5 }),
@@ -113,7 +119,7 @@ export function PatientDashboardPage() {
     tickets.find((t) => t.status === 'WAITING' || t.status === 'CALLED' || t.status === 'IN_PROGRESS') ??
     tickets[0];
   const notifications = notificationsQuery.data?.items ?? [];
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const unreadCount = unreadNotificationsQuery.data?.total ?? 0;
   const encounters = encountersQuery.data?.items ?? [];
 
   const displayName =
@@ -174,7 +180,7 @@ export function PatientDashboardPage() {
         <article className="patient-summary-card">
           <span className="patient-summary-card__label">Thông báo mới</span>
           <span className="patient-summary-card__value">
-            {notificationsQuery.isLoading ? '—' : unreadCount}
+            {unreadNotificationsQuery.isLoading ? '—' : unreadCount}
           </span>
           <span className="dashboard-summary-pill dashboard-summary-pill--teal">
             {unreadCount} chưa đọc

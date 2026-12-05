@@ -99,27 +99,30 @@ describe('PatientDashboardPage (#56)', () => {
       http.get(`${env.VITE_API_BASE_URL}/api/v1/notifications`, () => {
         const items = [
           {
-            id: 'n1',
-            recipientUserId: '00000000-0000-4000-8000-000000000101',
+            notificationId: 'n1',
+            notificationType: 'INFO',
             title: 'Thông báo 1',
-            message: 'Nội dung 1',
-            type: 'INFO',
-            isRead: false,
+            body: 'Nội dung 1',
+            deepLink: null,
+            readAt: null,
             createdAt: new Date().toISOString(),
           },
         ];
         if (unreadCount > 1) {
           items.push({
-            id: 'n2',
-            recipientUserId: '00000000-0000-4000-8000-000000000101',
+            notificationId: 'n2',
+            notificationType: 'QUEUE_CALLED',
             title: 'Thông báo mới SSE',
-            message: 'Đến lượt khám',
-            type: 'QUEUE_CALLED',
-            isRead: false,
+            body: 'Đến lượt khám',
+            deepLink: null,
+            readAt: null,
             createdAt: new Date().toISOString(),
           });
         }
-        return HttpResponse.json({ items, page: 1, pageSize: 20, total: items.length });
+        return HttpResponse.json({
+          data: { items, page: 0, pageSize: 20, total: items.length },
+          requestId: 'mock-req-notif-sse',
+        });
       }),
       http.get(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets/me`, () => {
         return HttpResponse.json({

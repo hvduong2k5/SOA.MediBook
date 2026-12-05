@@ -62,6 +62,7 @@ import type {
   NotificationChannelConfig,
   NotificationChannelType,
   NotificationDeliveryLog,
+  NotificationDto,
   NotificationTemplateConfig,
   PatchDoctorLeaveRequest,
   PatchDoctorScheduleRequest,
@@ -192,6 +193,18 @@ const mockReminderJobs: ReminderJob[] = mockReminderJobsSeed.map((j) => ({ ...j 
 const mockReminderAttempts: ReminderAttempt[] = mockReminderAttemptsSeed.map((a) => ({ ...a }));
 const mockDeliveryLogs: NotificationDeliveryLog[] = mockDeliveryLogsSeed.map((d) => ({ ...d }));
 const mockNotificationAuditLogs: NotificationAuditLog[] = mockNotificationAuditLogsSeed.map((a) => ({ ...a }));
+
+function toNotificationDto(notification: (typeof mockNotifications)[number]): NotificationDto {
+  return {
+    notificationId: notification.notificationId,
+    notificationType: notification.notificationType,
+    title: notification.title,
+    body: notification.body,
+    deepLink: notification.deepLink,
+    readAt: notification.readAt,
+    createdAt: notification.createdAt,
+  };
+}
 
 const mockIamUsers: IamUserRecord[] = mockIamUsersSeed.map((u) => ({ ...u, roles: [...u.roles], permissions: [...u.permissions] }));
 const mockIamSessions: IamUserSession[] = mockIamSessionsSeed.map((s) => ({ ...s }));
@@ -2888,17 +2901,28 @@ export const handlers = [
       );
     }
     const url = new URL(request.url);
-    const isReadParam = url.searchParams.get('isRead');
-    const items = mockNotifications.filter(
-      (n) =>
-        n.recipientUserId === user.id &&
-        (isReadParam === null || String(n.isRead) === isReadParam),
-    );
+    const pageParam = Number(url.searchParams.get('page') ?? 0);
+    const page = Number.isFinite(pageParam) ? Math.max(0, pageParam) : 0;
+    const pageSizeParam = Number(url.searchParams.get('pageSize') ?? 20);
+    const pageSize = Number.isFinite(pageSizeParam)
+      ? Math.min(100, Math.max(1, pageSizeParam))
+      : 20;
+    const unreadOnly = url.searchParams.get('unreadOnly') === 'true';
+    const notificationType = url.searchParams.get('notificationType');
+    const items = mockNotifications
+      .filter((n) => n.recipientUserId === user.id)
+      .filter((n) => (unreadOnly ? n.readAt === null : true))
+      .filter((n) => (notificationType ? n.notificationType === notificationType : true))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const start = page * pageSize;
     return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
+      data: {
+        items: items.slice(start, start + pageSize).map(toNotificationDto),
+        page,
+        pageSize,
+        total: items.length,
+      },
+      requestId: 'mock-req-notif-list',
     });
   }),
 
@@ -2910,7 +2934,9 @@ export const handlers = [
         { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    const notif = mockNotifications.find((n) => n.id === String(params.notificationId));
+    const notif = mockNotifications.find(
+      (n) => n.notificationId === String(params.notificationId),
+    );
     if (!notif) {
       return HttpResponse.json(
         { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy thông báo.' },
@@ -2923,7 +2949,10 @@ export const handlers = [
         { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    return HttpResponse.json({ data: notif, requestId: 'mock-req-notif-get' });
+    return HttpResponse.json({
+      data: toNotificationDto(notif),
+      requestId: 'mock-req-notif-get',
+    });
   }),
 
   http.post(`${base}/api/v1/notifications/:notificationId/read`, ({ request, params }) => {
@@ -2934,7 +2963,9 @@ export const handlers = [
         { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    const notif = mockNotifications.find((n) => n.id === String(params.notificationId));
+    const notif = mockNotifications.find(
+      (n) => n.notificationId === String(params.notificationId),
+    );
     if (!notif) {
       return HttpResponse.json(
         { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy thông báo.' },
@@ -2947,8 +2978,11 @@ export const handlers = [
         { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    notif.isRead = true;
-    return HttpResponse.json({ data: notif, requestId: 'mock-req-notif-read' });
+    notif.readAt = notif.readAt ?? new Date().toISOString();
+    return HttpResponse.json({
+      data: toNotificationDto(notif),
+      requestId: 'mock-req-notif-read',
+    });
   }),
 
   http.post(`${base}/api/v1/notifications/read-all`, ({ request }) => {
@@ -2959,10 +2993,17 @@ export const handlers = [
         { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
+    let updatedCount = 0;
     for (const n of mockNotifications) {
-      if (n.recipientUserId === user.id) n.isRead = true;
+      if (n.recipientUserId === user.id && n.readAt === null) {
+        n.readAt = new Date().toISOString();
+        updatedCount += 1;
+      }
     }
-    return new HttpResponse(null, { status: 204 });
+    return HttpResponse.json({
+      data: { updatedCount },
+      requestId: 'mock-req-notif-read-all',
+    });
   }),
 
   http.get(`${base}/api/v1/notification-preferences/me`, ({ request }) => {
