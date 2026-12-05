@@ -1988,7 +1988,6 @@ components:
       - queueTicketId
       - patientId
       - doctorId
-      - specialtyId
       - branchId
       - ticketNumber
       - queueDate
@@ -2039,7 +2038,7 @@ components:
           format: uuid
         roomId:
           type: string
-          description: Phòng khám
+          description: Phòng khám (tùy chọn; vắng mặt nếu slot/ticket chưa gán phòng)
           format: uuid
         ticketNumber:
           type: string
@@ -2056,7 +2055,6 @@ components:
       - patientId
       - doctorId
       - branchId
-      - roomId
       - ticketNumber
       - calledAt
       - callSequence
@@ -2110,7 +2108,7 @@ components:
           format: uuid
         roomId:
           type: string
-          description: Phòng
+          description: Phòng (tùy chọn; vắng mặt nếu slot/ticket chưa gán phòng)
           format: uuid
         startedAt:
           type: string
@@ -2121,7 +2119,6 @@ components:
       - patientId
       - doctorId
       - branchId
-      - roomId
       - startedAt
     QueueTicketStartedEvent:
       allOf:
