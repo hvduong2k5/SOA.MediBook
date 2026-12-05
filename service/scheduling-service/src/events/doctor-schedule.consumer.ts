@@ -53,6 +53,11 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
       await channel.assertQueue(c.retryQueue, { durable: true, deadLetterExchange: '', deadLetterRoutingKey: c.queue });
       await channel.assertQueue(c.deadLetterQueue, { durable: true });
       await channel.prefetch(c.prefetch);
+      if (this.stopping) {
+        // The app shut down while the channel was being set up: onModuleDestroy saw no connection to close.
+        await connection.close().catch(() => undefined);
+        return;
+      }
       connection.on('error', (err: Error) => this.logger.warn(`schedule consumer connection error: ${err.message}`));
       connection.on('close', () => this.onClosed(connection));
       channel.on('error', (err: Error) => this.logger.warn(`schedule consumer channel error: ${err.message}`));
@@ -72,6 +77,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
     try {
       await this.start();
     } catch (err) {
+      if (this.stopping) return; // Shutdown closed the connection mid-start: nothing to retry or report.
       this.logger.warn(`schedule consumer cannot connect (${(err as Error).message}); retrying`);
       this.scheduleReconnect();
     }
