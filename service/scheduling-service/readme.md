@@ -49,6 +49,8 @@ Xem contract tag `Scheduling` và ma trận mục 8.
 - `GET /v1/appointments/{appointmentId}` - chi tiết lịch hẹn.
 - `POST /v1/appointments/{appointmentId}/cancel` - huỷ lịch.
 - `POST /v1/appointments/{appointmentId}/reschedule` - đổi lịch.
+- `GET /api/v1/affected-appointments` - lịch hẹn còn hiệu lực trên slot bị huỷ do bác sĩ đổi/huỷ ca, để quầy (BRANCH) xử lý (#120).
+- `POST /api/v1/affected-appointments/{affectedId}/resolve` - quầy đánh dấu đã xử lý; huỷ hoặc đổi lịch hẹn cũng tự đánh dấu.
 - (TBD) API cho provider xem lịch làm việc, check-in, đánh dấu hoàn tất/no-show.
 
 ## 6. Chống trùng slot
