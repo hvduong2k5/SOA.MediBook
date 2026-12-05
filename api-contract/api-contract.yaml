@@ -336,6 +336,7 @@ paths:
   /api/v1/auth/forgot-password:
     post:
       operationId: forgotPassword
+      x-demo-status: DEFERRED
       summary: Yêu cầu khôi phục mật khẩu
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -400,6 +401,7 @@ paths:
   /api/v1/auth/reset-password:
     post:
       operationId: resetPassword
+      x-demo-status: DEFERRED
       summary: Đặt lại mật khẩu bằng token
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -640,6 +642,7 @@ paths:
   /api/v1/admin/users:
     get:
       operationId: listUsers
+      x-demo-status: DEFERRED
       summary: Liệt kê users
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -749,6 +752,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
     post:
       operationId: createUser
+      x-demo-status: DEFERRED
       summary: Tạo user
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -837,6 +841,7 @@ paths:
   /api/v1/admin/users/{userId}:
     get:
       operationId: getUser
+      x-demo-status: DEFERRED
       summary: Lấy chi tiết user
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -928,6 +933,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
     patch:
       operationId: updateUser
+      x-demo-status: DEFERRED
       summary: Cập nhật user
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1026,6 +1032,7 @@ paths:
   /api/v1/admin/users/{userId}/status:
     patch:
       operationId: setUserStatus
+      x-demo-status: DEFERRED
       summary: Khóa, mở khóa hoặc đổi trạng thái tài khoản
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1124,6 +1131,7 @@ paths:
   /api/v1/admin/roles:
     get:
       operationId: listRoles
+      x-demo-status: DEFERRED
       summary: Liệt kê roles
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1221,6 +1229,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
     post:
       operationId: createRole
+      x-demo-status: DEFERRED
       summary: Tạo role
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1309,6 +1318,7 @@ paths:
   /api/v1/admin/roles/{roleId}:
     get:
       operationId: getRole
+      x-demo-status: DEFERRED
       summary: Lấy chi tiết role
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1400,6 +1410,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
     patch:
       operationId: updateRole
+      x-demo-status: DEFERRED
       summary: Cập nhật role
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1495,6 +1506,365 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /.well-known/jwks.json:
+    get:
+      operationId: getIdentityJwks
+      summary: Get Identity public signing keys
+      description: Public endpoint. Keys use kid; cache according to Cache-Control and
+        retain old keys during rotation.
+      tags:
+      - Identity & Access
+      x-owner-service: Identity & Access Service
+      x-required-permissions: []
+      x-data-scope: PUBLIC
+      x-idempotency-required: false
+      security: []
+      responses:
+        '200':
+          description: Public access-token verification keys.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: public, max-age=300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JwkSet'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/permissions:
+    get:
+      operationId: listPermissions
+      x-demo-status: DEFERRED
+      tags:
+      - Identity & Access
+      x-owner-service: Identity & Access Service
+      x-required-permissions:
+      - permission.read
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      security:
+      - bearerAuth: []
+      summary: List permission
+      x-empty-state: 200 data=[]
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated permission.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Permission'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/users/{userId}/roles:
+    put:
+      operationId: replaceUserRoles
+      x-demo-status: DEFERRED
+      tags:
+      - Identity & Access
+      x-owner-service: Identity & Access Service
+      x-required-permissions:
+      - role.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      security:
+      - bearerAuth: []
+      summary: Replace a user's roles
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - roleIds
+              properties:
+                roleIds:
+                  type: array
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: User roles replaced.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/roles/{roleId}/permissions:
+    put:
+      operationId: replaceRolePermissions
+      x-demo-status: DEFERRED
+      tags:
+      - Identity & Access
+      x-owner-service: Identity & Access Service
+      x-required-permissions:
+      - role.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      security:
+      - bearerAuth: []
+      summary: Replace a role's permissions
+      parameters:
+      - in: path
+        name: roleId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - permissionIds
+              properties:
+                permissionIds:
+                  type: array
+                  uniqueItems: true
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: Role permissions replaced.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/users/{userId}/sessions:
+    get:
+      operationId: listUserSessions
+      x-demo-status: DEFERRED
+      tags:
+      - Identity & Access
+      x-owner-service: Identity & Access Service
+      x-required-permissions:
+      - account.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      security:
+      - bearerAuth: []
+      summary: List a user's sessions
+      x-empty-state: 200 data=[]
+      parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated sessions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Session'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/sessions/{sessionId}:
+    delete:
+      operationId: revokeSession
+      x-demo-status: DEFERRED
+      tags:
+      - Identity & Access
+      x-owner-service: Identity & Access Service
+      x-required-permissions:
+      - account.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      security:
+      - bearerAuth: []
+      summary: Revoke a session
+      parameters:
+      - in: path
+        name: sessionId
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Session revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/identity-audit-logs:
+    get:
+      operationId: listIdentityAuditLogs
+      tags:
+      - Identity & Access
+      x-owner-service: Identity & Access Service
+      x-required-permissions:
+      - audit.identity.read
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      security:
+      - bearerAuth: []
+      summary: List Identity audit logs
+      x-empty-state: 200 data=[]
+      parameters:
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - in: query
+        name: actorUserId
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: targetUserId
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date-time
+      responses:
+        '200':
+          description: Paginated identityauditlog.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - data
+                - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IdentityAuditLog'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/slots/availability:
     get:
       operationId: getSlotAvailability
@@ -18485,6 +18855,174 @@ components:
         averageConsultationMinutes:
           type: integer
           minimum: 1
+    AccessTokenClaims:
+      type: object
+      required: [sub, sid, roles, perms, scopes, iss, aud, exp, iat, jti]
+      properties:
+        sub: { type: string, format: uuid }
+        sid: { type: string, format: uuid }
+        roles: { type: array, items: { type: string } }
+        perms: { type: array, items: { type: string } }
+        scopes: { type: array, items: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] } }
+        branchIds: { type: array, items: { type: string, format: uuid } }
+        iss: { type: string }
+        aud: { oneOf: [{ type: string }, { type: array, items: { type: string } }] }
+        exp: { type: integer, format: int64 }
+        iat: { type: integer, format: int64 }
+        jti: { type: string, format: uuid }
+    JwkSet:
+      type: object
+      required:
+      - keys
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            required:
+            - kid
+            - kty
+            - use
+            - alg
+            properties:
+              kid:
+                type: string
+              kty:
+                type: string
+                enum:
+                - RSA
+                - EC
+              use:
+                type: string
+                enum:
+                - sig
+              alg:
+                type: string
+                enum:
+                - RS256
+                - ES256
+              n:
+                type: string
+              e:
+                type: string
+              crv:
+                type: string
+              x:
+                type: string
+              y:
+                type: string
+    Permission:
+      type: object
+      additionalProperties: false
+      required:
+      - permissionId
+      - permissionCode
+      - permissionName
+      - createdAt
+      properties:
+        permissionId:
+          type: string
+          format: uuid
+        permissionCode:
+          type: string
+          maxLength: 120
+        permissionName:
+          type: string
+          maxLength: 150
+        description:
+          type:
+          - string
+          - 'null'
+        createdAt:
+          type: string
+          format: date-time
+    Session:
+      type: object
+      additionalProperties: false
+      required:
+      - sessionId
+      - userId
+      - status
+      - expiresAt
+      - createdAt
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - REVOKED
+          - EXPIRED
+        ipAddress:
+          type:
+          - string
+          - 'null'
+        userAgent:
+          type:
+          - string
+          - 'null'
+        expiresAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+    IdentityAuditLog:
+      type: object
+      additionalProperties: false
+      required:
+      - auditId
+      - actionCode
+      - outcome
+      - occurredAt
+      properties:
+        auditId:
+          type: integer
+          format: int64
+        actorUserId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        targetUserId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        actionCode:
+          type: string
+          maxLength: 100
+        outcome:
+          type: string
+          enum:
+          - SUCCESS
+          - FAILURE
+        ipAddress:
+          type:
+          - string
+          - 'null'
+        metadata:
+          type: object
+          additionalProperties: true
+        occurredAt:
+          type: string
+          format: date-time
+    User:
+      $ref: '#/components/schemas/Users'
+    Role:
+      $ref: '#/components/schemas/Roles'
+    CurrentAccount:
+      $ref: '#/components/schemas/UserSafe'
     Users:
       type: object
       additionalProperties: false
