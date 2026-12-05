@@ -85,7 +85,10 @@ describe('ReceptionQueueBoardPage (#67)', () => {
   it('hiện empty state từng lane khi không có phiếu', async () => {
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets`, () =>
-        HttpResponse.json({ items: [], page: 1, pageSize: 100, total: 0 }),
+        HttpResponse.json({
+          data: [],
+          meta: { page: 0, size: 100, totalElements: 0, totalPages: 0 },
+        }),
       ),
     );
 

@@ -143,7 +143,7 @@ describe('ReceptionBookingPage (#64)', () => {
     expect(doctorsUrl).toContain(`specialtyId=${SPECIALTY_ID}`);
   });
 
-  it('hiển thị khung giờ, làm mờ slot đã kín và giữ chỗ đúng payload', async () => {
+  it('chỉ hiển thị khung giờ còn chỗ và giữ chỗ đúng payload', async () => {
     const user = userEvent.setup();
     let reserveBody: Record<string, unknown> | null = null;
     let reserveIdemKey: string | null = null;
@@ -173,9 +173,10 @@ describe('ReceptionBookingPage (#64)', () => {
     await chooseServices(user);
 
     const slot0800 = await screen.findByRole('button', { name: /08:00/ });
-    const slot0900 = await screen.findByRole('button', { name: /09:00/ });
-    expect(slot0900).toBeDisabled();
-    expect(slot0900).toHaveTextContent('Đã kín');
+    const slot0830 = await screen.findByRole('button', { name: /08:30/ });
+    expect(slot0830).toBeEnabled();
+    // Contract chỉ trả slot còn chỗ, slot đã kín không xuất hiện trong grid.
+    expect(screen.queryByRole('button', { name: /09:00/ })).not.toBeInTheDocument();
 
     await user.click(slot0800);
 
@@ -218,7 +219,7 @@ describe('ReceptionBookingPage (#64)', () => {
         return HttpResponse.json(
           {
             data: {
-              id: 'apt-test-1',
+              appointmentId: 'apt-test-1',
               appointmentCode: 'APT-20261220-0007',
               patientId: demoPatient.id,
               patientName: demoPatient.fullName,
@@ -226,8 +227,8 @@ describe('ReceptionBookingPage (#64)', () => {
               doctorName: DOCTOR_NAME,
               branchId: BRANCH_ID,
               branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
-              scheduledDate: DATE,
-              startTime: '08:00',
+              slotId: SLOT_ID,
+              scheduledAt: `${DATE}T08:00:00+07:00`,
               endTime: '08:30',
               source: 'RECEPTION',
               status: 'CONFIRMED',
@@ -273,41 +274,31 @@ describe('ReceptionBookingPage (#64)', () => {
       http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () => {
         slotsCalls += 1;
         return HttpResponse.json({
-          items: [
+          data: [
             {
-              slotId: SLOT_ID,
-              doctorId: DOCTOR_ID,
-              branchId: BRANCH_ID,
               date: DATE,
-              startTime: '08:00',
-              endTime: '08:30',
-              remaining: 2,
-              status: 'AVAILABLE',
-            },
-            {
-              slotId: `slot-${DOCTOR_ID}-${DATE}-0830`,
-              doctorId: DOCTOR_ID,
               branchId: BRANCH_ID,
-              date: DATE,
-              startTime: '08:30',
-              endTime: '09:00',
-              remaining: 1,
-              status: 'AVAILABLE',
-            },
-            {
-              slotId: `slot-${DOCTOR_ID}-${DATE}-0900`,
               doctorId: DOCTOR_ID,
-              branchId: BRANCH_ID,
-              date: DATE,
-              startTime: '09:00',
-              endTime: '09:30',
-              remaining: 0,
-              status: 'BOOKED',
+              specialtyId: SPECIALTY_ID,
+              slots: [
+                {
+                  slotId: SLOT_ID,
+                  roomId: null,
+                  startsAt: `${DATE}T08:00:00+07:00`,
+                  endsAt: `${DATE}T08:30:00+07:00`,
+                  remainingCapacity: 2,
+                },
+                {
+                  slotId: `slot-${DOCTOR_ID}-${DATE}-0830`,
+                  roomId: null,
+                  startsAt: `${DATE}T08:30:00+07:00`,
+                  endsAt: `${DATE}T09:00:00+07:00`,
+                  remainingCapacity: 1,
+                },
+              ],
             },
           ],
-          page: 1,
-          pageSize: 100,
-          total: 3,
+          meta: { page: 0, size: 100, totalElements: 1, totalPages: 1 },
         });
       }),
       http.post(`${env.VITE_API_BASE_URL}/api/v1/slot-reservations`, () =>

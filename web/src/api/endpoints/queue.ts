@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client';
 import { generateUuid } from '@/lib/correlation';
-import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import { applyPageParams, normalizePage } from '@/api/pagination';
+import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
   CallNextQueueTicketRequest,
   CheckIn,
@@ -19,20 +20,20 @@ import type {
 } from '@/api/types';
 
 export const queueApi = {
-  listMyQueueTickets(params?: {
+  async listMyQueueTickets(params?: {
     page?: number;
     pageSize?: number;
   }): Promise<PaginatedResponse<QueueTicket>> {
     const search = new URLSearchParams();
-    if (params?.page) search.set('page', String(params.page));
-    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    applyPageParams(search, params);
     const qs = search.toString();
-    return apiClient.get<PaginatedResponse<QueueTicket>>(
+    const res = await apiClient.get<PaginatedData<QueueTicket>>(
       `/api/v1/queue-tickets/me${qs ? `?${qs}` : ''}`,
     );
+    return normalizePage(res);
   },
 
-  listQueueTickets(params?: {
+  async listQueueTickets(params?: {
     branchId?: string;
     doctorId?: string;
     roomId?: string;
@@ -47,12 +48,12 @@ export const queueApi = {
     if (params?.roomId) search.set('roomId', params.roomId);
     if (params?.status) search.set('status', params.status);
     if (params?.date) search.set('date', params.date);
-    if (params?.page) search.set('page', String(params.page));
-    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    applyPageParams(search, params);
     const qs = search.toString();
-    return apiClient.get<PaginatedResponse<QueueTicket>>(
+    const res = await apiClient.get<PaginatedData<QueueTicket>>(
       `/api/v1/queue-tickets${qs ? `?${qs}` : ''}`,
     );
+    return normalizePage(res);
   },
 
   getQueueTicket(queueTicketId: string): Promise<DataEnvelope<QueueTicket>> {
@@ -61,7 +62,7 @@ export const queueApi = {
     );
   },
 
-  listCheckIns(params?: {
+  async listCheckIns(params?: {
     branchId?: string;
     doctorId?: string;
     date?: string;
@@ -73,13 +74,13 @@ export const queueApi = {
     if (params?.branchId) search.set('branchId', params.branchId);
     if (params?.doctorId) search.set('doctorId', params.doctorId);
     if (params?.date) search.set('date', params.date);
-    if (params?.page) search.set('page', String(params.page));
-    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    applyPageParams(search, params);
     if (params?.sort) search.set('sort', params.sort);
     const qs = search.toString();
-    return apiClient.get<PaginatedResponse<CheckIn>>(
+    const res = await apiClient.get<PaginatedData<CheckIn>>(
       `/api/v1/check-ins${qs ? `?${qs}` : ''}`,
     );
+    return normalizePage(res);
   },
 
   checkInPatient(

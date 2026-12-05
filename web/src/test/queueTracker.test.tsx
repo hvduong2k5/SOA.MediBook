@@ -74,7 +74,10 @@ describe('QueueTrackerPage (#60)', () => {
 
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets/me`, () => {
-        return HttpResponse.json({ items: [makeTicket()], page: 1, pageSize: 20, total: 1 });
+        return HttpResponse.json({
+          data: [makeTicket()],
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
+        });
       }),
       http.get(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets/:id`, () => {
         return HttpResponse.json({ data: makeTicket() });

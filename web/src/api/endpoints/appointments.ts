@@ -1,20 +1,89 @@
 import { apiClient } from '@/api/client';
 import { generateUuid } from '@/lib/correlation';
-import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import { formatClockIct, ictDateOf } from '@/lib/clinicTime';
+import { applyPageParams, normalizePage } from '@/api/pagination';
+import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
   Appointment,
+  AppointmentDto,
+  AppointmentHistoryDto,
   AppointmentHistoryEntry,
   CancelAppointmentRequest,
   ConvertSlotReservationRequest,
   CreateAppointmentRequest,
   CreateSlotReservationRequest,
   RescheduleAppointmentRequest,
+  SlotAvailabilityDto,
   SlotAvailabilityItem,
   SlotReservation,
 } from '@/api/types';
 
+/** Map the contract `Appointment` DTO into the UI view model. */
+function toAppointmentView(dto: AppointmentDto): Appointment {
+  return {
+    id: dto.appointmentId,
+    appointmentCode: dto.appointmentCode,
+    patientId: dto.patientId,
+    patientName: dto.patientName,
+    doctorId: dto.doctorId,
+    doctorName: dto.doctorName,
+    specialtyId: dto.specialtyId,
+    specialtyName: dto.specialtyName,
+    branchId: dto.branchId,
+    branchName: dto.branchName,
+    roomId: dto.roomId,
+    roomName: dto.roomName,
+    slotId: dto.slotId,
+    scheduledAt: dto.scheduledAt,
+    scheduledDate: ictDateOf(dto.scheduledAt),
+    startTime: formatClockIct(dto.scheduledAt),
+    endTime: dto.endTime,
+    source: dto.source,
+    reason: dto.reason,
+    status: dto.status,
+    queueTicketId: dto.queueTicketId,
+  };
+}
+
+function toHistoryView(dto: AppointmentHistoryDto): AppointmentHistoryEntry {
+  return {
+    id: dto.historyId,
+    appointmentId: dto.appointmentId,
+    eventType: dto.actionCode,
+    fromStatus: dto.fromStatus,
+    toStatus: dto.toStatus,
+    reason: dto.reason ?? undefined,
+    occurredAt: dto.occurredAt,
+  };
+}
+
+/**
+ * Contract `getSlotAvailability` groups open slots by (date, branch, doctor, specialty).
+ * The UI renders a flat grid, so flatten each group while deriving ICT clock times.
+ */
+function toSlotItems(res: PaginatedData<SlotAvailabilityDto>): PaginatedResponse<SlotAvailabilityItem> {
+  const items: SlotAvailabilityItem[] = [];
+  for (const group of res.data) {
+    for (const slot of group.slots) {
+      items.push({
+        slotId: slot.slotId,
+        doctorId: group.doctorId,
+        branchId: group.branchId,
+        roomId: slot.roomId,
+        date: group.date,
+        startTime: formatClockIct(slot.startsAt),
+        endTime: formatClockIct(slot.endsAt),
+        remaining: slot.remainingCapacity,
+        status: 'AVAILABLE',
+      });
+    }
+  }
+  const page = normalizePage(res);
+  return { ...page, items, total: items.length };
+}
+
 export const appointmentsApi = {
-  listAppointments(params?: {
+  async listAppointments(params?: {
     page?: number;
     pageSize?: number;
     status?: string;
@@ -25,8 +94,7 @@ export const appointmentsApi = {
     to?: string;
   }): Promise<PaginatedResponse<Appointment>> {
     const search = new URLSearchParams();
-    if (params?.page) search.set('page', String(params.page));
-    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    applyPageParams(search, params);
     if (params?.status) search.set('status', params.status);
     if (params?.date) search.set('date', params.date);
     if (params?.patientId) search.set('patientId', params.patientId);
@@ -34,65 +102,75 @@ export const appointmentsApi = {
     if (params?.from) search.set('from', params.from);
     if (params?.to) search.set('to', params.to);
     const qs = search.toString();
-    return apiClient.get<PaginatedResponse<Appointment>>(
+    const res = await apiClient.get<PaginatedData<AppointmentDto>>(
       `/api/v1/appointments${qs ? `?${qs}` : ''}`,
     );
+    const page = normalizePage(res);
+    return { ...page, items: page.items.map(toAppointmentView) };
   },
 
-  getAppointment(appointmentId: string): Promise<DataEnvelope<Appointment>> {
-    return apiClient.get<DataEnvelope<Appointment>>(
+  async getAppointment(appointmentId: string): Promise<DataEnvelope<Appointment>> {
+    const res = await apiClient.get<DataEnvelope<AppointmentDto>>(
       `/api/v1/appointments/${encodeURIComponent(appointmentId)}`,
     );
+    return { ...res, data: toAppointmentView(res.data) };
   },
 
-  listAppointmentHistory(
+  async listAppointmentHistory(
     appointmentId: string,
   ): Promise<PaginatedResponse<AppointmentHistoryEntry>> {
-    return apiClient.get<PaginatedResponse<AppointmentHistoryEntry>>(
+    const res = await apiClient.get<PaginatedData<AppointmentHistoryDto>>(
       `/api/v1/appointments/${encodeURIComponent(appointmentId)}/history`,
     );
+    const page = normalizePage(res);
+    return { ...page, items: page.items.map(toHistoryView) };
   },
 
-  rescheduleAppointment(
+  async rescheduleAppointment(
     appointmentId: string,
     payload: RescheduleAppointmentRequest,
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<Appointment>> {
-    return apiClient.post<DataEnvelope<Appointment>>(
+    const res = await apiClient.post<DataEnvelope<AppointmentDto>>(
       `/api/v1/appointments/${encodeURIComponent(appointmentId)}/reschedule`,
       payload,
       { idempotencyKey },
     );
+    return { ...res, data: toAppointmentView(res.data) };
   },
 
-  cancelAppointment(
+  async cancelAppointment(
     appointmentId: string,
     payload: CancelAppointmentRequest,
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<Appointment>> {
-    return apiClient.post<DataEnvelope<Appointment>>(
+    const res = await apiClient.post<DataEnvelope<AppointmentDto>>(
       `/api/v1/appointments/${encodeURIComponent(appointmentId)}/cancel`,
       payload,
       { idempotencyKey },
     );
+    return { ...res, data: toAppointmentView(res.data) };
   },
 
-  getSlotAvailability(params: {
-    doctorId: string;
+  async getSlotAvailability(params: {
+    doctorId?: string;
     fromDate: string;
     toDate: string;
     branchId?: string;
+    specialtyId?: string;
   }): Promise<PaginatedResponse<SlotAvailabilityItem>> {
     const search = new URLSearchParams({
-      doctorId: params.doctorId,
       fromDate: params.fromDate,
       toDate: params.toDate,
     });
+    if (params.doctorId) search.set('doctorId', params.doctorId);
     if (params.branchId) search.set('branchId', params.branchId);
-    return apiClient.get<PaginatedResponse<SlotAvailabilityItem>>(
+    if (params.specialtyId) search.set('specialtyId', params.specialtyId);
+    const res = await apiClient.get<PaginatedData<SlotAvailabilityDto>>(
       `/api/v1/slots/availability?${search.toString()}`,
       { skipAuth: true },
     );
+    return toSlotItems(res);
   },
 
   createSlotReservation(
@@ -104,24 +182,26 @@ export const appointmentsApi = {
     });
   },
 
-  convertSlotReservation(
+  async convertSlotReservation(
     reservationId: string,
     payload: ConvertSlotReservationRequest = {},
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<Appointment>> {
-    return apiClient.post<DataEnvelope<Appointment>>(
+    const res = await apiClient.post<DataEnvelope<AppointmentDto>>(
       `/api/v1/slot-reservations/${encodeURIComponent(reservationId)}/convert`,
       payload,
       { idempotencyKey },
     );
+    return { ...res, data: toAppointmentView(res.data) };
   },
 
-  createAppointment(
+  async createAppointment(
     payload: CreateAppointmentRequest,
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<Appointment>> {
-    return apiClient.post<DataEnvelope<Appointment>>('/api/v1/appointments', payload, {
+    const res = await apiClient.post<DataEnvelope<AppointmentDto>>('/api/v1/appointments', payload, {
       idempotencyKey,
     });
+    return { ...res, data: toAppointmentView(res.data) };
   },
 };

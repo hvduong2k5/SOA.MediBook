@@ -317,6 +317,11 @@ export type AppointmentStatus =
   | 'NO_SHOW'
   | 'EXPIRED';
 
+/**
+ * UI view model derived from the contract `Appointment`.
+ * `scheduledDate`/`startTime`/`endTime` are display helpers, not wire fields.
+ * Name fields are optional demo enrichment (the contract returns ids only).
+ */
 export interface Appointment {
   id: string;
   appointmentCode?: string;
@@ -324,18 +329,64 @@ export interface Appointment {
   patientName?: string;
   doctorId: string;
   doctorName?: string;
+  specialtyId?: string | null;
   specialtyName?: string;
   branchId: string;
   branchName?: string;
   roomId?: string | null;
   roomName?: string;
-  scheduledDate: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
+  slotId?: string;
+  scheduledAt?: string; // ISO 8601
+  scheduledDate: string; // YYYY-MM-DD (ICT)
+  startTime: string; // HH:mm (ICT)
+  endTime?: string; // HH:mm (ICT) — not part of the contract
   source?: 'ONLINE' | 'RECEPTION';
   reason?: string;
   status: AppointmentStatus;
   queueTicketId?: string | null;
+}
+
+/** Contract `Appointment` DTO. */
+export interface AppointmentDto {
+  appointmentId: string;
+  appointmentCode: string;
+  patientId: string;
+  doctorId: string;
+  branchId: string;
+  roomId?: string | null;
+  specialtyId?: string | null;
+  slotId: string;
+  source: 'ONLINE' | 'RECEPTION';
+  status: AppointmentStatus;
+  scheduledAt: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  queueTicketId?: string | null;
+  createdByUserId?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  /** Demo/mock enrichment only; the contract does not return these. */
+  patientName?: string;
+  doctorName?: string;
+  specialtyName?: string;
+  branchName?: string;
+  roomName?: string;
+  endTime?: string;
+  reason?: string;
+}
+
+/** Contract `AppointmentHistory` DTO. */
+export interface AppointmentHistoryDto {
+  historyId: string;
+  appointmentId: string;
+  actionCode: string;
+  fromStatus?: string | null;
+  toStatus: string;
+  reason?: string | null;
+  actorUserId?: string | null;
+  occurredAt: string;
 }
 
 export interface AppointmentHistoryEntry {
@@ -350,10 +401,7 @@ export interface AppointmentHistoryEntry {
 }
 
 export interface RescheduleAppointmentRequest {
-  slotId: string;
-  scheduledDate: string;
-  startTime: string;
-  endTime: string;
+  newSlotId: string;
   reason?: string;
 }
 
@@ -849,12 +897,31 @@ export interface SlotAvailabilityItem {
   slotId: string;
   doctorId: string;
   branchId: string;
-  date: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
+  roomId?: string | null;
+  date: string; // YYYY-MM-DD (ICT)
+  startTime: string; // HH:mm (ICT)
+  endTime: string; // HH:mm (ICT)
   remaining: number;
   status: 'AVAILABLE' | 'HELD' | 'BOOKED' | 'UNAVAILABLE';
   priceVnd?: number;
+}
+
+/** Contract `AvailableSlot` DTO. */
+export interface AvailableSlotDto {
+  slotId: string;
+  roomId?: string | null;
+  startsAt: string;
+  endsAt: string;
+  remainingCapacity: number;
+}
+
+/** Contract `SlotAvailability` DTO (grouped by date/branch/doctor/specialty). */
+export interface SlotAvailabilityDto {
+  date: string;
+  branchId: string;
+  doctorId: string;
+  specialtyId?: string | null;
+  slots: AvailableSlotDto[];
 }
 
 export interface SlotReservation {

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
+import { appointmentsApi } from '@/api/endpoints/appointments';
 import { catalogApi } from '@/api/endpoints/catalog';
 import { patientsApi } from '@/api/endpoints/patients';
 import { queueApi } from '@/api/endpoints/queue';
@@ -187,15 +188,21 @@ export function ReceptionWalkInPage() {
       }),
   });
 
-  // 4. Get provider availability for capacity warning
+  // 4. Public slot availability (Scheduling) for capacity warning.
   const availabilityQuery = useQuery({
     queryKey: ['reception', 'walkin', 'availability', branchId, today],
     queryFn: () =>
-      catalogApi.getProviderAvailability({
+      appointmentsApi.getSlotAvailability({
         branchId: branchId || undefined,
         fromDate: today,
         toDate: today,
       }),
+    enabled: Boolean(branchId),
+  });
+
+  const roomsQuery = useQuery({
+    queryKey: ['catalog', 'rooms', branchId],
+    queryFn: () => catalogApi.listRooms({ branchId: branchId || undefined }),
     enabled: Boolean(branchId),
   });
 
@@ -227,10 +234,36 @@ export function ReceptionWalkInPage() {
     [doctorsQuery.data?.items],
   );
 
-  const availabilitySlots = useMemo(
-    () => availabilityQuery.data?.items ?? [],
-    [availabilityQuery.data?.items],
+  const roomNameById = useMemo(
+    () => new Map((roomsQuery.data?.items ?? []).map((room) => [room.roomId, room.roomName])),
+    [roomsQuery.data?.items],
   );
+
+  // Contract trả slot lẻ; gộp theo bác sĩ để hiển thị năng lực tiếp nhận.
+  const availabilityByDoctor = useMemo(() => {
+    const map = new Map<
+      string,
+      { doctorId: string; roomId?: string | null; startTime: string; endTime: string; remaining: number }
+    >();
+    for (const slot of availabilityQuery.data?.items ?? []) {
+      const current = map.get(slot.doctorId);
+      if (!current) {
+        map.set(slot.doctorId, {
+          doctorId: slot.doctorId,
+          roomId: slot.roomId,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          remaining: slot.remaining,
+        });
+      } else {
+        current.remaining += slot.remaining;
+        if (slot.startTime < current.startTime) current.startTime = slot.startTime;
+        if (slot.endTime > current.endTime) current.endTime = slot.endTime;
+        if (!current.roomId && slot.roomId) current.roomId = slot.roomId;
+      }
+    }
+    return [...map.values()].sort((a, b) => a.startTime.localeCompare(b.startTime));
+  }, [availabilityQuery.data?.items]);
 
   const queueTickets = useMemo(
     () => queueTicketsQuery.data?.items ?? [],
@@ -253,19 +286,19 @@ export function ReceptionWalkInPage() {
   }, [queueTickets]);
 
   const capacityWarning = useMemo(() => {
-    if (availabilityQuery.isLoading || availabilitySlots.length === 0) {
-      if (availabilityQuery.isSuccess && availabilitySlots.length === 0) {
+    if (availabilityQuery.isLoading || availabilityByDoctor.length === 0) {
+      if (availabilityQuery.isSuccess && availabilityByDoctor.length === 0) {
         return 'Chưa ghi nhận ca mở đặt trước hôm nay tại cơ sở; vẫn có thể tạo phiếu WALK_IN theo chính sách tiếp đón.';
       }
       return null;
     }
 
     if (requestedDoctorId) {
-      const docSlots = availabilitySlots.filter((s) => s.doctorId === requestedDoctorId);
+      const docSlots = availabilityByDoctor.filter((s) => s.doctorId === requestedDoctorId);
       const doc = doctors.find((d) => d.id === requestedDoctorId);
       const waiting = doctorWaitingCounts.get(requestedDoctorId) ?? 0;
-      const totalAvail = docSlots.reduce((sum, s) => sum + s.availableSlots, 0);
-      if (docSlots.length === 0 || totalAvail === 0 || docSlots.every((s) => s.status !== 'OPEN')) {
+      const totalAvail = docSlots.reduce((sum, s) => sum + s.remaining, 0);
+      if (docSlots.length === 0 || totalAvail === 0) {
         return `Bác sĩ ${doc?.fullName ?? ''} đã hết slot đặt trước (${waiting} lượt đang chờ). Chính sách cho phép tiếp tục tạo phiếu WALK_IN ưu tiên 100.`;
       }
       if (waiting >= 3) {
@@ -274,7 +307,7 @@ export function ReceptionWalkInPage() {
       return null;
     }
 
-    const totalAvail = availabilitySlots.reduce((sum, s) => sum + s.availableSlots, 0);
+    const totalAvail = availabilityByDoctor.reduce((sum, s) => sum + s.remaining, 0);
     if (totalAvail <= 2) {
       return `Năng lực tiếp nhận cơ sở sắp đầy (còn ${totalAvail} slot trống). Chính sách cho phép tiếp nhận WALK_IN ưu tiên 100.`;
     }
@@ -282,7 +315,7 @@ export function ReceptionWalkInPage() {
   }, [
     availabilityQuery.isLoading,
     availabilityQuery.isSuccess,
-    availabilitySlots,
+    availabilityByDoctor,
     doctorWaitingCounts,
     doctors,
     requestedDoctorId,
@@ -612,24 +645,23 @@ export function ReceptionWalkInPage() {
               <div className="notifications-pref-heading">Năng lực tiếp nhận hôm nay</div>
               {availabilityQuery.isLoading && <Skeleton height="64px" />}
               {capacityWarning && <Alert tone="warning">{capacityWarning}</Alert>}
-              {availabilitySlots.length > 0 && (
+              {availabilityByDoctor.length > 0 && (
                 <div className="reception-availability-grid">
-                  {availabilitySlots.map((slot) => {
-                    const doc = doctors.find((d) => d.id === slot.doctorId);
-                    const waiting = doctorWaitingCounts.get(slot.doctorId) ?? 0;
+                  {availabilityByDoctor.map((entry) => {
+                    const doc = doctors.find((d) => d.id === entry.doctorId);
+                    const waiting = doctorWaitingCounts.get(entry.doctorId) ?? 0;
+                    const roomName = entry.roomId ? roomNameById.get(entry.roomId) : undefined;
                     return (
-                      <div key={slot.id} className="reception-availability-card">
+                      <div key={entry.doctorId} className="reception-availability-card">
                         <div className="reception-availability-card__top">
                           <strong>{doc?.fullName ?? 'Bác sĩ trực'}</strong>
-                          <StatusBadge
-                            label={slot.status === 'OPEN' ? 'Đang mở' : 'Đầy slot'}
-                            tone={slot.status === 'OPEN' ? 'success' : 'warning'}
-                          />
+                          <StatusBadge label="Đang mở" tone="success" />
                         </div>
                         <div className="reception-availability-card__meta">
-                          <span>{slot.roomName ?? 'Phòng khám'}</span>
+                          <span>{roomName ?? 'Phòng khám'}</span>
                           <span>
-                            {slot.startTime}–{slot.endTime} · Còn {slot.availableSlots}/{slot.totalSlots} slot · {waiting} đang chờ
+                            {entry.startTime}–{entry.endTime} · Còn {entry.remaining} slot ·{' '}
+                            {waiting} đang chờ
                           </span>
                         </div>
                       </div>

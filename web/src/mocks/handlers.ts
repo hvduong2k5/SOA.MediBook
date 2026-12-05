@@ -1,8 +1,12 @@
 import { http, HttpResponse } from 'msw';
 import { env } from '@/lib/env';
 import { generateUuid } from '@/lib/correlation';
+import { ictDateTimeUtc } from '@/lib/clinicTime';
 import type {
   Appointment,
+  AppointmentDto,
+  AppointmentHistoryDto,
+  AppointmentHistoryEntry,
   BookingPolicy,
   Branch,
   CancelAppointmentRequest,
@@ -73,6 +77,7 @@ import type {
   ReminderJob,
   RescheduleAppointmentRequest,
   ServiceAuditLogEntry,
+  SlotAvailabilityDto,
   SlotAvailabilityItem,
   SlotReservation,
   TestOrder,
@@ -402,11 +407,13 @@ function parseSlotId(slotId: string): { doctorId: string; date: string } | null 
 function buildMockSlots(doctorId: string, date: string): SlotAvailabilityItem[] {
   const doc = mockDoctors.find((d) => d.id === doctorId) ?? mockDoctors[0]!;
   const branchId = doc.branchIds[0] ?? '20000000-0000-4000-8000-000000000001';
+  const roomId = mockRooms.find((room) => room.branchId === branchId)?.roomId;
   return [
     {
       slotId: `slot-${doctorId}-${date}-0800`,
       doctorId,
       branchId,
+      roomId,
       date,
       startTime: '08:00',
       endTime: '08:30',
@@ -418,6 +425,7 @@ function buildMockSlots(doctorId: string, date: string): SlotAvailabilityItem[] 
       slotId: `slot-${doctorId}-${date}-0830`,
       doctorId,
       branchId,
+      roomId,
       date,
       startTime: '08:30',
       endTime: '09:00',
@@ -429,6 +437,7 @@ function buildMockSlots(doctorId: string, date: string): SlotAvailabilityItem[] 
       slotId: `slot-${doctorId}-${date}-0900`,
       doctorId,
       branchId,
+      roomId,
       date,
       startTime: '09:00',
       endTime: '09:30',
@@ -437,6 +446,56 @@ function buildMockSlots(doctorId: string, date: string): SlotAvailabilityItem[] 
       priceVnd: 250000,
     },
   ];
+}
+
+function pageMeta(page: number, size: number, total: number) {
+  return {
+    page,
+    size,
+    totalElements: total,
+    totalPages: size > 0 ? Math.ceil(total / size) : 0,
+  };
+}
+
+/**
+ * Serialize the UI-shaped mock appointment into the contract `Appointment` DTO.
+ * Name/endTime fields are demo enrichment (tolerated extras), not contract fields.
+ */
+function toAppointmentDto(apt: Appointment): AppointmentDto {
+  return {
+    appointmentId: apt.id,
+    appointmentCode:
+      apt.appointmentCode ?? `APT-${apt.scheduledDate.replaceAll('-', '')}-${apt.id.slice(-4)}`,
+    patientId: apt.patientId,
+    doctorId: apt.doctorId,
+    branchId: apt.branchId,
+    roomId: apt.roomId ?? null,
+    specialtyId: apt.specialtyId ?? null,
+    slotId: apt.slotId ?? `slot-${apt.doctorId}-${apt.scheduledDate}-0000`,
+    source: apt.source ?? 'ONLINE',
+    status: apt.status,
+    scheduledAt: ictDateTimeUtc(apt.scheduledDate, apt.startTime),
+    queueTicketId: apt.queueTicketId ?? null,
+    patientName: apt.patientName,
+    doctorName: apt.doctorName,
+    specialtyName: apt.specialtyName,
+    branchName: apt.branchName,
+    roomName: apt.roomName,
+    endTime: apt.endTime,
+    reason: apt.reason,
+  };
+}
+
+function toAppointmentHistoryDto(entry: AppointmentHistoryEntry): AppointmentHistoryDto {
+  return {
+    historyId: entry.id,
+    appointmentId: entry.appointmentId,
+    actionCode: entry.eventType,
+    fromStatus: entry.fromStatus,
+    toStatus: entry.toStatus,
+    reason: entry.reason,
+    occurredAt: entry.occurredAt,
+  };
 }
 
 /**
@@ -1794,8 +1853,8 @@ export const handlers = [
     const branchId = url.searchParams.get('branchId');
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
-    const page = Number(url.searchParams.get('page') ?? '1');
-    const pageSize = Number(url.searchParams.get('pageSize') ?? '20');
+    const page = Number(url.searchParams.get('page') ?? '0');
+    const size = Number(url.searchParams.get('size') ?? '20');
 
     if (patientId && user.roles.includes('RECEPTIONIST')) {
       const profile = mockPatientProfiles.find((p) => p.id === patientId);
@@ -1819,14 +1878,13 @@ export const handlers = [
         (!fromDate || a.scheduledDate >= fromDate) &&
         (!toDate || a.scheduledDate <= toDate),
     );
-    const start = (Math.max(1, page) - 1) * pageSize;
-    const items = filtered.slice(start, start + pageSize);
+    const start = Math.max(0, page) * size;
+    const items = filtered.slice(start, start + size);
 
     return HttpResponse.json({
-      items,
-      page,
-      pageSize,
-      total: filtered.length,
+      data: items.map(toAppointmentDto),
+      meta: pageMeta(Math.max(0, page), size, filtered.length),
+      requestId: 'mock-req-apt-list',
     });
   }),
 
@@ -1851,7 +1909,7 @@ export const handlers = [
         { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    return HttpResponse.json({ data: apt, requestId: 'mock-req-apt-get' });
+    return HttpResponse.json({ data: toAppointmentDto(apt), requestId: 'mock-req-apt-get' });
   }),
 
   http.get(`${base}/api/v1/appointments/:appointmentId/history`, ({ request, params }) => {
@@ -1877,7 +1935,11 @@ export const handlers = [
       );
     }
     const items = mockAppointmentHistory.filter((h) => h.appointmentId === appointmentId);
-    return HttpResponse.json({ items, page: 1, pageSize: 50, total: items.length });
+    return HttpResponse.json({
+      data: items.map(toAppointmentHistoryDto),
+      meta: pageMeta(0, 50, items.length),
+      requestId: 'mock-req-apt-history',
+    });
   }),
 
   http.post(
@@ -1905,9 +1967,22 @@ export const handlers = [
         );
       }
       const body = (await request.json()) as RescheduleAppointmentRequest;
-      apt.scheduledDate = body.scheduledDate;
-      apt.startTime = body.startTime;
-      apt.endTime = body.endTime;
+      if (!body.newSlotId) {
+        return problemResponse(422, 'VALIDATION_ERROR', 'Vui lòng chọn khung giờ mới.', [
+          { field: 'newSlotId', message: 'Bắt buộc chọn slot mới.' },
+        ]);
+      }
+      const parsed = parseSlotId(body.newSlotId);
+      const targetSlot = parsed
+        ? buildMockSlots(parsed.doctorId, parsed.date).find((s) => s.slotId === body.newSlotId)
+        : undefined;
+      if (!targetSlot || targetSlot.status !== 'AVAILABLE' || targetSlot.remaining <= 0) {
+        return problemResponse(409, 'SLOT_ALREADY_BOOKED', 'Khung giờ mới không còn trống.');
+      }
+      apt.scheduledDate = targetSlot.date;
+      apt.startTime = targetSlot.startTime;
+      apt.endTime = targetSlot.endTime;
+      apt.slotId = targetSlot.slotId;
       mockAppointmentHistory.push({
         id: `hist-${Date.now()}`,
         appointmentId,
@@ -1918,7 +1993,10 @@ export const handlers = [
         reason: body.reason,
         occurredAt: new Date().toISOString(),
       });
-      return HttpResponse.json({ data: apt, requestId: 'mock-req-apt-reschedule' });
+      return HttpResponse.json({
+        data: toAppointmentDto(apt),
+        requestId: 'mock-req-apt-reschedule',
+      });
     },
   ),
 
@@ -1963,7 +2041,7 @@ export const handlers = [
       reason: body.reason.trim(),
       occurredAt: new Date().toISOString(),
     });
-    return HttpResponse.json({ data: apt, requestId: 'mock-req-apt-cancel' });
+    return HttpResponse.json({ data: toAppointmentDto(apt), requestId: 'mock-req-apt-cancel' });
   }),
 
   http.get(`${base}/api/v1/queue-tickets/me`, ({ request }) => {
@@ -1976,10 +2054,9 @@ export const handlers = [
     }
     const items = mockQueueTickets.filter((t) => t.patientId === user.patientId);
     return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
+      data: items,
+      meta: pageMeta(0, 20, items.length),
+      requestId: 'mock-req-queue-me',
     });
   }),
 
@@ -2035,8 +2112,8 @@ export const handlers = [
     const roomId = url.searchParams.get('roomId');
     const status = url.searchParams.get('status');
     const date = url.searchParams.get('date');
-    const page = Number(url.searchParams.get('page') ?? '1');
-    const pageSize = Number(url.searchParams.get('pageSize') ?? '20');
+    const page = Number(url.searchParams.get('page') ?? '0');
+    const size = Number(url.searchParams.get('size') ?? '20');
 
     const items = allQueueTickets()
       .filter((ticket) => {
@@ -2056,12 +2133,11 @@ export const handlers = [
           (!date || localDateOf(ticket.checkedInAt) === date),
       )
       .sort(compareQueueTickets);
-    const start = (Math.max(1, page) - 1) * pageSize;
+    const start = Math.max(0, page) * size;
     return HttpResponse.json({
-      items: items.slice(start, start + pageSize),
-      page,
-      pageSize,
-      total: items.length,
+      data: items.slice(start, start + size),
+      meta: pageMeta(Math.max(0, page), size, items.length),
+      requestId: 'mock-req-queue-list',
     });
   }),
 
@@ -2351,8 +2427,8 @@ export const handlers = [
     const doctorId = url.searchParams.get('doctorId');
     const date = url.searchParams.get('date');
     const sort = url.searchParams.get('sort') ?? 'checkedInAt,asc';
-    const page = Number(url.searchParams.get('page') ?? '1');
-    const pageSize = Number(url.searchParams.get('pageSize') ?? '20');
+    const page = Number(url.searchParams.get('page') ?? '0');
+    const size = Number(url.searchParams.get('size') ?? '20');
 
     const items = mockCheckIns
       .filter((checkIn) => {
@@ -2368,12 +2444,11 @@ export const handlers = [
           new Date(a.checkedInAt).getTime() - new Date(b.checkedInAt).getTime();
         return sort.endsWith('desc') ? -delta : delta;
       });
-    const start = (Math.max(1, page) - 1) * pageSize;
+    const start = Math.max(0, page) * size;
     return HttpResponse.json({
-      items: items.slice(start, start + pageSize),
-      page,
-      pageSize,
-      total: items.length,
+      data: items.slice(start, start + size),
+      meta: pageMeta(Math.max(0, page), size, items.length),
+      requestId: 'mock-req-checkin-list',
     });
   }),
 
@@ -4449,19 +4524,52 @@ export const handlers = [
 
   http.get(`${base}/api/v1/slots/availability`, ({ request }) => {
     const url = new URL(request.url);
-    const doctorId = url.searchParams.get('doctorId') ?? '40000000-0000-4000-8000-000000000001';
+    const doctorId = url.searchParams.get('doctorId');
     const branchId = url.searchParams.get('branchId');
+    const specialtyId = url.searchParams.get('specialtyId');
     const single = url.searchParams.get('date');
-    const fromDate = url.searchParams.get('fromDate') ?? single ?? new Date().toISOString().slice(0, 10);
+    const fromDate =
+      url.searchParams.get('fromDate') ?? single ?? new Date().toISOString().slice(0, 10);
     const toDate = url.searchParams.get('toDate') ?? single ?? fromDate;
-    const items = listDatesInclusive(fromDate, toDate).flatMap((date) =>
-      buildMockSlots(doctorId, date).filter((slot) => !branchId || slot.branchId === branchId),
+    const page = Math.max(0, Number(url.searchParams.get('page') ?? '0'));
+    const size = Number(url.searchParams.get('size') ?? '100');
+
+    const doctors = mockDoctors.filter(
+      (doc) =>
+        (!doctorId || doc.id === doctorId) &&
+        (!branchId || doc.branchIds.includes(branchId)) &&
+        (!specialtyId || doc.specialtyIds.includes(specialtyId)),
     );
+
+    // Contract: group open slots by (date, doctor); only OPEN slots with capacity > 0.
+    const groups: SlotAvailabilityDto[] = [];
+    for (const date of listDatesInclusive(fromDate, toDate)) {
+      for (const doc of doctors) {
+        const slots = buildMockSlots(doc.id, date)
+          .filter((slot) => slot.status === 'AVAILABLE' && slot.remaining > 0)
+          .map((slot) => ({
+            slotId: slot.slotId,
+            roomId: slot.roomId ?? null,
+            startsAt: ictDateTimeUtc(date, slot.startTime),
+            endsAt: ictDateTimeUtc(date, slot.endTime),
+            remainingCapacity: slot.remaining,
+          }));
+        if (slots.length === 0) continue;
+        groups.push({
+          date,
+          branchId: doc.branchIds[0] ?? '20000000-0000-4000-8000-000000000001',
+          doctorId: doc.id,
+          specialtyId: doc.specialtyIds[0] ?? null,
+          slots,
+        });
+      }
+    }
+
+    const start = page * size;
     return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 100,
-      total: items.length,
+      data: groups.slice(start, start + size),
+      meta: pageMeta(page, size, groups.length),
+      requestId: 'mock-req-slot-availability',
     });
   }),
 
@@ -4542,7 +4650,10 @@ export const handlers = [
       const idemKey = request.headers.get('idempotency-key');
       if (idemKey && mockIdempotencyCache.has(`conv:${idemKey}`)) {
         return HttpResponse.json(
-          { data: mockIdempotencyCache.get(`conv:${idemKey}`), requestId: 'mock-req-conv-idem' },
+          {
+            data: toAppointmentDto(mockIdempotencyCache.get(`conv:${idemKey}`) as Appointment),
+            requestId: 'mock-req-conv-idem',
+          },
           { status: 201 },
         );
       }
@@ -4579,6 +4690,8 @@ export const handlers = [
         doctorId,
         doctorName: doc?.fullName ?? 'Bác sĩ',
         branchId: doc?.branchIds[0] ?? '20000000-0000-4000-8000-000000000001',
+        roomId: slotInfo?.roomId ?? null,
+        slotId: reservation.slotId,
         scheduledDate: date,
         startTime: reservation.startTime ?? slotInfo?.startTime ?? '08:00',
         endTime: reservation.endTime ?? slotInfo?.endTime ?? '08:30',
@@ -4591,7 +4704,7 @@ export const handlers = [
       if (idemKey) mockIdempotencyCache.set(`conv:${idemKey}`, appointment);
 
       return HttpResponse.json(
-        { data: appointment, requestId: 'mock-req-reservation-convert' },
+        { data: toAppointmentDto(appointment), requestId: 'mock-req-reservation-convert' },
         { status: 201 },
       );
     },
@@ -4609,7 +4722,10 @@ export const handlers = [
     const idemKey = request.headers.get('idempotency-key');
     if (idemKey && mockIdempotencyCache.has(`apt:${idemKey}`)) {
       return HttpResponse.json(
-        { data: mockIdempotencyCache.get(`apt:${idemKey}`), requestId: 'mock-req-apt-idem' },
+        {
+          data: toAppointmentDto(mockIdempotencyCache.get(`apt:${idemKey}`) as Appointment),
+          requestId: 'mock-req-apt-idem',
+        },
         { status: 201 },
       );
     }
@@ -4709,7 +4825,10 @@ export const handlers = [
     }
     mockAppointments.push(appointment);
     if (idemKey) mockIdempotencyCache.set(`apt:${idemKey}`, appointment);
-    return HttpResponse.json({ data: appointment, requestId: 'mock-req-apt-create' }, { status: 201 });
+    return HttpResponse.json(
+      { data: toAppointmentDto(appointment), requestId: 'mock-req-apt-create' },
+      { status: 201 },
+    );
   }),
 
   // --- Admin IAM (F022 — #84) ---
@@ -4886,8 +5005,7 @@ export const handlers = [
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (
       !user.roles.includes('ADMIN') ||
-      (!user.permissions.includes('scheduling.admin') &&
-        !user.permissions.includes('booking_policy.manage'))
+      !user.permissions.includes('booking_policy.manage')
     ) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
@@ -4899,8 +5017,7 @@ export const handlers = [
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (
       !user.roles.includes('ADMIN') ||
-      (!user.permissions.includes('scheduling.admin') &&
-        !user.permissions.includes('booking_policy.manage'))
+      !user.permissions.includes('booking_policy.manage')
     ) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
@@ -4932,8 +5049,7 @@ export const handlers = [
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (
       !user.roles.includes('ADMIN') ||
-      (!user.permissions.includes('scheduling.admin') &&
-        !user.permissions.includes('queue.policy.manage'))
+      !user.permissions.includes('queue.policy.manage')
     ) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
@@ -4945,8 +5061,7 @@ export const handlers = [
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (
       !user.roles.includes('ADMIN') ||
-      (!user.permissions.includes('scheduling.admin') &&
-        !user.permissions.includes('queue.policy.manage'))
+      !user.permissions.includes('queue.policy.manage')
     ) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }

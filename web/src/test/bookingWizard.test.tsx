@@ -79,14 +79,18 @@ describe('BookAppointmentPage wizard (#58)', () => {
           return HttpResponse.json(
             {
               data: {
-                id: 'apt-e2e-1',
+                appointmentId: 'apt-e2e-1',
+                appointmentCode: 'APT-20261201-0001',
                 patientId: '00000000-0000-4000-8000-000000000201',
+                patientName: 'Nguyễn Văn Demo',
                 doctorId: '40000000-0000-4000-8000-000000000001',
                 doctorName: 'BS. CKII Nguyễn Minh An',
                 branchId: '20000000-0000-4000-8000-000000000001',
-                scheduledDate: '2026-12-01',
-                startTime: '08:00',
+                branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+                slotId: 'slot-1',
+                scheduledAt: '2026-12-01T08:00:00+07:00',
                 endTime: '08:30',
+                source: 'ONLINE',
                 status: 'CONFIRMED',
               },
             },
@@ -153,21 +157,24 @@ describe('BookAppointmentPage wizard (#58)', () => {
       http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () => {
         slotFetches += 1;
         return HttpResponse.json({
-          items: [
+          data: [
             {
-              slotId: 'slot-conflict',
-              doctorId: '40000000-0000-4000-8000-000000000001',
-              branchId: '20000000-0000-4000-8000-000000000001',
               date: '2026-12-01',
-              startTime: '08:00',
-              endTime: '08:30',
-              remaining: 1,
-              status: 'AVAILABLE',
+              branchId: '20000000-0000-4000-8000-000000000001',
+              doctorId: '40000000-0000-4000-8000-000000000001',
+              specialtyId: '30000000-0000-4000-8000-000000000001',
+              slots: [
+                {
+                  slotId: 'slot-conflict',
+                  roomId: null,
+                  startsAt: '2026-12-01T08:00:00+07:00',
+                  endsAt: '2026-12-01T08:30:00+07:00',
+                  remainingCapacity: 1,
+                },
+              ],
             },
           ],
-          page: 1,
-          pageSize: 50,
-          total: 1,
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
         });
       }),
       http.post(`${env.VITE_API_BASE_URL}/api/v1/slot-reservations`, () => {

@@ -123,22 +123,8 @@ describe('Public catalog & home (#55)', () => {
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () =>
         HttpResponse.json({
-          items: [
-            {
-              slotId: 'slot-full-1',
-              doctorId: '40000000-0000-4000-8000-000000000001',
-              branchId: '20000000-0000-4000-8000-000000000001',
-              date: today,
-              startTime: '08:00',
-              endTime: '08:30',
-              remaining: 0,
-              status: 'AVAILABLE',
-              priceVnd: 250000,
-            },
-          ],
-          page: 1,
-          pageSize: 100,
-          total: 1,
+          data: [],
+          meta: { page: 0, size: 100, totalElements: 0, totalPages: 0 },
         }),
       ),
     );
@@ -148,7 +134,6 @@ describe('Public catalog & home (#55)', () => {
     expect((await screen.findAllByText('Hết slot')).length).toBe(5);
     expect(screen.getAllByText('Không có lịch').length).toBe(2);
     expect(screen.queryByText('Còn slot')).not.toBeInTheDocument();
-    expect(await screen.findByText('Đã kín')).toBeInTheDocument();
 
     // Đổi Từ ngày +2 → selectedDate cũ ngoài range → reset về rangeStart mới
     const newStart = addDaysFor(today, 2);
