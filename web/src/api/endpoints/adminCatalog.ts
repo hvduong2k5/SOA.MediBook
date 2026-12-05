@@ -1,16 +1,33 @@
 import { apiClient } from '@/api/client';
+import {
+  mapCatalogPage,
+  toBranch,
+  toDoctor,
+  toDoctorSpecialty,
+  toHospital,
+  toMedicalService,
+  toRoom,
+  toSpecialty,
+} from '@/api/catalogMappers';
 import { generateUuid } from '@/lib/correlation';
-import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
   Branch,
+  BranchDto,
   Doctor,
   DoctorAssignment,
+  DoctorDto,
   DoctorSpecialty,
+  DoctorSpecialtyDto,
   Hospital,
+  HospitalDto,
   MedicalService,
+  MedicalServiceDto,
   Room,
+  RoomDto,
   ServicePrice,
   Specialty,
+  SpecialtyDto,
 } from '@/api/types';
 
 function toQuery(params?: Record<string, string | number | boolean | undefined>): string {
@@ -27,15 +44,22 @@ function toQuery(params?: Record<string, string | number | boolean | undefined>)
 
 export const adminCatalogApi = {
   // 1-4: Hospitals
-  listHospitals(params?: { keyword?: string }): Promise<PaginatedResponse<Hospital>> {
-    return apiClient.get<PaginatedResponse<Hospital>>(
-      `/api/v1/provider/hospitals${toQuery({ includeInactive: true, keyword: params?.keyword, pageSize: 100 })}`,
+  async listHospitals(params?: { keyword?: string }): Promise<PaginatedResponse<Hospital>> {
+    const res = await apiClient.get<PaginatedData<HospitalDto>>(
+      `/api/v1/provider/hospitals${toQuery({
+        includeInactive: true,
+        keyword: params?.keyword,
+        page: 0,
+        size: 100,
+      })}`,
     );
+    return mapCatalogPage(res, toHospital);
   },
-  getHospital(hospitalId: string): Promise<DataEnvelope<Hospital>> {
-    return apiClient.get<DataEnvelope<Hospital>>(
+  async getHospital(hospitalId: string): Promise<DataEnvelope<Hospital>> {
+    const res = await apiClient.get<DataEnvelope<HospitalDto>>(
       `/api/v1/provider/hospitals/${encodeURIComponent(hospitalId)}`,
     );
+    return { ...res, data: toHospital(res.data) };
   },
   createHospital(
     body: { code: string; name: string; status?: 'ACTIVE' | 'INACTIVE' },
@@ -56,20 +80,26 @@ export const adminCatalogApi = {
   },
 
   // 5-8: Branches
-  listBranches(params?: { hospitalId?: string; keyword?: string }): Promise<PaginatedResponse<Branch>> {
-    return apiClient.get<PaginatedResponse<Branch>>(
+  async listBranches(params?: {
+    hospitalId?: string;
+    keyword?: string;
+  }): Promise<PaginatedResponse<Branch>> {
+    const res = await apiClient.get<PaginatedData<BranchDto>>(
       `/api/v1/provider/branches${toQuery({
         includeInactive: true,
         hospitalId: params?.hospitalId,
         keyword: params?.keyword,
-        pageSize: 100,
+        page: 0,
+        size: 100,
       })}`,
     );
+    return mapCatalogPage(res, toBranch);
   },
-  getBranch(branchId: string): Promise<DataEnvelope<Branch>> {
-    return apiClient.get<DataEnvelope<Branch>>(
+  async getBranch(branchId: string): Promise<DataEnvelope<Branch>> {
+    const res = await apiClient.get<DataEnvelope<BranchDto>>(
       `/api/v1/provider/branches/${encodeURIComponent(branchId)}`,
     );
+    return { ...res, data: toBranch(res.data) };
   },
   createBranch(
     body: {
@@ -104,19 +134,22 @@ export const adminCatalogApi = {
   },
 
   // 9-12: Specialties
-  listSpecialties(params?: { keyword?: string }): Promise<PaginatedResponse<Specialty>> {
-    return apiClient.get<PaginatedResponse<Specialty>>(
+  async listSpecialties(params?: { keyword?: string }): Promise<PaginatedResponse<Specialty>> {
+    const res = await apiClient.get<PaginatedData<SpecialtyDto>>(
       `/api/v1/provider/specialties${toQuery({
         includeInactive: true,
         keyword: params?.keyword,
-        pageSize: 100,
+        page: 0,
+        size: 100,
       })}`,
     );
+    return mapCatalogPage(res, toSpecialty);
   },
-  getSpecialty(specialtyId: string): Promise<DataEnvelope<Specialty>> {
-    return apiClient.get<DataEnvelope<Specialty>>(
+  async getSpecialty(specialtyId: string): Promise<DataEnvelope<Specialty>> {
+    const res = await apiClient.get<DataEnvelope<SpecialtyDto>>(
       `/api/v1/provider/specialties/${encodeURIComponent(specialtyId)}`,
     );
+    return { ...res, data: toSpecialty(res.data) };
   },
   createSpecialty(
     body: { code: string; name: string; description?: string; status?: 'ACTIVE' | 'INACTIVE' },
@@ -137,15 +170,20 @@ export const adminCatalogApi = {
   },
 
   // 13-15: Rooms
-  listRooms(params?: { branchId?: string; keyword?: string }): Promise<PaginatedResponse<Room>> {
-    return apiClient.get<PaginatedResponse<Room>>(
+  async listRooms(params?: {
+    branchId?: string;
+    keyword?: string;
+  }): Promise<PaginatedResponse<Room>> {
+    const res = await apiClient.get<PaginatedData<RoomDto>>(
       `/api/v1/provider/rooms${toQuery({
         includeInactive: true,
         branchId: params?.branchId,
         keyword: params?.keyword,
+        page: 0,
         size: 100,
       })}`,
     );
+    return mapCatalogPage(res, toRoom);
   },
   createRoom(
     body: {
@@ -180,20 +218,22 @@ export const adminCatalogApi = {
   },
 
   // 16-20: Doctors & Doctor Specialties
-  listDoctors(params?: {
+  async listDoctors(params?: {
     branchId?: string;
     specialtyId?: string;
     keyword?: string;
   }): Promise<PaginatedResponse<Doctor>> {
-    return apiClient.get<PaginatedResponse<Doctor>>(
+    const res = await apiClient.get<PaginatedData<DoctorDto>>(
       `/api/v1/provider/doctors${toQuery({
         includeInactive: true,
         branchId: params?.branchId,
         specialtyId: params?.specialtyId,
         keyword: params?.keyword,
-        pageSize: 100,
+        page: 0,
+        size: 100,
       })}`,
     );
+    return mapCatalogPage(res, toDoctor);
   },
   createDoctor(
     body: {
@@ -228,10 +268,11 @@ export const adminCatalogApi = {
       body,
     );
   },
-  listDoctorSpecialties(doctorId: string): Promise<PaginatedResponse<DoctorSpecialty>> {
-    return apiClient.get<PaginatedResponse<DoctorSpecialty>>(
+  async listDoctorSpecialties(doctorId: string): Promise<PaginatedResponse<DoctorSpecialty>> {
+    const res = await apiClient.get<PaginatedData<DoctorSpecialtyDto>>(
       `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}/specialties`,
     );
+    return mapCatalogPage(res, toDoctorSpecialty);
   },
   replaceDoctorSpecialties(
     doctorId: string,
@@ -294,18 +335,20 @@ export const adminCatalogApi = {
   },
 
   // 25-27: Medical Services
-  listMedicalServices(params?: {
+  async listMedicalServices(params?: {
     specialtyId?: string;
     keyword?: string;
   }): Promise<PaginatedResponse<MedicalService>> {
-    return apiClient.get<PaginatedResponse<MedicalService>>(
+    const res = await apiClient.get<PaginatedData<MedicalServiceDto>>(
       `/api/v1/provider/medical-services${toQuery({
         includeInactive: true,
         specialtyId: params?.specialtyId,
         keyword: params?.keyword,
-        pageSize: 100,
+        page: 0,
+        size: 100,
       })}`,
     );
+    return mapCatalogPage(res, toMedicalService);
   },
   createMedicalService(
     body: {

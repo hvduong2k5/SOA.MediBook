@@ -115,23 +115,21 @@ describe('ReceptionBookingPage (#64)', () => {
         const url = new URL(request.url);
         const specialtyId = url.searchParams.get('specialtyId');
         const branchId = url.searchParams.get('branchId');
+        const matched = specialtyId === SPECIALTY_ID && branchId === BRANCH_ID;
         return HttpResponse.json({
-          items:
-            specialtyId === SPECIALTY_ID && branchId === BRANCH_ID
-              ? [
-                  {
-                    id: DOCTOR_ID,
-                    fullName: DOCTOR_NAME,
-                    title: 'Bác sĩ',
-                    specialtyIds: [SPECIALTY_ID],
-                    branchIds: [BRANCH_ID],
-                    status: 'ACTIVE',
-                  },
-                ]
-              : [],
-          page: 1,
-          pageSize: 50,
-          total: 0,
+          data: matched
+            ? [
+                {
+                  doctorId: DOCTOR_ID,
+                  doctorCode: 'DOC-1',
+                  firstName: DOCTOR_NAME,
+                  lastName: '',
+                  displayName: DOCTOR_NAME,
+                  workStatus: 'ACTIVE',
+                },
+              ]
+            : [],
+          meta: { page: 0, size: 50, totalElements: matched ? 1 : 0, totalPages: matched ? 1 : 0 },
         });
       }),
     );
