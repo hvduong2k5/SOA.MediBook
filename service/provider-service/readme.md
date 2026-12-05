@@ -39,6 +39,7 @@ Invoke-RestMethod http://127.0.0.1:8083/api/v1/provider/specialties
 | `PROVIDER_JWKS_URL` | Endpoint JWKS do IAM cấp, dùng xác minh RS256. |
 | `PROVIDER_JWKS_JSON` | Public JWKS cho môi trường local/test khi bỏ trống URL. |
 | `PROVIDER_IDENTITY_URL`, `PROVIDER_IDENTITY_SERVICE_TOKEN` | Adapter kiểm tra tài khoản trước khi liên kết `doctors.user_id`. |
+| `PROVIDER_REMINDER_SERVICE_TOKEN` | Bearer token nội bộ của Reminder Service để tra `doctorId` sang IAM `userId`; tối thiểu 32 ký tự. |
 | `PROVIDER_RABBITMQ_URL` | AMQP URL cho worker outbox. |
 | `PROVIDER_CONTRACT_PATH` | Override đường dẫn OpenAPI khi đóng gói khác cấu trúc repo. |
 

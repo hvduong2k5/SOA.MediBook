@@ -27,6 +27,8 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 
 | Operation | Service | Permission | Scope | Success | Empty | Invalid 400/422 | 401 | 403 | 404 | 409 | 429 | Server 500/503 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/internal/patients/{patientId}/account`<br>`getPatientAccountIdentity` | Consumer Service | Service token | Internal | 200 (nullable userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
+| `GET /api/v1/internal/doctors/{doctorId}/account`<br>`getDoctorAccountIdentity` | Provider / Resource Service | Service token | Internal | 200 (nullable userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
 | `POST /api/v1/auth/register`<br>`registerPatient` | Identity & Access Service | PUBLIC | PUBLIC | 201 | — | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/auth/login`<br>`login` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | 400, 422 | ✓ | ✓ | — | — | ✓ | ✓ |
 | `POST /api/v1/auth/refresh`<br>`refreshSession` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | 400, 422 | ✓ | — | — | ✓ | ✓ | ✓ |

@@ -65,6 +65,8 @@ Xem contract tag `Consumers` và ma trận mục 6.
 
 Profile creation writes `consumer.patient.profile.created.v1` to the local outbox in the same database transaction. The publisher confirms delivery to `clinic.events` and retries failed publishes. The event contains distinct `patientId` and Identity `userId` values.
 
+`GET /api/v1/internal/patients/{patientId}/account` is a Reminder-only lookup. It requires `REMINDER_CONSUMER_SERVICE_TOKEN` and returns the linked account ID, or `userId: null` when the profile is not linked.
+
 Configure `CONSUMER_DB_URL` and `IDENTITY_CONSUMER_SERVICE_TOKEN` from `.env.example`, apply `consumer.sql`, then run `npm install` and `npm run start:dev` in this directory.
 - Không dùng dữ liệu bệnh nhân thật trong mock/test.
 
