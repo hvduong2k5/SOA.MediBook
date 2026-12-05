@@ -4365,7 +4365,7 @@ paths:
     get:
       operationId: getQueueWaitTimeStatistics
       summary: Thống kê thời gian chờ hàng đợi
-      description: '**Deferred (OUT, F103)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Tính trên queue ticket có ngày check-in (theo múi giờ phòng khám) trong khoảng `fromDate`–`toDate`: thời gian chờ = `called_at` − `checked_in_at` (chỉ ticket đã được gọi), thời gian khám = `completed_at` − `started_at` (chỉ ticket đã hoàn tất).'
+      description: '**Deferred (OUT, F103)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Tính trên queue ticket có ngày hoạt động của cơ sở (`queueDate`) trong khoảng `fromDate`–`toDate`: thời gian chờ = `called_at` − `checked_in_at` (chỉ ticket đã được gọi), thời gian khám = `completed_at` − `started_at` (chỉ ticket đã hoàn tất).'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -18237,10 +18237,10 @@ components:
         - fromDate
         - toDate
         - ticketsSampled
-        - avgWaitMinutes
+        - averageWaitMinutes
         - p50WaitMinutes
         - p90WaitMinutes
-        - avgServiceMinutes
+        - averageServiceMinutes
       properties:
         fromDate:
           type: string
@@ -18257,7 +18257,7 @@ components:
           type: integer
           minimum: 0
           description: Số ticket đã được gọi (có `called_at`) trong khoảng, dùng để tính thời gian chờ.
-        avgWaitMinutes:
+        averageWaitMinutes:
           type:
             - number
             - 'null'
@@ -18272,7 +18272,7 @@ components:
             - number
             - 'null'
           description: Phân vị 90 của thời gian chờ (phút); null khi ticketsSampled = 0.
-        avgServiceMinutes:
+        averageServiceMinutes:
           type:
             - number
             - 'null'
