@@ -122,6 +122,16 @@ import {
   mockSpecialties,
 } from '@/mocks/fixtures/catalog';
 import {
+  paginateCatalog,
+  toBranchDto,
+  toDoctorDto,
+  toDoctorSpecialtyDto,
+  toHospitalDto,
+  toMedicalServiceDto,
+  toRoomDto,
+  toSpecialtyDto,
+} from '@/mocks/catalogResponses';
+import {
   mockDoctorStatuses,
   mockQueueBoardTickets,
   mockRooms,
@@ -606,12 +616,7 @@ export const handlers = [
         (includeInactive || h.status === 'ACTIVE') &&
         (!keyword || h.name.toLowerCase().includes(keyword) || h.code.toLowerCase().includes(keyword)),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+    return HttpResponse.json(paginateCatalog(items.map(toHospitalDto), url));
   }),
 
   http.get(`${base}/api/v1/provider/hospitals/:hospitalId`, ({ params }) => {
@@ -622,7 +627,7 @@ export const handlers = [
         { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    return HttpResponse.json({ data: item, requestId: 'mock-req-hospital' });
+    return HttpResponse.json({ data: toHospitalDto(item), requestId: 'mock-req-hospital' });
   }),
 
   http.post(`${base}/api/v1/provider/hospitals`, async ({ request }) => {
@@ -671,18 +676,13 @@ export const handlers = [
           b.code.toLowerCase().includes(keyword) ||
           b.address.toLowerCase().includes(keyword)),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+    return HttpResponse.json(paginateCatalog(items.map(toBranchDto), url));
   }),
 
   http.get(`${base}/api/v1/provider/branches/:branchId`, ({ params }) => {
     const item = mockBranches.find((b) => b.id === params.branchId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    return HttpResponse.json({ data: item, requestId: 'mock-req-branch' });
+    return HttpResponse.json({ data: toBranchDto(item), requestId: 'mock-req-branch' });
   }),
 
   http.post(`${base}/api/v1/provider/branches`, async ({ request }) => {
@@ -722,12 +722,7 @@ export const handlers = [
           s.code.toLowerCase().includes(keyword) ||
           (s.description ?? '').toLowerCase().includes(keyword)),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+    return HttpResponse.json(paginateCatalog(items.map(toSpecialtyDto), url));
   }),
 
   http.post(`${base}/api/v1/provider/specialties`, async ({ request }) => {
@@ -765,7 +760,7 @@ export const handlers = [
         { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    return HttpResponse.json({ data: item, requestId: 'mock-req-specialty' });
+    return HttpResponse.json({ data: toSpecialtyDto(item), requestId: 'mock-req-specialty' });
   }),
 
   http.get(`${base}/api/v1/provider/doctors`, ({ request }) => {
@@ -784,12 +779,7 @@ export const handlers = [
           d.fullName.toLowerCase().includes(keyword) ||
           (d.title ?? '').toLowerCase().includes(keyword)),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+    return HttpResponse.json(paginateCatalog(items.map(toDoctorDto), url));
   }),
 
   http.post(`${base}/api/v1/provider/doctors`, async ({ request }) => {
@@ -832,17 +822,14 @@ export const handlers = [
         { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    return HttpResponse.json({ data: item, requestId: 'mock-req-doctor' });
+    return HttpResponse.json({ data: toDoctorDto(item), requestId: 'mock-req-doctor' });
   }),
 
-  http.get(`${base}/api/v1/provider/doctors/:doctorId/specialties`, ({ params }) => {
+  http.get(`${base}/api/v1/provider/doctors/:doctorId/specialties`, ({ request, params }) => {
     const items = mockDoctorSpecialties.filter((item) => item.doctorId === params.doctorId);
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 100,
-      total: items.length,
-    });
+    return HttpResponse.json(
+      paginateCatalog(items.map(toDoctorSpecialtyDto), new URL(request.url)),
+    );
   }),
 
   http.put(`${base}/api/v1/provider/doctors/:doctorId/specialties`, async ({ request, params }) => {
@@ -881,12 +868,7 @@ export const handlers = [
           room.roomName.toLowerCase().includes(keyword) ||
           room.roomCode.toLowerCase().includes(keyword)),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: items.length,
-      total: items.length,
-    });
+    return HttpResponse.json(paginateCatalog(items.map(toRoomDto), url));
   }),
 
   http.post(`${base}/api/v1/provider/rooms`, async ({ request }) => {
@@ -1330,12 +1312,7 @@ export const handlers = [
         (!specialtyId || m.specialtyId === specialtyId) &&
         (!keyword || m.name.toLowerCase().includes(keyword) || m.code.toLowerCase().includes(keyword)),
     );
-    return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
-    });
+    return HttpResponse.json(paginateCatalog(items.map(toMedicalServiceDto), url));
   }),
 
   http.post(`${base}/api/v1/provider/medical-services`, async ({ request }) => {

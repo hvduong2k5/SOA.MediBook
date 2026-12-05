@@ -135,6 +135,99 @@ export interface DoctorSpecialty {
   isPrimary: boolean;
 }
 
+/**
+ * Contract DTOs from `api-contract/api-contract.yaml` (Provider `Hospital resources`).
+ * The UI keeps its own view models above; map DTOs at the API layer.
+ */
+export interface HospitalDto {
+  hospitalId?: string;
+  hospitalCode: string;
+  hospitalName: string;
+  phone?: string;
+  email?: string;
+  website?: string;
+  description?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface BranchDto {
+  branchId?: string;
+  hospitalId: string;
+  branchCode: string;
+  branchName: string;
+  addressLine?: string;
+  ward?: string;
+  district?: string;
+  province?: string;
+  country: string;
+  phone?: string;
+  openingHours: Record<string, unknown>;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SpecialtyDto {
+  specialtyId?: string;
+  specialtyCode: string;
+  specialtyName: string;
+  description?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DoctorDto {
+  doctorId?: string;
+  userId?: string;
+  doctorCode: string;
+  licenseNumber?: string;
+  firstName: string;
+  lastName: string;
+  displayName?: string;
+  academicTitle?: string;
+  qualification?: string;
+  biography?: string;
+  avatarUrl?: string;
+  workStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DoctorSpecialtyDto {
+  doctorId: string;
+  specialtyId: string;
+  isPrimary: boolean;
+  createdAt?: string;
+}
+
+export interface MedicalServiceDto {
+  medicalServiceId?: string;
+  serviceCode: string;
+  specialtyId?: string;
+  serviceName: string;
+  serviceType: string;
+  description?: string;
+  defaultDurationMinutes?: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RoomDto {
+  roomId?: string;
+  branchId: string;
+  roomCode: string;
+  roomName: string;
+  floorLabel?: string;
+  roomType?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type DoctorScheduleStatus = 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
 export type DoctorLeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 

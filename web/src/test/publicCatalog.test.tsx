@@ -168,18 +168,16 @@ describe('Public catalog & home (#55)', () => {
           );
         }
         return HttpResponse.json({
-          items: [
+          data: [
             {
-              id: '30000000-0000-4000-8000-000000000001',
-              code: 'NOI_TQ',
-              name: 'Nội tổng quát',
+              specialtyId: '30000000-0000-4000-8000-000000000001',
+              specialtyCode: 'NOI_TQ',
+              specialtyName: 'Nội tổng quát',
               description: 'Khám sàng lọc',
               status: 'ACTIVE',
             },
           ],
-          page: 1,
-          pageSize: 20,
-          total: 1,
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
         });
       }),
     );
