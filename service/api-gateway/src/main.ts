@@ -2,6 +2,7 @@ import express, { type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import httpProxy from 'http-proxy';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { routeTarget } from './route-target';
 
 const app = express();
 const proxy = httpProxy.createProxyServer({ xfwd: true, changeOrigin: true });
@@ -61,16 +62,6 @@ app.listen(port, () => process.stdout.write(`API Gateway listening on ${port}\n`
 function isPublic(method: string, path: string): boolean {
   if (method === 'GET' && path === '/.well-known/jwks.json') return true;
   return method === 'POST' && ['/api/v1/auth/register', '/api/v1/auth/login', '/api/v1/auth/refresh'].includes(path);
-}
-
-function routeTarget(path: string): string | undefined {
-  if (path === '/.well-known/jwks.json' || path.startsWith('/api/v1/auth/') || path.startsWith('/api/v1/internal/auth/')) return process.env.IDENTITY_SERVICE_URL ?? 'http://localhost:8081';
-  if (path.startsWith('/api/v1/patients')) return process.env.CONSUMER_SERVICE_URL ?? 'http://localhost:8082';
-  if (path.startsWith('/api/v1/provider')) return process.env.PROVIDER_SERVICE_URL;
-  if (path.startsWith('/api/v1/availability') || path.startsWith('/api/v1/appointments')) return process.env.SCHEDULING_SERVICE_URL;
-  if (path.startsWith('/api/v1/clinical')) return process.env.CLINICAL_SERVICE_URL;
-  if (path.startsWith('/api/v1/reminders')) return process.env.REMINDER_SERVICE_URL;
-  return undefined;
 }
 
 function problem(status: number, code: string, detail: string, traceId: string) {
