@@ -4,6 +4,7 @@ import { PatientRegistrationController } from './patient-registration.controller
 import { PatientRegistrationService } from './patient-registration.service';
 import { CONSUMER_DB } from './tokens';
 import { Pool } from 'pg';
+import { PatientProfileOutboxPublisher } from './patient-profile-outbox.publisher';
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true })],
@@ -11,6 +12,7 @@ import { Pool } from 'pg';
   providers: [
     { provide: CONSUMER_DB, useFactory: () => new Pool({ connectionString: process.env.CONSUMER_DB_URL }) },
     PatientRegistrationService,
+    PatientProfileOutboxPublisher,
   ],
 })
 export class AppModule {}

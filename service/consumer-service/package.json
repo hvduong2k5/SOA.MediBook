@@ -6,13 +6,15 @@
     "build": "nest build",
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.12",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.2.12",
     "@nestjs/platform-express": "^11.2.12",
+    "amqplib": "^2.4.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "pg": "^8.16.3",
@@ -24,6 +26,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^24.10.0",
     "@types/pg": "^8.15.5",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3"
   }
 }
