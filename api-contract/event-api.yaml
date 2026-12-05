@@ -1289,8 +1289,10 @@ components:
             aggregateVersion: 1
             data:
               doctorId: 00000000-0000-4000-8000-000000000010
-              branchId: 00000000-0000-4000-8000-000000000010
-              currentStatus: AVAILABLE
+              branchId: 00000000-0000-4000-8000-000000000011
+              roomId: 00000000-0000-4000-8000-000000000012
+              previousStatus: BUSY
+              status: AVAILABLE
               changedAt: '2026-11-21T09:00:00Z'
     MedicalEncounterPublished:
       name: MedicalEncounterPublished
@@ -2361,36 +2363,43 @@ components:
           format: uuid
         branchId:
           type: string
-          description: Cơ sở
+          description: Cơ sở (tùy chọn; vắng mặt nếu trạng thái chưa gắn cơ sở)
+          format: uuid
+        roomId:
+          type: string
+          description: Phòng bác sĩ đang làm việc (tùy chọn; vắng mặt nếu chưa gán phòng)
           format: uuid
         previousStatus:
           type: string
-          description: AVAILABLE/BUSY/ON_BREAK/OFFLINE
+          description: Trạng thái trước (tùy chọn; vắng mặt ở lần ghi trạng thái đầu tiên)
           enum:
           - AVAILABLE
           - BUSY
           - ON_BREAK
           - OFFLINE
-        currentStatus:
+        status:
           type: string
-          description: AVAILABLE/BUSY/ON_BREAK/OFFLINE
+          description: Trạng thái hiện tại AVAILABLE/BUSY/ON_BREAK/OFFLINE
           enum:
           - AVAILABLE
           - BUSY
           - ON_BREAK
           - OFFLINE
+        currentQueueTicketId:
+          type: string
+          description: Lượt bác sĩ đang giữ (CALLED/IN_PROGRESS) (tùy chọn; vắng mặt nếu không giữ lượt nào)
+          format: uuid
         changedAt:
           type: string
           description: Thời điểm đổi
           format: date-time
         changedByUserId:
           type: string
-          description: Người thao tác; null với worker
+          description: Người thao tác (tùy chọn)
           format: uuid
       required:
       - doctorId
-      - branchId
-      - currentStatus
+      - status
       - changedAt
     DoctorOperationalStatusChangedEvent:
       allOf:
