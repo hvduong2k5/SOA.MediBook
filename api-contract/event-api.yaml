@@ -2303,7 +2303,7 @@ components:
           format: uuid
         previousPosition:
           type: integer
-          description: Vị trí trước
+          description: Vị trí trước (tùy chọn; vắng mặt nếu ticket chưa ở hàng chờ, ví dụ ticket CALLED bị đánh dấu trễ)
         newPosition:
           type: integer
           description: Vị trí sau
@@ -2323,7 +2323,6 @@ components:
       - patientId
       - doctorId
       - branchId
-      - previousPosition
       - newPosition
       - reasonCode
       - actorUserId
