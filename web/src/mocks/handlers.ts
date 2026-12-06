@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { env } from '@/lib/env';
 import { generateUuid } from '@/lib/correlation';
-import { ictDateTimeUtc } from '@/lib/clinicTime';
+import { ictDateOf, ictDateTimeUtc } from '@/lib/clinicTime';
 import type {
   Appointment,
   AppointmentDto,
@@ -77,6 +77,7 @@ import type {
   ReminderAttempt,
   ReminderJob,
   RescheduleAppointmentRequest,
+  ScheduleAffectedAppointment,
   ServiceAuditLogEntry,
   SlotAvailabilityDto,
   SlotAvailabilityItem,
@@ -191,6 +192,20 @@ import {
   mockProviderAuditLogsSeed,
   mockSchedulingAuditLogsSeed,
 } from '@/mocks/fixtures/adminAudit';
+import { mockAffectedAppointmentsSeed } from '@/mocks/fixtures/affectedAppointments';
+
+const mockAffectedAppointments: ScheduleAffectedAppointment[] = mockAffectedAppointmentsSeed.map(
+  (item) => ({ ...item }),
+);
+
+function autoResolveAffectedByAppointment(appointmentId: string): void {
+  const now = new Date().toISOString();
+  for (const row of mockAffectedAppointments) {
+    if (row.appointmentId === appointmentId && row.resolvedAt === null) {
+      row.resolvedAt = now;
+    }
+  }
+}
 
 const mockBookingPolicy: BookingPolicy = { ...mockBookingPolicySeed };
 const mockQueuePolicy: QueuePolicy = { ...mockQueuePolicySeed };
@@ -1983,6 +1998,7 @@ export const handlers = [
         reason: body.reason,
         occurredAt: new Date().toISOString(),
       });
+      autoResolveAffectedByAppointment(appointmentId);
       return HttpResponse.json({
         data: toAppointmentDto(apt),
         requestId: 'mock-req-apt-reschedule',
@@ -2031,6 +2047,7 @@ export const handlers = [
       reason: body.reason.trim(),
       occurredAt: new Date().toISOString(),
     });
+    autoResolveAffectedByAppointment(appointmentId);
     return HttpResponse.json({ data: toAppointmentDto(apt), requestId: 'mock-req-apt-cancel' });
   }),
 
@@ -5437,5 +5454,89 @@ export const handlers = [
       return true;
     });
     return HttpResponse.json(paginate(filtered, readPageParams(url)));
+  }),
+
+  // --- Schedule Affected Appointments (#191 / #120) ---
+  http.get(`${base}/api/v1/affected-appointments`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.permissions.includes('appointment.read.all')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const isAdmin = user.roles.includes('ADMIN');
+    const url = new URL(request.url);
+    const branchId = url.searchParams.get('branchId');
+    if (!isAdmin) {
+      if (!user.branchId || (branchId && branchId !== user.branchId)) {
+        return HttpResponse.json(
+          { status: 403, code: 'FORBIDDEN', detail: 'Ngoài phạm vi cơ sở được phân công.' },
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        );
+      }
+    }
+    const doctorId = url.searchParams.get('doctorId');
+    const resolvedParam = url.searchParams.get('resolved');
+    const fromDate = url.searchParams.get('fromDate') ?? '';
+    const toDate = url.searchParams.get('toDate') ?? '';
+    if (fromDate && toDate && toDate < fromDate) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'toDate không được trước fromDate.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const sort = url.searchParams.get('sort') ?? 'detectedAt,desc';
+
+    const filtered = mockAffectedAppointments
+      .filter((item) => {
+        if (!isAdmin && user.branchId && item.branchId !== user.branchId) return false;
+        if (branchId && item.branchId !== branchId) return false;
+        if (doctorId && item.doctorId !== doctorId) return false;
+        if (resolvedParam === 'true' && item.resolvedAt === null) return false;
+        if (resolvedParam === 'false' && item.resolvedAt !== null) return false;
+        const scheduledIctDate = ictDateOf(item.scheduledAt);
+        if (fromDate && scheduledIctDate < fromDate) return false;
+        if (toDate && scheduledIctDate > toDate) return false;
+        return true;
+      })
+      .sort((a, b) =>
+        sort === 'detectedAt,asc'
+          ? a.detectedAt.localeCompare(b.detectedAt)
+          : b.detectedAt.localeCompare(a.detectedAt),
+      );
+
+    const { page, size } = readPageParams(url);
+    const start = page * size;
+    const totalElements = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(totalElements / size));
+    return HttpResponse.json({
+      data: filtered.slice(start, start + size),
+      meta: {
+        page,
+        size,
+        totalElements,
+        totalPages,
+      },
+      requestId: 'mock-req-affected-list',
+    });
+  }),
+
+  http.post(`${base}/api/v1/affected-appointments/:affectedId/resolve`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.permissions.includes('appointment.manage')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const isAdmin = user.roles.includes('ADMIN');
+    const row = mockAffectedAppointments.find((item) => item.affectedId === String(params.affectedId));
+    if (!row || (!isAdmin && row.branchId !== user.branchId)) {
+      return HttpResponse.json(
+        { status: 404, code: 'NOT_FOUND', detail: 'Không tìm thấy lịch hẹn bị ảnh hưởng.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (row.resolvedAt === null) {
+      row.resolvedAt = new Date().toISOString();
+    }
+    return HttpResponse.json({ data: row, requestId: 'mock-req-affected-resolve' });
   }),
 ];

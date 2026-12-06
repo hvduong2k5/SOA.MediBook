@@ -20,6 +20,7 @@ import {
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
+import { AffectedAppointmentsSection } from '@/components/schedule/AffectedAppointmentsSection';
 import { ictDateTimeUtc, ictToday } from '@/lib/clinicTime';
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
@@ -892,11 +893,19 @@ export function AdminSchedulesPage() {
                 Xem danh sách ảnh hưởng
               </Button>
               {conflictsOpen ? (
-                <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
-                  Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ được phát
-                  tới Scheduling Service để đánh dấu xung đột — tuyệt đối không tự động hủy các
-                  confirmed appointment.
-                </Alert>
+                <>
+                  <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
+                    Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ được
+                    phát tới Scheduling Service để đánh dấu xung đột — tuyệt đối không tự động hủy
+                    các confirmed appointment.
+                  </Alert>
+                  <AffectedAppointmentsSection
+                    branchId={filterBranchId || undefined}
+                    doctorId={filterDoctorId || undefined}
+                    canManage={user.permissions.includes('appointment.manage')}
+                    title="Danh sách lịch hẹn bị ảnh hưởng"
+                  />
+                </>
               ) : null}
               <p className="patient-panel__meta">
                 DoctorScheduleChanged phát sự kiện nội bộ; không tự động hủy confirmed appointment.

@@ -1267,3 +1267,15 @@ export interface ServiceAuditLogEntry {
   result: 'SUCCESS' | 'DENIED';
   detail: string;
 }
+
+export interface ScheduleAffectedAppointment {
+  affectedId: string;
+  appointmentId: string;
+  scheduleId: string;
+  branchId: string;
+  doctorId: string;
+  changeType: 'CANCELLED' | 'LEAVE_APPROVED' | 'UPDATED';
+  scheduledAt: string;
+  detectedAt: string;
+  resolvedAt: string | null;
+}
