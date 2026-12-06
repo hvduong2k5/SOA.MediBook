@@ -26,6 +26,7 @@ import {
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
+import { AffectedAppointmentsSection } from '@/components/schedule/AffectedAppointmentsSection';
 import { ictDayRange, isValidSlot, mapBookingError, timeRangesOverlap } from '@/lib/booking';
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
@@ -636,6 +637,15 @@ export function ReceptionBookingPage() {
           )}
         </section>
       </div>
+
+      {user.permissions.includes('appointment.read.all') ? (
+        <AffectedAppointmentsSection
+          branchId={branchId || undefined}
+          canManage={user.permissions.includes('appointment.manage')}
+          allowCancelAction
+          title="Lịch hẹn bị ảnh hưởng do đổi/hủy ca (Chi nhánh)"
+        />
+      ) : null}
 
       {bookedAppointment && (
         <div className="reception-print-sheet" aria-hidden="true">

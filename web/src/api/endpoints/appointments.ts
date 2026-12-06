@@ -13,6 +13,7 @@ import type {
   CreateAppointmentRequest,
   CreateSlotReservationRequest,
   RescheduleAppointmentRequest,
+  ScheduleAffectedAppointment,
   SlotAvailabilityDto,
   SlotAvailabilityItem,
   SlotReservation,
@@ -203,5 +204,39 @@ export const appointmentsApi = {
       idempotencyKey,
     });
     return { ...res, data: toAppointmentView(res.data) };
+  },
+
+  async listAffectedAppointments(params?: {
+    branchId?: string;
+    doctorId?: string;
+    resolved?: boolean;
+    fromDate?: string;
+    toDate?: string;
+    page?: number;
+    size?: number;
+    sort?: 'detectedAt,desc' | 'detectedAt,asc';
+  }): Promise<PaginatedResponse<ScheduleAffectedAppointment>> {
+    const search = new URLSearchParams();
+    if (params?.branchId) search.set('branchId', params.branchId);
+    if (params?.doctorId) search.set('doctorId', params.doctorId);
+    if (params?.resolved !== undefined) search.set('resolved', String(params.resolved));
+    if (params?.fromDate) search.set('fromDate', params.fromDate);
+    if (params?.toDate) search.set('toDate', params.toDate);
+    if (params?.sort) search.set('sort', params.sort);
+    applyPageParams(search, { page: params?.page, pageSize: params?.size ?? 20 });
+    const qs = search.toString();
+    const res = await apiClient.get<PaginatedData<ScheduleAffectedAppointment>>(
+      `/api/v1/affected-appointments${qs ? `?${qs}` : ''}`,
+    );
+    return {
+      ...normalizePage(res),
+      items: res.data,
+    };
+  },
+
+  resolveAffectedAppointment(affectedId: string): Promise<DataEnvelope<ScheduleAffectedAppointment>> {
+    return apiClient.post<DataEnvelope<ScheduleAffectedAppointment>>(
+      `/api/v1/affected-appointments/${encodeURIComponent(affectedId)}/resolve`,
+    );
   },
 };
