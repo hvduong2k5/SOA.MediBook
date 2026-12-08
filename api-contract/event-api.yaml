@@ -279,13 +279,14 @@ channels:
     x-consumer-services:
       - Reminder & Notification Service
     x-consumer-queues:
+      - q.reminder.appointment-expired
       - q.notification.appointment-expired
     x-delivery-guarantee: at-least-once
     x-idempotency: appointmentId + aggregateVersion.
     subscribe:
       operationId: consumeAppointmentExpired
       summary: Consume scheduling.appointment.expired.v1
-      description: 'Consumer queues: q.notification.appointment-expired. Each subscriber must use an independent durable queue for fan-out delivery.'
+      description: 'Consumer queues: q.reminder.appointment-expired, q.notification.appointment-expired. Each subscriber must use an independent durable queue for fan-out delivery.'
       message:
         $ref: '#/components/messages/AppointmentExpired'
       bindings:
@@ -758,7 +759,7 @@ components:
               scheduleId: 00000000-0000-4000-8000-000000000010
               branchId: 00000000-0000-4000-8000-000000000010
               startsAt: '2026-11-21T09:00:00Z'
-              endsAt: '2026-11-21T09:00:00Z'
+              endsAt: '2026-11-21T10:00:00Z'
               changeType: PUBLISHED
               scheduleVersion: 2
     AppointmentCreated:
@@ -808,7 +809,7 @@ components:
     AppointmentConfirmed:
       name: AppointmentConfirmed
       title: scheduling.appointment.confirmed.v1
-      summary: Lịch hẹn chuyển sang CONFIRMED (nếu cơ sở áp dụng bước xác nhận riêng).
+      summary: '[Deferred cùng F039] Lịch hẹn chuyển sang CONFIRMED (không phát trong demo vì F039 OUT).'
       contentType: application/json
       headers:
         type: object
@@ -963,7 +964,7 @@ components:
               appointmentId: 00000000-0000-4000-8000-000000000010
               patientId: 00000000-0000-4000-8000-000000000010
               expiredAt: '2026-11-21T09:00:00Z'
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: GRACE_PERIOD_EXCEEDED
     PatientCheckedIn:
       name: PatientCheckedIn
       title: queue.patient.checked-in.v1
@@ -1209,7 +1210,7 @@ components:
               toDoctorId: 00000000-0000-4000-8000-000000000010
               dispatchedAt: '2026-11-21T09:00:00Z'
               actorUserId: 00000000-0000-4000-8000-000000000010
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: DISPATCH
     QueueTicketReordered:
       name: QueueTicketReordered
       title: queue.ticket.reordered.v1
@@ -1250,7 +1251,7 @@ components:
               branchId: 00000000-0000-4000-8000-000000000010
               previousPosition: 5
               newPosition: 2
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: REPRIORITIZE
               actorUserId: 00000000-0000-4000-8000-000000000010
               changedAt: '2026-11-21T09:00:00Z'
     DoctorOperationalStatusChanged:
@@ -1287,3 +1288,1263 @@ components:
             aggregateId: 00000000-0000-4000-8000-000000000003
             aggregateVersion: 1
             data:
+              doctorId: 00000000-0000-4000-8000-000000000010
+              branchId: 00000000-0000-4000-8000-000000000011
+              roomId: 00000000-0000-4000-8000-000000000012
+              previousStatus: BUSY
+              status: AVAILABLE
+              changedAt: '2026-11-21T09:00:00Z'
+    MedicalEncounterPublished:
+      name: MedicalEncounterPublished
+      title: clinical.encounter.published.v1
+      summary: Bác sĩ hoàn tất và công bố hồ sơ lần khám.
+      contentType: application/json
+      headers:
+        type: object
+        properties:
+          x-event-id:
+            type: string
+            format: uuid
+          x-correlation-id:
+            type: string
+          content-type:
+            type: string
+            enum:
+            - application/json
+        required:
+        - x-event-id
+        - x-correlation-id
+      payload:
+        $ref: '#/components/schemas/MedicalEncounterPublishedEvent'
+      examples:
+      - name: MedicalEncounterPublishedExample
+        payload:
+          eventId: 00000000-0000-4000-8000-000000000001
+          eventType: clinical.encounter.published.v1
+          eventVersion: 1
+          occurredAt: '2026-11-20T09:00:00Z'
+          producer: CLINICAL_SERVICE
+          correlationId: 00000000-0000-4000-8000-000000000002
+          aggregateId: 00000000-0000-4000-8000-000000000003
+          aggregateVersion: 1
+          data:
+            encounterId: 00000000-0000-4000-8000-000000000010
+            queueTicketId: 00000000-0000-4000-8000-000000000010
+            patientId: 00000000-0000-4000-8000-000000000010
+            doctorId: 00000000-0000-4000-8000-000000000010
+            publishedAt: '2026-11-21T09:00:00Z'
+            recordVersion: 1
+    ClinicalFollowUpRecommended:
+      name: ClinicalFollowUpRecommended
+      title: clinical.follow-up.recommended.v1
+      summary: Bác sĩ lưu khuyến nghị tái khám và thời điểm nhắc.
+      contentType: application/json
+      headers:
+        type: object
+        properties:
+          x-event-id:
+            type: string
+            format: uuid
+          x-correlation-id:
+            type: string
+          content-type:
+            type: string
+            enum:
+            - application/json
+        required:
+        - x-event-id
+        - x-correlation-id
+      payload:
+        $ref: '#/components/schemas/ClinicalFollowUpRecommendedEvent'
+      examples:
+      - name: ClinicalFollowUpRecommendedExample
+        payload:
+          eventId: 00000000-0000-4000-8000-000000000001
+          eventType: clinical.follow-up.recommended.v1
+          eventVersion: 1
+          occurredAt: '2026-11-20T09:00:00Z'
+          producer: CLINICAL_SERVICE
+          correlationId: 00000000-0000-4000-8000-000000000002
+          aggregateId: 00000000-0000-4000-8000-000000000003
+          aggregateVersion: 1
+          data:
+            followUpId: 00000000-0000-4000-8000-000000000010
+            encounterId: 00000000-0000-4000-8000-000000000010
+            patientId: 00000000-0000-4000-8000-000000000010
+            doctorId: 00000000-0000-4000-8000-000000000010
+            recommendedDate: '2026-11-21'
+            reminderAt: '2026-11-21T09:00:00Z'
+  schemas:
+    EventEnvelopeBase:
+      type: object
+      additionalProperties: false
+      required:
+      - eventId
+      - eventType
+      - eventVersion
+      - occurredAt
+      - producer
+      - correlationId
+      - data
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Định danh duy nhất của event; dùng chống xử lý trùng.
+        eventType:
+          type: string
+          description: Tên event khớp routing key và schema.
+        eventVersion:
+          type: integer
+          minimum: 1
+          description: Phiên bản schema của event.
+        occurredAt:
+          type: string
+          format: date-time
+          description: Thời điểm nghiệp vụ xảy ra theo UTC.
+        producer:
+          type: string
+          description: Mã service phát event.
+        correlationId:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: ID truy vết toàn luồng nghiệp vụ.
+        causationId:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Event/command đã gây ra event hiện tại nếu có.
+        aggregateId:
+          type: string
+          format: uuid
+          description: ID aggregate nghiệp vụ.
+        aggregateVersion:
+          type: integer
+          minimum: 1
+          description: Phiên bản tăng đơn điệu của aggregate.
+        data:
+          type: object
+          description: Payload riêng của từng event.
+    PatientProfileCreatedData:
+      type: object
+      additionalProperties: false
+      properties:
+        patientId:
+          type: string
+          description: ID hồ sơ bệnh nhân
+          format: uuid
+        userId:
+          type: string
+          description: ID tài khoản IAM liên kết
+          format: uuid
+        profileCreatedAt:
+          type: string
+          description: Thời điểm tạo hồ sơ
+          format: date-time
+        profileStatus:
+          type: string
+          description: Trạng thái hồ sơ
+      required:
+      - patientId
+      - userId
+      - profileCreatedAt
+      - profileStatus
+    PatientProfileCreatedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - consumer.patient.profile.created.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - CONSUMER_SERVICE
+          data:
+            $ref: '#/components/schemas/PatientProfileCreatedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    DoctorScheduleChangedData:
+      type: object
+      additionalProperties: false
+      properties:
+        doctorId:
+          type: string
+          description: Bác sĩ bị ảnh hưởng
+          format: uuid
+        scheduleId:
+          type: string
+          description: Lịch làm việc nguồn
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        startsAt:
+          type: string
+          description: Đầu khoảng thời gian bị thay đổi
+          format: date-time
+        endsAt:
+          type: string
+          description: Cuối khoảng thời gian bị thay đổi
+          format: date-time
+        changeType:
+          type: string
+          description: PUBLISHED, UPDATED, CANCELLED hoặc LEAVE_APPROVED
+          enum:
+          - PUBLISHED
+          - UPDATED
+          - CANCELLED
+          - LEAVE_APPROVED
+        scheduleVersion:
+          type: integer
+          description: Phiên bản tăng đơn điệu của lịch
+        specialtyId:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+          format: uuid
+        shiftId:
+          type: string
+          format: uuid
+        replacesScheduleId:
+          type: string
+          format: uuid
+        leaveId:
+          type: string
+          format: uuid
+      required:
+      - doctorId
+      - scheduleId
+      - branchId
+      - startsAt
+      - endsAt
+      - changeType
+      - scheduleVersion
+    DoctorScheduleChangedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - provider.doctor.schedule.changed.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - PROVIDER_RESOURCE_SERVICE
+          data:
+            $ref: '#/components/schemas/DoctorScheduleChangedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    AppointmentCreatedData:
+      type: object
+      additionalProperties: false
+      properties:
+        appointmentId:
+          type: string
+          description: ID lịch hẹn
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        # Optional when the appointment has no specialty assignment.
+        specialtyId:
+          type: string
+          description: ID chuyên khoa (tùy chọn nếu slot không gắn chuyên khoa)
+          format: uuid
+        branchId:
+          type: string
+          description: ID cơ sở
+          format: uuid
+        # Optional when the appointment has no room assignment; publishers omit unknown values.
+        roomId:
+          type: string
+          description: ID phòng; null nếu chưa phân phòng
+          format: uuid
+        startsAt:
+          type: string
+          description: Thời điểm bắt đầu
+          format: date-time
+        endsAt:
+          type: string
+          description: Thời điểm kết thúc
+          format: date-time
+        timezone:
+          type: string
+          description: Múi giờ IANA, ví dụ Asia/Ho_Chi_Minh
+        bookingSource:
+          type: string
+          description: ONLINE hoặc RECEPTION
+          enum:
+          - ONLINE
+          - RECEPTION
+        appointmentStatus:
+          type: string
+          description: PENDING hoặc CONFIRMED
+          enum:
+          - PENDING
+          - CONFIRMED
+      required:
+      - appointmentId
+      - patientId
+      - doctorId
+      - branchId
+      - startsAt
+      - endsAt
+      - timezone
+      - bookingSource
+      - appointmentStatus
+    AppointmentCreatedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - scheduling.appointment.created.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/AppointmentCreatedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    AppointmentConfirmedData:
+      type: object
+      additionalProperties: false
+      properties:
+        appointmentId:
+          type: string
+          description: ID lịch hẹn
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        confirmedAt:
+          type: string
+          description: Thời điểm xác nhận
+          format: date-time
+      required:
+      - appointmentId
+      - patientId
+      - doctorId
+      - confirmedAt
+    AppointmentConfirmedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - scheduling.appointment.confirmed.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/AppointmentConfirmedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    AppointmentRescheduledData:
+      type: object
+      additionalProperties: false
+      properties:
+        appointmentId:
+          type: string
+          description: ID lịch hẹn
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        oldStartsAt:
+          type: string
+          description: Giờ cũ
+          format: date-time
+        oldEndsAt:
+          type: string
+          description: Giờ kết thúc cũ
+          format: date-time
+        newStartsAt:
+          type: string
+          description: Giờ mới
+          format: date-time
+        newEndsAt:
+          type: string
+          description: Giờ kết thúc mới
+          format: date-time
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        changedByUserId:
+          type: string
+          description: Người thao tác
+          format: uuid
+      required:
+      - appointmentId
+      - patientId
+      - doctorId
+      - oldStartsAt
+      - oldEndsAt
+      - newStartsAt
+      - newEndsAt
+      - branchId
+      - changedByUserId
+    AppointmentRescheduledEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - scheduling.appointment.rescheduled.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/AppointmentRescheduledData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    AppointmentCancelledData:
+      type: object
+      additionalProperties: false
+      properties:
+        appointmentId:
+          type: string
+          description: ID lịch hẹn
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        startsAt:
+          type: string
+          description: Giờ khám dự kiến
+          format: date-time
+        cancelledAt:
+          type: string
+          description: Thời điểm hủy
+          format: date-time
+        cancelledByUserId:
+          type: string
+          description: Người thao tác
+          format: uuid
+        reasonCode:
+          type: string
+          description: Mã lý do; không đưa nội dung nhạy cảm tự do
+      required:
+      - appointmentId
+      - patientId
+      - doctorId
+      - startsAt
+      - cancelledAt
+      - cancelledByUserId
+    AppointmentCancelledEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - scheduling.appointment.cancelled.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/AppointmentCancelledData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    AppointmentExpiredData:
+      type: object
+      additionalProperties: false
+      properties:
+        appointmentId:
+          type: string
+          description: ID lịch hẹn
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        expiredAt:
+          type: string
+          description: Thời điểm hết hạn
+          format: date-time
+        reasonCode:
+          type: string
+          description: Mã nguyên nhân hết hạn
+      required:
+      - appointmentId
+      - patientId
+      - expiredAt
+      - reasonCode
+    AppointmentExpiredEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - scheduling.appointment.expired.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/AppointmentExpiredData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    PatientCheckedInData:
+      type: object
+      additionalProperties: false
+      properties:
+        queueTicketId:
+          type: string
+          description: ID lượt hàng đợi
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        appointmentId:
+          type: string
+          description: ID lịch hẹn; null nếu walk-in
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ được phân công
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        roomId:
+          type: string
+          description: Phòng; có thể null
+          format: uuid
+        checkedInAt:
+          type: string
+          description: Thời điểm check-in
+          format: date-time
+        source:
+          type: string
+          description: APPOINTMENT hoặc WALK_IN
+          enum:
+          - APPOINTMENT
+          - WALK_IN
+        ticketNumber:
+          type: string
+          description: Số thứ tự
+      required:
+      - queueTicketId
+      - patientId
+      - doctorId
+      - branchId
+      - checkedInAt
+      - source
+      - ticketNumber
+    PatientCheckedInEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - queue.patient.checked-in.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/PatientCheckedInData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    WalkInRegisteredData:
+      type: object
+      additionalProperties: false
+      properties:
+        queueTicketId:
+          type: string
+          description: ID lượt hàng đợi
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        # Optional for walk-ins without a specialty assignment.
+        specialtyId:
+          type: string
+          description: ID chuyên khoa (tùy chọn nếu slot không gắn chuyên khoa)
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        # Optional when no room has been assigned.
+        roomId:
+          type: string
+          description: Phòng; có thể null
+          format: uuid
+        ticketNumber:
+          type: string
+          description: Số thứ tự
+        queueDate:
+          type: string
+          description: Ngày hàng đợi
+          format: date
+        registeredAt:
+          type: string
+          description: Thời điểm tiếp nhận
+          format: date-time
+      required:
+      - queueTicketId
+      - patientId
+      - doctorId
+      - branchId
+      - ticketNumber
+      - queueDate
+      - registeredAt
+    WalkInRegisteredEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - queue.walk-in.registered.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/WalkInRegisteredData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    QueueTicketCalledData:
+      type: object
+      additionalProperties: false
+      properties:
+        queueTicketId:
+          type: string
+          description: ID lượt
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        # Optional when no room has been assigned.
+        roomId:
+          type: string
+          description: Phòng khám (tùy chọn; vắng mặt nếu slot/ticket chưa gán phòng)
+          format: uuid
+        ticketNumber:
+          type: string
+          description: Số thứ tự
+        calledAt:
+          type: string
+          description: Thời điểm gọi
+          format: date-time
+        callSequence:
+          type: integer
+          description: Lần gọi
+      required:
+      - queueTicketId
+      - patientId
+      - doctorId
+      - branchId
+      - ticketNumber
+      - calledAt
+      - callSequence
+    QueueTicketCalledEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - queue.ticket.called.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/QueueTicketCalledData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    QueueTicketStartedData:
+      type: object
+      additionalProperties: false
+      properties:
+        queueTicketId:
+          type: string
+          description: ID lượt
+          format: uuid
+        appointmentId:
+          type: string
+          description: ID lịch hẹn; null nếu walk-in
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        # Optional when no room has been assigned.
+        roomId:
+          type: string
+          description: Phòng (tùy chọn; vắng mặt nếu slot/ticket chưa gán phòng)
+          format: uuid
+        startedAt:
+          type: string
+          description: Thời điểm bắt đầu
+          format: date-time
+      required:
+      - queueTicketId
+      - patientId
+      - doctorId
+      - branchId
+      - startedAt
+    QueueTicketStartedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - queue.ticket.started.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/QueueTicketStartedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    QueueTicketCompletedData:
+      type: object
+      additionalProperties: false
+      properties:
+        queueTicketId:
+          type: string
+          description: ID lượt
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        startedAt:
+          type: string
+          description: Thời điểm bắt đầu
+          format: date-time
+        completedAt:
+          type: string
+          description: Thời điểm hoàn tất
+          format: date-time
+        completionCode:
+          type: string
+          description: Mã kết thúc
+      required:
+      - queueTicketId
+      - patientId
+      - doctorId
+      - branchId
+      - completedAt
+      - completionCode
+    QueueTicketCompletedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - queue.ticket.completed.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/QueueTicketCompletedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    QueueTicketDispatchedData:
+      type: object
+      additionalProperties: false
+      properties:
+        queueTicketId:
+          type: string
+          description: ID lượt
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        fromDoctorId:
+          type: string
+          description: Bác sĩ cũ; có thể null
+          format: uuid
+        toDoctorId:
+          type: string
+          description: Bác sĩ mới
+          format: uuid
+        fromRoomId:
+          type: string
+          description: Phòng cũ; có thể null
+          format: uuid
+        toRoomId:
+          type: string
+          description: Phòng mới; có thể null
+          format: uuid
+        dispatchedAt:
+          type: string
+          description: Thời điểm điều phối
+          format: date-time
+        actorUserId:
+          type: string
+          description: Lễ tân thực hiện
+          format: uuid
+        reasonCode:
+          type: string
+          description: Mã lý do (ví dụ DISPATCH, TRANSFER)
+      required:
+      - queueTicketId
+      - patientId
+      - branchId
+      - toDoctorId
+      - dispatchedAt
+      - actorUserId
+      - reasonCode
+    QueueTicketDispatchedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - queue.ticket.dispatched.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/QueueTicketDispatchedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    QueueTicketReorderedData:
+      type: object
+      additionalProperties: false
+      properties:
+        queueTicketId:
+          type: string
+          description: ID lượt
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở
+          format: uuid
+        previousPosition:
+          type: integer
+          description: Vị trí trước (tùy chọn; vắng mặt nếu ticket chưa ở hàng chờ, ví dụ ticket CALLED bị đánh dấu trễ)
+        newPosition:
+          type: integer
+          description: Vị trí sau
+        reasonCode:
+          type: string
+          description: Mã lý do (ví dụ REPRIORITIZE, LATE_ARRIVAL)
+        actorUserId:
+          type: string
+          description: Người thao tác
+          format: uuid
+        changedAt:
+          type: string
+          description: Thời điểm thay đổi
+          format: date-time
+      required:
+      - queueTicketId
+      - patientId
+      - doctorId
+      - branchId
+      - newPosition
+      - reasonCode
+      - actorUserId
+      - changedAt
+    QueueTicketReorderedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - queue.ticket.reordered.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/QueueTicketReorderedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    DoctorOperationalStatusChangedData:
+      type: object
+      additionalProperties: false
+      properties:
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        branchId:
+          type: string
+          description: Cơ sở (tùy chọn; vắng mặt nếu trạng thái chưa gắn cơ sở)
+          format: uuid
+        roomId:
+          type: string
+          description: Phòng bác sĩ đang làm việc (tùy chọn; vắng mặt nếu chưa gán phòng)
+          format: uuid
+        previousStatus:
+          type: string
+          description: Trạng thái trước (tùy chọn; vắng mặt ở lần ghi trạng thái đầu tiên)
+          enum:
+          - AVAILABLE
+          - BUSY
+          - ON_BREAK
+          - OFFLINE
+        status:
+          type: string
+          description: Trạng thái hiện tại AVAILABLE/BUSY/ON_BREAK/OFFLINE
+          enum:
+          - AVAILABLE
+          - BUSY
+          - ON_BREAK
+          - OFFLINE
+        currentQueueTicketId:
+          type: string
+          description: Lượt bác sĩ đang giữ (CALLED/IN_PROGRESS) (tùy chọn; vắng mặt nếu không giữ lượt nào)
+          format: uuid
+        changedAt:
+          type: string
+          description: Thời điểm đổi
+          format: date-time
+        changedByUserId:
+          type: string
+          description: Người thao tác (tùy chọn)
+          format: uuid
+      required:
+      - doctorId
+      - status
+      - changedAt
+    DoctorOperationalStatusChangedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - queue.doctor.operational-status.changed.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - SCHEDULING_QUEUE_SERVICE
+          data:
+            $ref: '#/components/schemas/DoctorOperationalStatusChangedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    MedicalEncounterPublishedData:
+      type: object
+      additionalProperties: false
+      properties:
+        encounterId:
+          type: string
+          description: ID lần khám
+          format: uuid
+        queueTicketId:
+          type: string
+          description: ID lượt khám
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        publishedAt:
+          type: string
+          description: Thời điểm công bố
+          format: date-time
+        recordVersion:
+          type: integer
+          description: Phiên bản hồ sơ
+      required:
+      - encounterId
+      - queueTicketId
+      - patientId
+      - doctorId
+      - publishedAt
+      - recordVersion
+    MedicalEncounterPublishedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - clinical.encounter.published.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - CLINICAL_SERVICE
+          data:
+            $ref: '#/components/schemas/MedicalEncounterPublishedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    ClinicalFollowUpRecommendedData:
+      type: object
+      additionalProperties: false
+      properties:
+        followUpId:
+          type: string
+          description: ID khuyến nghị tái khám
+          format: uuid
+        encounterId:
+          type: string
+          description: ID lần khám
+          format: uuid
+        patientId:
+          type: string
+          description: ID bệnh nhân
+          format: uuid
+        doctorId:
+          type: string
+          description: ID bác sĩ
+          format: uuid
+        recommendedDate:
+          type: string
+          description: Ngày tái khám dự kiến
+          format: date
+        reminderAt:
+          type: string
+          description: Thời điểm gửi nhắc
+          format: date-time
+      required:
+      - followUpId
+      - encounterId
+      - patientId
+      - doctorId
+      - recommendedDate
+      - reminderAt
+    ClinicalFollowUpRecommendedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - clinical.follow-up.recommended.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - CLINICAL_SERVICE
+          data:
+            $ref: '#/components/schemas/ClinicalFollowUpRecommendedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data

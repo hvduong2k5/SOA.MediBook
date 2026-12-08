@@ -1,0 +1,853 @@
+import { Injectable, Logger } from "@nestjs/common";
+import type { OnApplicationShutdown, OnModuleInit } from "@nestjs/common";
+import { createHash } from "node:crypto";
+import type { PoolClient } from "pg";
+import type { Request } from "express";
+import { DatabaseService } from "./database/database.service.js";
+import { AuthService } from "./auth/auth.service.js";
+import {
+  contract,
+  operations,
+  requestProperties,
+  validateRequest,
+  resolve,
+} from "./contract.js";
+import type { Operation } from "./contract.js";
+import { ApiError } from "./http.js";
+import { column, field, resources, toWire } from "./resources.js";
+import type { Resource, Row } from "./resources.js";
+import { assertScope, audit, project, scopeSql } from "./resource-policy.js";
+import type { RequestContext } from "./resource-policy.js";
+import { SchedulesService } from "./schedules/schedules.service.js";
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object")
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, child]) => [key, canonical(child)]),
+    );
+  return value;
+}
+
+export function extractResourceId(
+  operation: Operation,
+  params: Request["params"],
+  resource: Resource,
+): string | undefined {
+  const pathParams = operation.parameters
+    .map((ref) =>
+      ref.$ref
+        ? contract.components.parameters[ref.$ref.split("/").at(-1)!]
+        : ref,
+    )
+    .filter((p) => p.in === "path");
+  const exact = pathParams.find(
+    (p) =>
+      column(p.name) === resource.id ||
+      column(p.name).endsWith(`_${resource.id}`),
+  );
+  const pick = (name: string | undefined) => {
+    const value = name ? params[name] : undefined;
+    return typeof value === "string" ? value : undefined;
+  };
+  return (
+    pick(exact?.name) ??
+    pick(pathParams.at(-1)?.name) ??
+    pick(field(resource.id))
+  );
+}
+
+@Injectable()
+export class ProviderService implements OnModuleInit, OnApplicationShutdown {
+  private readonly logger = new Logger(ProviderService.name);
+  private identityFailures = 0;
+  private identityOpenUntil = 0;
+  private idempotencyCleanupTimer?: ReturnType<typeof setInterval>;
+  constructor(
+    private readonly db: DatabaseService,
+    private readonly auth: AuthService,
+    private readonly schedules: SchedulesService,
+  ) {}
+
+  onModuleInit(): void {
+    const intervalMs = 15 * 60 * 1000;
+    this.idempotencyCleanupTimer = setInterval(() => {
+      void this.cleanupExpiredIdempotency();
+    }, intervalMs);
+    this.idempotencyCleanupTimer.unref();
+  }
+
+  onApplicationShutdown(): void {
+    if (this.idempotencyCleanupTimer) {
+      clearInterval(this.idempotencyCleanupTimer);
+      this.idempotencyCleanupTimer = undefined;
+    }
+  }
+
+  async cleanupExpiredIdempotency(): Promise<void> {
+    try {
+      await this.db.query(
+        "DELETE FROM idempotency_records WHERE expires_at <= now()",
+      );
+    } catch (error) {
+      this.logger.warn(
+        "Failed to clean up expired idempotency records: " + String(error),
+      );
+    }
+  }
+
+  async execute(
+    operationId: string,
+    request: Request,
+    correlationId: string,
+  ): Promise<unknown> {
+    const operation = operations.get(operationId)!;
+    const principal = await this.auth.authenticate(request);
+    const publicRead = operation.security.length === 0;
+    const service = operation["x-data-scope"] === "SERVICE_IDENTITY";
+    const permissions = service
+      ? ["provider.availability.read"]
+      : (operation["x-any-of-permissions"] ??
+        operation["x-required-permissions"]);
+    const grants = publicRead
+      ? []
+      : this.auth.require(
+          principal,
+          permissions,
+          Boolean(operation["x-any-of-permissions"]),
+          service,
+        );
+    const query = validateRequest(operation, request);
+    const context: RequestContext = {
+      principal,
+      grants,
+      operation,
+      correlationId,
+    };
+    const group = request.path.split("/")[4];
+    const resource =
+      group === "resources" ? resources["doctor-schedules"] : resources[group];
+    if (request.method === "GET")
+      return this.read(resource, query, request, context, publicRead);
+
+    return this.db.transaction(async (client) => {
+      // Replays are authorized before reading any stored response.
+      const allowed = requestProperties(operation);
+      const body: Row = Object.fromEntries(
+        Object.entries(request.body ?? {}).filter(([key]) => key in allowed),
+      );
+      let id = extractResourceId(operation, request.params, resource);
+      if (operationId === "updateMyDoctorProfile") {
+        const doctor = await client.query(
+          "SELECT * FROM doctors WHERE user_id=$1 FOR UPDATE",
+          [principal!.sub],
+        );
+        if (!doctor.rowCount)
+          throw new ApiError(
+            404,
+            "DOCTOR_NOT_LINKED",
+            "Doctor profile not linked",
+          );
+        id = doctor.rows[0].doctor_id;
+        request.params.doctorId = id as string;
+      }
+      if (id) {
+        const row = await client.query(
+          `SELECT * FROM ${resource.table} WHERE ${resource.id}=$1 FOR UPDATE`,
+          [id],
+        );
+        if (!row.rowCount)
+          throw new ApiError(404, "RESOURCE_NOT_FOUND", "Resource not found");
+        await assertScope(client, resource, row.rows[0], context);
+      } else {
+        await assertScope(client, resource, this.toRow(body), context);
+      }
+      const key = request.header("Idempotency-Key");
+      const hash = createHash("sha256")
+        .update(JSON.stringify(canonical(body)))
+        .digest("hex");
+      if (operation["x-idempotency-required"]) {
+        if (!key || !/^[\x21-\x7E]{1,120}$/.test(key)) {
+          throw new ApiError(
+            400,
+            "IDEMPOTENCY_KEY_REQUIRED",
+            "Idempotency-Key header is required and must be a printable ASCII string <= 120 chars",
+          );
+        }
+        const replay = await client.query(
+          `SELECT * FROM idempotency_records
+          WHERE principal_key=$1 AND operation_id=$2 AND idempotency_key=$3 AND expires_at > now()`,
+          [principal!.sub, operationId, key],
+        );
+        if (replay.rowCount) {
+          if (replay.rows[0].payload_hash !== hash)
+            throw new ApiError(
+              409,
+              "IDEMPOTENCY_KEY_REUSED",
+              "Payload differs",
+            );
+          const replayBody = replay.rows[0].response_body;
+          return replayBody === null ? undefined : replayBody;
+        }
+      }
+      let result: unknown;
+      if (
+        resource.table === "doctor_schedules" ||
+        resource.table === "doctor_leaves"
+      ) {
+        result = await this.schedules.write(
+          client,
+          resource,
+          id as string | undefined,
+          body,
+          context,
+        );
+      } else if (operationId === "replaceDoctorSpecialties") {
+        result = await this.replaceSpecialties(
+          client,
+          id as string,
+          body,
+          context,
+        );
+      } else {
+        result = await this.write(
+          client,
+          resource,
+          id as string | undefined,
+          body,
+          request.method,
+          context,
+        );
+      }
+      const status =
+        request.method === "DELETE"
+          ? 204
+          : request.method === "POST"
+            ? 201
+            : 200;
+      const successSchema = Object.entries(operation.responses).find(
+        ([status]) => status.startsWith("2"),
+      )?.[1].content?.["application/json"]?.schema;
+      const response =
+        result === undefined
+          ? undefined
+          : successSchema && resolve(successSchema).type === "array"
+            ? result
+            : { data: result, requestId: correlationId };
+      if (operation["x-idempotency-required"]) {
+        await client.query(
+          `INSERT INTO idempotency_records
+          (principal_key,operation_id,idempotency_key,payload_hash,response_status,response_body)
+          VALUES($1,$2,$3,$4,$5,$6)
+          ON CONFLICT (principal_key, operation_id, idempotency_key) DO UPDATE
+          SET payload_hash=EXCLUDED.payload_hash,
+              response_status=EXCLUDED.response_status,
+              response_body=EXCLUDED.response_body,
+              expires_at=now() + INTERVAL '24 hours'
+          WHERE idempotency_records.expires_at <= now()`,
+          [principal!.sub, operationId, key, hash, status, response],
+        );
+      }
+      return response;
+    });
+  }
+
+  private toRow(body: Row): Row {
+    return Object.fromEntries(
+      Object.entries(body).map(([key, value]) => [column(key), value]),
+    );
+  }
+
+  private async read(
+    resource: Resource,
+    query: Row,
+    request: Request,
+    context: RequestContext,
+    publicRead: boolean,
+  ) {
+    const op = context.operation.operationId;
+    const isMe = op === "getMyDoctorProfile";
+    const isAvailability = op === "getProviderAvailability";
+    const principal = context.principal;
+    let privateView = !publicRead;
+    if (publicRead && principal?.tokenUse === "access") {
+      const required =
+        resource.table === "doctor_schedules"
+          ? [
+              "doctor.schedule.read",
+              "doctor.schedule.manage.self",
+              "doctor.schedule.manage.all",
+            ]
+          : resource.table === "doctors"
+            ? ["doctor.manage"]
+            : ["catalog.manage"];
+      context.grants = principal.grants.filter((g) =>
+        required.includes(g.permission),
+      );
+      privateView = context.grants.length > 0;
+    }
+    const values: unknown[] = [];
+    const bind = (value: unknown) => {
+      values.push(value);
+      return "$" + values.length;
+    };
+    const terms: string[] = [];
+    if (!publicRead || privateView) {
+      if (
+        context.operation["x-data-scope"] === "GLOBAL" &&
+        !context.grants.some((g) => g.scope === "GLOBAL")
+      ) {
+        throw new ApiError(403, "SCOPE_DENIED", "Global scope required");
+      }
+      terms.push(scopeSql(resource, context, values));
+    }
+    const id = extractResourceId(context.operation, request.params, resource);
+    if (id) terms.push(`r.${resource.id}=${bind(id)}`);
+    if (isMe) terms.push("r.user_id=" + bind(principal!.sub));
+    const propertyNames =
+      contract.components.schemas[resource.schema].properties!;
+    for (const [key, value] of Object.entries(query)) {
+      if (
+        [
+          "page",
+          "size",
+          "sort",
+          "keyword",
+          "from",
+          "to",
+          "validOn",
+          "effectiveOn",
+        ].includes(key)
+      )
+        continue;
+      if (key === "specialtyId" && resource.table === "doctors") {
+        terms.push(
+          `EXISTS(SELECT 1 FROM doctor_specialties ds WHERE ds.doctor_id=r.doctor_id AND ds.specialty_id=${bind(value)})`,
+        );
+      } else if (key === "branchId" && resource.table === "doctors") {
+        terms.push(`EXISTS(SELECT 1 FROM doctor_assignments da WHERE da.doctor_id=r.doctor_id AND da.branch_id=${bind(value)}
+          AND da.valid_from <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AND (da.valid_to IS NULL OR da.valid_to >= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))`);
+      } else if (key in propertyNames)
+        terms.push("r." + column(key) + "=" + bind(value));
+    }
+    if (query.keyword) {
+      const searchable = Object.keys(propertyNames).filter((key) =>
+        /Name$|Code$/.test(key),
+      );
+      if (resource.table === "doctors" && privateView)
+        searchable.push("licenseNumber");
+      const keyword =
+        "%" + String(query.keyword).replace(/[\\%_]/g, "\\$&") + "%";
+      const parameter = bind(keyword);
+      terms.push(
+        "(" +
+          searchable
+            .map((key) => `r.${column(key)} ILIKE ${parameter}`)
+            .join(" OR ") +
+          ")",
+      );
+    }
+    if (query.from)
+      terms.push(
+        "r." +
+          (resource.table === "provider_audit_logs"
+            ? "occurred_at"
+            : "ends_at") +
+          ">" +
+          bind(query.from),
+      );
+    if (query.to)
+      terms.push(
+        "r." +
+          (resource.table === "provider_audit_logs"
+            ? "occurred_at"
+            : "starts_at") +
+          "<" +
+          bind(query.to),
+      );
+    if (query.validOn)
+      terms.push(
+        `r.valid_from <= ${bind(query.validOn)} AND (r.valid_to IS NULL OR r.valid_to >= ${bind(query.validOn)})`,
+      );
+    if (query.effectiveOn)
+      terms.push(`r.effective_from <= ${bind(query.effectiveOn)}
+      AND (r.effective_to IS NULL OR r.effective_to >= ${bind(query.effectiveOn)})
+      AND NOT EXISTS (SELECT 1 FROM service_prices newer WHERE newer.medical_service_id=r.medical_service_id
+        AND newer.currency=r.currency AND newer.effective_from>r.effective_from
+        AND newer.effective_from <= ${bind(query.effectiveOn)}
+        AND (newer.effective_to IS NULL OR newer.effective_to >= ${bind(query.effectiveOn)}))`);
+    if (
+      !id &&
+      !isMe &&
+      resource.status &&
+      !query.status &&
+      !query.workStatus &&
+      ["specialties", "doctors"].includes(resource.table)
+    ) {
+      terms.push("r." + resource.status + "='ACTIVE'");
+    }
+    if (
+      resource.table === "doctor_schedules" &&
+      (!privateView || isAvailability)
+    ) {
+      if (query.status && query.status !== "PUBLISHED")
+        throw new ApiError(403, "SCOPE_DENIED", "Published schedules only");
+      terms.push("r.status='PUBLISHED'");
+    }
+    if (isAvailability)
+      terms.push(`EXISTS(SELECT 1 FROM doctors d JOIN doctor_specialties ds USING(doctor_id)
+      JOIN specialties sp USING(specialty_id) JOIN branches b ON b.branch_id=r.branch_id
+      JOIN hospitals h ON h.hospital_id=b.hospital_id
+      WHERE d.doctor_id=r.doctor_id AND ds.specialty_id=r.specialty_id
+      AND d.work_status='ACTIVE' AND sp.status='ACTIVE' AND b.status='ACTIVE' AND h.status='ACTIVE')`);
+    if (isAvailability) {
+      terms.push(`EXISTS(SELECT 1 FROM doctor_assignments a WHERE a.doctor_id=r.doctor_id
+        AND a.specialty_id=r.specialty_id AND a.branch_id=r.branch_id
+        AND (r.room_id IS NULL OR a.room_id IS NULL OR a.room_id=r.room_id)
+        AND a.valid_from <= (r.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+        AND (a.valid_to IS NULL OR a.valid_to >= ((r.ends_at-INTERVAL '1 microsecond') AT TIME ZONE 'Asia/Ho_Chi_Minh')::date))`);
+      terms.push(`(r.room_id IS NULL OR EXISTS(SELECT 1 FROM rooms room WHERE room.room_id=r.room_id
+        AND room.branch_id=r.branch_id AND room.status='ACTIVE'))`);
+      terms.push(`(r.shift_id IS NULL OR EXISTS(SELECT 1 FROM work_shifts shift WHERE shift.shift_id=r.shift_id
+        AND shift.branch_id=r.branch_id AND shift.status='ACTIVE'))`);
+      terms.push(`NOT EXISTS(SELECT 1 FROM doctor_leaves leave WHERE leave.doctor_id=r.doctor_id
+        AND leave.status='APPROVED' AND leave.starts_at<r.ends_at AND leave.ends_at>r.starts_at)`);
+      terms.push(`NOT EXISTS(SELECT 1 FROM holidays holiday WHERE (holiday.branch_id IS NULL OR holiday.branch_id=r.branch_id)
+        AND tstzrange(holiday.holiday_date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh',
+          (holiday.holiday_date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh','[)')
+          && tstzrange(r.starts_at,r.ends_at,'[)'))`);
+    }
+    if (op === "listDoctorSpecialties")
+      return this.doctorSpecialties(request, context);
+    const where = terms.length ? " WHERE " + terms.join(" AND ") : "";
+    if (id || isMe) {
+      const result = await this.db.query(
+        `SELECT r.* FROM ${resource.table} r${where}`,
+        values,
+      );
+      if (!result.rowCount) {
+        if (id && privateView) {
+          const exists = await this.db.query(
+            `SELECT 1 FROM ${resource.table} WHERE ${resource.id}=$1`,
+            [id],
+          );
+          if (exists.rowCount)
+            throw new ApiError(403, "SCOPE_DENIED", "Resource outside scope");
+        }
+        throw new ApiError(404, "RESOURCE_NOT_FOUND", "Resource not found");
+      }
+      return {
+        data: project(result.rows[0], resource, privateView),
+        requestId: context.correlationId,
+      };
+    }
+    const [sort, direction = "asc"] = String(
+      query.sort ?? resource.sort + ",asc",
+    ).split(",");
+    if (
+      !(sort in propertyNames) ||
+      !["asc", "desc"].includes(direction) ||
+      String(query.sort ?? "").split(",").length > 2 ||
+      (!privateView &&
+        ["userId", "licenseNumber", "createdByUserId"].includes(sort))
+    ) {
+      throw new ApiError(
+        400,
+        "INVALID_SORT",
+        "Sort field or direction is not allowed",
+      );
+    }
+    const page = Number(query.page ?? 0);
+    const size = Number(query.size ?? 20);
+    // SAFETY: resource.table and resource.id are server-side constants from resources.ts;
+    // sort and direction are validated against OpenAPI schema propertyNames and ["asc","desc"] above;
+    // all user-controlled values are passed as bound parameters via bind().
+    // One statement keeps the count and page on the same PostgreSQL snapshot.
+    const result = await this.db.query(
+      `WITH filtered AS (SELECT r.* FROM ${resource.table} r${where}),
+      page AS (SELECT * FROM filtered ORDER BY ${column(sort)} ${direction}, ${resource.id} ASC
+        LIMIT ${bind(isAvailability ? 2147483647 : size)} OFFSET ${bind(isAvailability ? 0 : page * size)})
+      SELECT (SELECT count(*) FROM filtered)::int AS total,
+        COALESCE((SELECT json_agg(page) FROM page),'[]') AS items`,
+      values,
+    );
+    const rows = result.rows[0].items as Row[];
+    if (isAvailability)
+      return rows.map((row) => {
+        const dto = project(row, resource);
+        return Object.fromEntries(
+          Object.entries(dto).filter(([key]) =>
+            [
+              "scheduleId",
+              "doctorId",
+              "specialtyId",
+              "branchId",
+              "roomId",
+              "startsAt",
+              "endsAt",
+              "scheduleVersion",
+            ].includes(key),
+          ),
+        );
+      });
+    return {
+      data: rows.map((row) => project(row, resource, privateView)),
+      meta: {
+        page,
+        size,
+        totalElements: result.rows[0].total,
+        totalPages: Math.ceil(result.rows[0].total / size),
+      },
+    };
+  }
+
+  private async doctorSpecialties(request: Request, context: RequestContext) {
+    const doctorId = request.params.doctorId;
+    const exists = await this.db.query(
+      "SELECT 1 FROM doctors WHERE doctor_id=$1",
+      [doctorId],
+    );
+    if (!exists.rowCount)
+      throw new ApiError(404, "RESOURCE_NOT_FOUND", "Doctor not found");
+    const result = await this.db.query(
+      "SELECT * FROM doctor_specialties WHERE doctor_id=$1 ORDER BY specialty_id",
+      [doctorId],
+    );
+    return {
+      data: result.rows.map(toWire),
+      meta: {
+        page: 0,
+        size: result.rowCount,
+        totalElements: result.rowCount,
+        totalPages: result.rowCount ? 1 : 0,
+      },
+    };
+  }
+
+  private async write(
+    client: PoolClient,
+    resource: Resource,
+    id: string | undefined,
+    body: Row,
+    method: string,
+    context: RequestContext,
+  ) {
+    const before = id
+      ? (
+          await client.query(
+            `SELECT * FROM ${resource.table} WHERE ${resource.id}=$1`,
+            [id],
+          )
+        ).rows[0]
+      : undefined;
+    const input = this.toRow(body);
+    if (context.operation.operationId.startsWith("change")) {
+      for (const key of Object.keys(input))
+        if (key !== "status") delete input[key];
+      if (resource.table === "doctors") {
+        input.work_status = input.status;
+        delete input.status;
+      }
+    }
+    await assertScope(client, resource, { ...before, ...input }, context);
+    await this.validateRelations(
+      client,
+      resource,
+      before,
+      input,
+      method,
+      context.correlationId,
+    );
+    let row: Row | undefined;
+    if (method === "DELETE") {
+      const futurePriceOnly = resource.table === "service_prices";
+      const deleted = await client.query(
+        `DELETE FROM ${resource.table} WHERE ${resource.id}=$1${futurePriceOnly
+          ? " AND effective_from > (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
+          : ""}`,
+        [id],
+      );
+      if (futurePriceOnly && !deleted.rowCount)
+        throw new ApiError(
+          409,
+          "SERVICE_PRICE_ALREADY_EFFECTIVE",
+          "Only future service prices can be deleted",
+        );
+    } else if (id) {
+      const entries = Object.entries(input);
+      if (!entries.length)
+        throw new ApiError(422, "EMPTY_PATCH", "At least one field required");
+      const sets = entries.map(([key], i) => key + "=$" + (i + 1));
+      const timestamps = [
+        "hospitals",
+        "branches",
+        "specialties",
+        "doctors",
+        "medical_services",
+        "rooms",
+        "doctor_assignments",
+        "work_shifts",
+        "holidays",
+        // service_prices intentionally has no updated_at column in the schema.
+      ];
+      if (timestamps.includes(resource.table)) sets.push("updated_at=now()");
+      row = (
+        await client.query(
+          `UPDATE ${resource.table} SET ${sets.join(",")}
+        WHERE ${resource.id}=$${entries.length + 1} RETURNING *`,
+          [...entries.map(([, value]) => value), id],
+        )
+      ).rows[0];
+    } else {
+      const entries = Object.entries(input);
+      row = (
+        await client.query(
+          `INSERT INTO ${resource.table} (${entries.map(([key]) => key).join(",")})
+        VALUES(${entries.map((_, i) => "$" + (i + 1)).join(",")}) RETURNING *`,
+          entries.map(([, value]) => value),
+        )
+      ).rows[0];
+    }
+    await audit(client, resource, before, row, context, body.reason);
+    return row ? project(row, resource, true) : undefined;
+  }
+
+  private async validateRelations(
+    client: PoolClient,
+    resource: Resource,
+    before: Row | undefined,
+    input: Row,
+    method: string,
+    correlationId: string,
+  ) {
+    const row = { ...before, ...input };
+    if (
+      resource.table === "doctors" &&
+      input.user_id &&
+      input.user_id !== before?.user_id
+    )
+      await this.checkIdentity(input.user_id, correlationId);
+    if (resource.table === "doctor_assignments") {
+      const related = await client.query(
+        "SELECT 1 FROM doctor_specialties WHERE doctor_id=$1 AND specialty_id=$2",
+        [row.doctor_id, row.specialty_id],
+      );
+      if (!related.rowCount)
+        throw new ApiError(
+          422,
+          "SPECIALTY_NOT_ASSIGNED",
+          "Doctor specialty required",
+        );
+      if (row.valid_to && row.valid_to < row.valid_from)
+        throw new ApiError(
+          422,
+          "INVALID_ASSIGNMENT_DATES",
+          "Invalid assignment range",
+        );
+      if (row.room_id) {
+        const room = await client.query(
+          "SELECT 1 FROM rooms WHERE room_id=$1 AND branch_id=$2",
+          [row.room_id, row.branch_id],
+        );
+        if (!room.rowCount)
+          throw new ApiError(
+            422,
+            "ROOM_BRANCH_MISMATCH",
+            "Room must belong to branch",
+          );
+      }
+    }
+    // A mutation of a dependency must preserve already published availability.
+    if (
+      before &&
+      [
+        "doctors",
+        "branches",
+        "hospitals",
+        "specialties",
+        "rooms",
+        "work_shifts",
+        "doctor_assignments",
+      ].includes(resource.table)
+    ) {
+      const predicates: Record<string, string> = {
+        doctors: "s.doctor_id=$1",
+        branches: "s.branch_id=$1",
+        hospitals:
+          "s.branch_id IN(SELECT branch_id FROM branches WHERE hospital_id=$1)",
+        specialties: "s.specialty_id=$1",
+        rooms: "s.room_id=$1",
+        work_shifts: "s.shift_id=$1",
+        doctor_assignments:
+          "s.doctor_id=$1 AND s.branch_id=$2 AND s.specialty_id=$3",
+      };
+      const risky =
+        method === "DELETE" ||
+        [
+          "status",
+          "work_status",
+          "branch_id",
+          "hospital_id",
+          "doctor_id",
+          "specialty_id",
+          "room_id",
+          "valid_from",
+          "valid_to",
+          "starts_at_time",
+          "ends_at_time",
+        ].some((k) => k in input && input[k] !== before[k]);
+      if (risky) {
+        const values =
+          resource.table === "doctor_assignments"
+            ? [before.doctor_id, before.branch_id, before.specialty_id]
+            : [before[resource.id]];
+        const conflict = await client.query(
+          `SELECT 1 FROM doctor_schedules s WHERE s.status='PUBLISHED'
+          AND s.ends_at>now() AND ${predicates[resource.table]} LIMIT 1`,
+          values,
+        );
+        if (conflict.rowCount)
+          throw new ApiError(
+            409,
+            "PUBLISHED_SCHEDULE_DEPENDENCY",
+            "Update affected published schedules first",
+          );
+      }
+    }
+    if (resource.table === "holidays" && method !== "DELETE") {
+      const conflict = await client.query(
+        `SELECT 1 FROM doctor_schedules WHERE status='PUBLISHED' AND ends_at>now()
+        AND ($1::uuid IS NULL OR branch_id=$1)
+        AND tstzrange(starts_at,ends_at,'[)') && tstzrange(
+          $2::date::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh',
+          ($2::date+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh','[)') LIMIT 1`,
+        [row.branch_id ?? null, row.holiday_date],
+      );
+      if (conflict.rowCount)
+        throw new ApiError(
+          409,
+          "PUBLISHED_SCHEDULE_DEPENDENCY",
+          "Cancel affected schedules first",
+        );
+    }
+  }
+
+  private async checkIdentity(userId: string, correlationId: string) {
+    const base = process.env.PROVIDER_IDENTITY_URL;
+    const token = process.env.PROVIDER_IDENTITY_SERVICE_TOKEN;
+    if (!base || !token)
+      throw new ApiError(
+        503,
+        "IDENTITY_UNAVAILABLE",
+        "Identity adapter is not configured",
+      );
+    if (Date.now() < this.identityOpenUntil) {
+      throw new ApiError(
+        503,
+        "IDENTITY_UNAVAILABLE",
+        "Identity circuit is open",
+      );
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch(
+          new URL("/api/v1/identity/internal/users/" + userId, base),
+          {
+            headers: {
+              Authorization: "Bearer " + token,
+              "X-Correlation-Id": correlationId,
+            },
+            signal: AbortSignal.timeout(2000),
+          },
+        );
+        if (response.status === 404)
+          throw new ApiError(
+            422,
+            "IDENTITY_USER_NOT_FOUND",
+            "Identity user not found",
+          );
+        if (!response.ok) throw new Error("Identity unavailable");
+        const result = (await response.json()) as {
+          data: { userId: string; status: string };
+        };
+        if (result.data.userId !== userId || result.data.status !== "ACTIVE") {
+          throw new ApiError(
+            422,
+            "IDENTITY_USER_INACTIVE",
+            "Identity user must be active",
+          );
+        }
+        this.identityFailures = 0;
+        return;
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        if (attempt === 0) continue;
+        this.identityFailures++;
+        if (this.identityFailures >= 3) {
+          this.identityFailures = 0;
+          this.identityOpenUntil = Date.now() + 30000;
+        }
+        throw new ApiError(
+          503,
+          "IDENTITY_UNAVAILABLE",
+          "Identity lookup unavailable",
+        );
+      }
+    }
+  }
+
+  private async replaceSpecialties(
+    client: PoolClient,
+    id: string,
+    body: Row,
+    context: RequestContext,
+  ) {
+    const before = await client.query(
+      "SELECT * FROM doctor_specialties WHERE doctor_id=$1 ORDER BY specialty_id",
+      [id],
+    );
+    const future = await client.query(
+      `SELECT 1 FROM doctor_schedules WHERE doctor_id=$1 AND status='PUBLISHED'
+      AND ends_at>now() AND NOT(specialty_id=ANY($2::uuid[]))`,
+      [id, body.specialtyIds],
+    );
+    if (future.rowCount)
+      throw new ApiError(
+        409,
+        "PUBLISHED_SCHEDULE_DEPENDENCY",
+        "Specialty is used by a published schedule",
+      );
+    if (
+      body.primarySpecialtyId &&
+      !body.specialtyIds.includes(body.primarySpecialtyId)
+    )
+      throw new ApiError(
+        422,
+        "INVALID_PRIMARY_SPECIALTY",
+        "Primary specialty must be included",
+      );
+    await client.query("DELETE FROM doctor_specialties WHERE doctor_id=$1", [
+      id,
+    ]);
+    for (const specialty of body.specialtyIds)
+      await client.query(
+        `INSERT INTO doctor_specialties
+      (doctor_id,specialty_id,is_primary) VALUES($1,$2,$3)`,
+        [id, specialty, specialty === body.primarySpecialtyId],
+      );
+    const result = await client.query(
+      "SELECT * FROM doctor_specialties WHERE doctor_id=$1 ORDER BY specialty_id",
+      [id],
+    );
+    await audit(
+      client,
+      resources.doctors,
+      { doctor_id: id, specialties: before.rows },
+      { doctor_id: id, specialties: result.rows },
+      context,
+    );
+    return result.rows.map(toWire);
+  }
+}

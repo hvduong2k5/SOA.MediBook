@@ -1,101 +1,118 @@
-# reminder-service
+# Reminder & Notification Service
 
-> Trạng thái: 🚧 Khung - chưa triển khai
-> Vai trò: nhắc hẹn và thông báo đa kênh
-> API prefix: `/v1/reminders`
+> Trạng thái: Contract/database, notification APIs, RabbitMQ consumers, reminder worker và SSE runtime đã được triển khai trên các feature branch; RabbitMQ/PostgreSQL integration và E2E còn chờ kiểm chứng.
+> Stack: NestJS 11, TypeScript, PostgreSQL 16, TypeORM 0.3; RabbitMQ 4 cho môi trường phát triển.
 
-## 1. Trách nhiệm
+## Trách nhiệm
 
-- Tạo lịch nhắc từ event lịch hẹn (ví dụ T-24h, T-2h) và nhắc uống thuốc (nếu bật).
-- Gửi thông báo qua email/SMS/push qua adapter của nhà cung cấp.
-- Quản lý template, ngôn ngữ, giờ yên tĩnh và tuỳ chọn nhận thông báo.
-- Retry, dead-letter và theo dõi trạng thái gửi.
+- Sở hữu inbox notification, preferences/opt-outs, channel/template, reminder jobs/attempts, event dedupe và audit trong database riêng `reminder_notification_db`.
+- Consume domain events theo contract đã công bố; không sở hữu Appointment, Patient hoặc Medical Record.
+- Phát SSE projection qua `clinic.realtime` theo permission + data scope. Không lưu replay history.
+- Inbox/preferences và admin channel/template APIs được triển khai tại `src/notifications/`; authorization JWT/permission được kiểm tra tại Reminder Service.
+- Domain event consumers và due-reminder worker nằm trong `src/reminder-events/`; broker queue/routing contract lấy từ `api-contract/event-api.yaml` và `event-matrix.md`.
 
-## 2. Không thuộc trách nhiệm
+## Hợp đồng chuẩn
 
-- Không sở hữu lịch hẹn; chỉ nghe event và đọc thông tin cần thiết.
-- Không lưu chẩn đoán/nội dung bệnh án chi tiết.
-- Không quyết định chính sách huỷ/đổi lịch.
+- [`api-contract.yaml`](../../api-contract/api-contract.yaml): 14 notification REST operations và `GET /api/v1/realtime/stream`.
+- [`matrix-api.md`](../../api-contract/matrix-api.md): permission, scope, empty/error behavior.
+- [`realtime-contract.md`](../../api-contract/realtime-contract.md): SSE event names, envelope, heartbeat, reconnect, auth/error handling.
+- [`event-api.yaml`](../../api-contract/event-api.yaml): routing key/version/payload; [`event-matrix.md`](../../api-contract/event-matrix.md): hành vi nghiệp vụ/idempotency.
+- [ADR-0001](../../docs/adr/0001-reminder-service-implementation-foundation.md): stack, migration và fan-out decisions.
 
-## 3. Dữ liệu sở hữu
+## Database model
 
-| Entity | Mô tả | Ghi chú |
-| --- | --- | --- |
-| `Reminder` | Lịch nhắc | Tham chiếu appointment/patient, không FK cross-DB |
-| `ReminderSchedule` | Các mốc gửi | Có thể nhiều mốc cho một reminder |
-| `NotificationTemplate` | Mẫu nội dung | Theo kênh + ngôn ngữ + phiên bản |
-| `DeliveryAttempt` | Lần gửi và kết quả | Dùng cho retry/audit |
-| `OptOut` | Người dùng từ chối kênh | Ưu tiên cao nhất khi gửi |
+SQL baseline tại `reminder_notification.sql` được thực thi bởi migration đầu tiên `src/database/migrations/1764000000000-ReminderNotificationBaseline.ts`. Không chạy SQL file thủ công song song với migration. TypeORM `synchronize` và auto-run migrations đều tắt; schema chỉ đổi qua migration versioned.
 
-## 4. API dự kiến
+Các bảng: `notification_channels`, `notification_templates`, `notification_preferences`, `opt_outs`, `notifications`, `notification_delivery_logs`, `reminder_jobs`, `reminder_attempts`, `processed_events`, `idempotency_records`, `notification_audit_logs`.
 
-Xem contract tag `Reminders` và ma trận mục 10.
+Ràng buộc chính: dedupe processed event theo `(consumer_name, event_id)`; unique reminder target/type/time và idempotency key; unique template channel/code/locale/version; unique opt-out user/channel; notification event-recipient-type unique; inbox index theo recipient/read/created. `outbox_events` không nằm trong schema vì service hiện không publish domain events.
 
-- `GET /v1/reminders` - danh sách nhắc của người dùng hiện tại.
-- `GET /v1/reminders/{reminderId}` - chi tiết.
-- `POST /v1/reminders` - tạo nhắc thủ công (yêu cầu `Idempotency-Key`).
-- `PATCH /v1/reminders/{reminderId}` - đổi thời gian/kênh/nội dung được phép.
-- `DELETE /v1/reminders/{reminderId}` - huỷ nhắc.
-- (TBD) API admin xem lịch sử gửi, gửi lại, quản lý template.
+8 template tiếng Việt cho kênh IN_APP được seed với version 1. EMAIL/SMS/PUSH mặc định tắt. Preference demo dùng đúng principal ID trong `web/src/mocks/fixtures/auth.ts`: IN_APP bật, EMAIL tắt. Khi Identity thay đổi demo account ID, cập nhật seed cùng fixture.
 
-## 5. Event
+## Chạy local
 
-| Event | Publish / Subscribe | Mô tả |
-| --- | --- | --- |
-| `appointment.booked` | Subscribe | Tạo nhắc theo chính sách |
-| `appointment.rescheduled` | Subscribe | Cập nhật mốc gửi |
-| `appointment.cancelled` | Subscribe | Huỷ nhắc chưa gửi |
-| `clinical.prescription.issued` | Subscribe | Tạo nhắc uống thuốc nếu người dùng bật |
-| `consumer.profile.updated` | Subscribe | Cập nhật kênh/giờ yên tĩnh (cache) |
-| `reminder.scheduled` | Publish | Đã lên lịch |
-| `reminder.sent` | Publish | Gửi thành công |
-| `reminder.failed` | Publish | Gửi thất bại sau retry |
-| `reminder.cancelled` | Publish | Đã huỷ |
+PowerShell từ thư mục này:
 
-## 6. Gửi tin cậy
+```powershell
+Copy-Item .env.example .env
+docker compose up -d postgres rabbitmq
+npm install
+npm run db:check
+npm run migration:show
+npm run migration:run
+```
 
-- Dùng scheduler bền vững (DB/outbox + worker), không chỉ dựa vào cron in-memory.
-- Gửi **at-least-once**; mỗi lần gửi có idempotency key theo
-  `(reminderId, channel, scheduledAt)` để tránh trùng.
-- Retry exponential backoff, giới hạn số lần; sau đó đưa vào dead-letter và phát
-  `reminder.failed`.
-- Tôn trọng `OptOut`, quiet hours và múi giờ của người nhận.
-- Không đưa chẩn đoán/chi tiết bệnh án vào nội dung thông báo mặc định.
+Để gọi API protected, cấu hình `REMINDER_JWT_ISSUER`, `REMINDER_JWT_AUDIENCE` và một trong `REMINDER_JWKS_URL` (JWKS RS256/ES256) hoặc `REMINDER_JWT_HS256_SECRET` (chỉ local/test; base64url, tối thiểu 32 byte). Token phải có `sub` là UUID, `exp`, `permissions` là mảng permission code và `dataScopes` là mảng scope. Realtime cần thêm claim actor `patientId`, `doctorId` hoặc `branchIds` tương ứng với scope; Identity chưa công bố claim contract/JWKS tích hợp nên cần xác nhận khi nối môi trường thật. Admin channel/template cần scope `GLOBAL` hoặc `REQUIRED`; self API luôn dùng `sub` làm owner.
 
-## 7. Phụ thuộc
+Protected operations: inbox GET/list/read/read-all, preference GET/replace, channel GET/list/create/update và template GET/list/create/update. Create channel/template yêu cầu `Idempotency-Key`. Template mới tạo version kế tiếp và vô hiệu hóa version đang active; nội dung cũ vẫn giữ nguyên. Placeholder cho phép: `appointmentDate`, `appointmentTime`, `clinicName`, `doctorDisplayName`, `patientDisplayName`, `deepLink`. `notification_channels.secret_reference` chỉ lưu URI tham chiếu secret manager; API chỉ trả `secretConfigured`. Config JSONB từ API từ chối key có tên gợi ý secret/password/token/credential/private key.
 
-- Database riêng.
-- Message broker cho event đến/đi.
-- Email/SMS/push provider qua adapter có timeout, circuit breaker.
-- `consumer-service` để lấy tuỳ chọn liên hệ (cache read model).
+Preference PUT là thay thế toàn bộ lựa chọn trên các channel đang active: channel không gửi trong request trở thành opt-out. Channel inactive/không tồn tại bị từ chối 422; bật lại một channel globally disabled không được phép. Group 3 consumer phải kiểm tra cả `notification_preferences.is_enabled` và vắng mặt trong `opt_outs` trước khi lên lịch/gửi.
 
-## 8. Cấu hình
+PostgreSQL lắng nghe `localhost:5433`; RabbitMQ AMQP `localhost:5673`, management UI `http://localhost:15673` (user/password mặc định của image). Không dùng thông tin local này cho môi trường chia sẻ/production. `docker compose down` giữ named volumes; `docker compose down -v` xóa dữ liệu local.
 
-| Biến môi trường | Mô tả |
-| --- | --- |
-| `REMINDER_DB_URL` | Connection string database riêng |
-| `EMAIL_PROVIDER_URL` / `EMAIL_PROVIDER_KEY` | Cấu hình email |
-| `SMS_PROVIDER_URL` / `SMS_PROVIDER_KEY` | Cấu hình SMS |
-| `PUSH_PROVIDER_URL` / `PUSH_PROVIDER_KEY` | Cấu hình push |
-| `REMINDER_DEFAULT_OFFSETS` | Ví dụ `24h,2h` |
-| `RETRY_MAX_ATTEMPTS` | Số lần retry tối đa |
-| `LOG_LEVEL` | Mức log |
+```powershell
+npm run start:dev
+npm run typecheck
+npm run build
+npm test
+npm run test:integration
+```
 
-## 9. Hợp đồng & kiểm thử
+`npm test` chạy HTTP tests với PostgreSQL fake; integration command cần PostgreSQL đã migrate trong Compose và thực hiện cleanup dữ liệu test sau khi chạy.
 
-- Contract: [`api-contract.yaml`](../../api-contract/api-contract.yaml), tag `Reminders`.
-- Ma trận: [`matrix-api.md`](../../api-contract/matrix-api.md), mục 10.
-- Realtime: [`realtime-contract.md`](../../api-contract/realtime-contract.md), SSE `notification.created`, `queue.ticket.updated`.
-- Event: [`event-api.yaml`](../../api-contract/event-api.yaml), kênh `scheduling.appointment.created.v1` v.v., `clinical.follow-up.recommended.v1`.
-- Ma trận event: [`event-matrix.md`](../../api-contract/event-matrix.md), Rule 1–11 Quy tắc nghiệp vụ quan trọng theo Event, Outbox mapping.
-- Phạm vi demo: [`demo-scope.md`](../../demo-scope.md), F088 Thông báo nhắc lịch khám là SHOULD, F089–F093 là MUST cho actor tương ứng.
+`db:check` chỉ kiểm tra kết nối và phiên bản PostgreSQL. Baseline phải được kiểm tra trên database rỗng; không đánh dấu một DB cũ là đã bootstrap nếu chưa đối chiếu schema parity.
 
-## 10. Việc cần làm
+## Cấu hình
 
-- [ ] Chọn tech stack và scaffold.
-- [ ] Chốt chính sách nhắc mặc định và template.
-- [ ] Chọn nhà cung cấp email/SMS/push.
-- [ ] Thiết kế outbox + worker scheduler.
-- [ ] Chốt nội dung tối thiểu để tránh lộ PHI.
-- [ ] Xác định feature mới thuộc mức MUST / SHOULD / OUT theo demo-scope.md.
-- [ ] Triển khai deduplicate bằng eventId và processed_events table.
+| Biến | Mặc định local | Ý nghĩa |
+|---|---|---|
+| `PORT` | `3006` | Cổng NestJS |
+| `REMINDER_DB_URL` | PostgreSQL local trong `.env.example` | URL kết nối (ưu tiên khi được đặt) |
+| `REMINDER_DB_HOST/PORT/NAME/USER/PASSWORD` | localhost / 5433 / reminder_notification_db / reminder | Kết nối theo từng trường khi không dùng URL |
+| `REMINDER_DB_SSL` | `false` | Bật TLS ngoài local khi cần |
+| `REMINDER_RABBITMQ_URL` | `amqp://guest:guest@localhost:5673` | Broker local cho Group 3/4 |
+| `REMINDER_RABBITMQ_ENABLED` | `true` | Tắt consumer bằng `false` trong môi trường chỉ cần REST API |
+| `REMINDER_RABBITMQ_PREFETCH` | `1` | Số delivery chưa ACK trên mỗi channel |
+| `REMINDER_SSE_MAX_CONNECTIONS` | `500` | Giới hạn stream đồng thời trên mỗi instance |
+| `REMINDER_SSE_MAX_PER_USER` | `3` | Giới hạn stream đồng thời cho một principal trên mỗi instance |
+| `REMINDER_SSE_MAX_PER_IP` | `20` | Giới hạn stream đồng thời từ một địa chỉ IP trên mỗi instance |
+| `REMINDER_SSE_RATE_LIMIT_PER_MINUTE` | `10` | Số lần mở stream tối đa mỗi phút theo principal |
+| `REMINDER_SSE_MAX_EVENT_BYTES` | `16384` | Kích thước tối đa của projection SSE |
+| `REMINDER_WORKER_ENABLED` | `true` | Tắt due-reminder worker bằng `false` |
+| `REMINDER_WORKER_POLL_MS` | `1000` | Chu kỳ claim job đến hạn |
+| `REMINDER_SCHEDULING_API_URL` | — | Base URL service nội bộ, có thể kết thúc ở service root, `/api` hoặc `/api/v1`; worker gọi `GET /api/v1/appointments/{appointmentId}` trước khi gửi reminder |
+| `REMINDER_SCHEDULING_API_TOKEN` | — | Bearer token service-to-service cần permission `appointment.read.all`; khi API timeout/lỗi dùng appointment snapshot từ event |
+
+## Domain events và reminder worker
+
+For fast local integration checks, set `REMINDER_OFFSETS=3s,2s` (largest offset first). Supported units are `s`, `m`, and `h`; the production defaults remain 24 hours and 2 hours. Leave this variable empty outside shortened-time test runs.
+
+- Consumer khai báo durable queues theo đúng routing keys của 16 event trong contract (không bind `provider.doctor.schedule.changed.v1`). Mỗi message được kiểm tra envelope/version và các field cần cho nghiệp vụ trước khi xử lý.
+- `processed_events` và các hiệu ứng cục bộ được commit trong cùng transaction trước ACK. `reminder_event_aggregate_versions` loại event đến muộn theo `aggregateVersion`; duplicate event ID được ACK mà không lặp tác động.
+- Lỗi xử lý được retry tối đa 3 lần với delay 5s, 30s, 5m; sau đó message vào durable queue `.dlq`. Event sai contract vào DLQ ngay. Log chỉ có routing key/ID vận hành, không in body.
+- Appointment tạo/đổi lịch tạo job T-24h/T-2h theo instant ISO-8601 có offset; hủy/expired/reschedule hủy các job đang chờ trong cùng transaction với dedupe. Follow-up dùng `reminderAt`. Job claim dùng `FOR UPDATE SKIP LOCKED` để nhiều worker không gửi trùng.
+- Worker kiểm tra status/`scheduledAt` với Scheduling API khi đã cấu hình URL và service token. URL có thể gồm sẵn `/api` hoặc `/api/v1`; worker ghép đúng `GET /api/v1/appointments/{appointmentId}`. Nếu API vắng mặt hoặc timeout, dùng snapshot status/time trong event theo fallback của issue #47. Email/SMS không gọi provider; demo chỉ tạo in-app khi channel `IN_APP` đang active và preference không opt-out.
+- Event envelope yêu cầu `correlationId` là chuỗi không rỗng tối đa 128 ký tự, không bắt buộc UUID và không chứa CR/LF; nếu có RabbitMQ headers thì `x-correlation-id` phải khớp. Field tùy chọn kết thúc bằng `Id` có thể vắng mặt hoặc `null`; ID bắt buộc trong `REQUIRED_DATA` vẫn phải là UUID hợp lệ.
+- Hoàn thiện `components.messages`/`components.schemas` cho hai event Clinical còn thiếu; các schema còn lại dựa trên payload examples đã công bố. Consumer Service/Scheduling Service chưa có service-token contract đã chốt; cấu hình token/endpoint thật khi các service công bố cách xác thực.
+- `queue.ticket.completed.v1` chưa thể gửi riêng cho Receptionist: payload hiện không có `receptionistUserId`/recipient list và chưa có API tra recipient theo branch. Event được dedupe và đánh dấu `IGNORED` thay vì đoán người nhận. Broker integration/retry/reorder tests chưa chạy trong bước này.
+
+Scheduling events may omit `specialtyId` when none is assigned and `roomId` when no room is assigned. Reminder validates only fields required by the event contract; publishers omit unknown optional identifiers instead of sending `null`.
+
+## SSE realtime
+
+- `GET /api/v1/realtime/stream` xác thực Bearer JWT ở Reminder Service; token phải có `exp`. Stream không nhận query parameters, không hỗ trợ replay `Last-Event-ID`, gửi `retry: 5000` và heartbeat `: ping` mỗi 25 giây.
+- Subscription yêu cầu permission `realtime.*.subscribe`, permission đọc nguồn và `dataScopes` phù hợp. Patient tự khớp `patientId` claim; doctor khớp `doctorId`; Receptionist khớp `branchIds`; Admin cần `GLOBAL`. Projection được tạo bằng field allowlist trước khi publish.
+- Mỗi instance tạo queue RabbitMQ riêng, exclusive và auto-delete, bind vào exchange fanout `clinic.realtime`; vì vậy một projection được chuyển tới mọi instance đang giữ stream. Event domain chỉ ACK sau khi publish được broker confirm.
+- Hạn mức connection/rate được áp dụng riêng trên từng instance. Token hết hạn sẽ đóng stream. Identity chưa công bố cơ chế thu hồi JWT/introspection, nên việc đóng stream ngay khi token bị thu hồi còn chờ contract đó.
+- Response SSE đặt `X-Accel-Buffering: no`; deployment Gateway/reverse proxy vẫn cần giữ header này và tắt buffering cho endpoint.
+- Khi reconnect, client phải tải REST snapshot; stream không lưu lịch sử. RabbitMQ topology hai instance và permission-isolation chưa được kiểm thử tích hợp.
+
+## Việc còn lại
+
+- [x] Chạy lint OpenAPI và xác nhận toàn bộ `$ref`.
+- [x] Chạy migration từ PostgreSQL rỗng, rollback, kiểm tra entity/schema parity và unique constraints.
+- [x] Group 2: implement notification/preferences/admin APIs; kiểm chứng typecheck/build và HTTP auth/ownership/validation tests.
+- [x] Group 3: consume RabbitMQ domain events và tạo reminders (integration chưa chạy).
+- [x] Group 4: triển khai SSE fan-out, authorization runtime, giới hạn connection và payload allowlist.
+- [ ] Group 4: đóng stream khi JWT bị thu hồi; chờ Identity Service công bố introspection/revocation contract.
+- [ ] Group 5: integration/E2E tests với PostgreSQL và RabbitMQ thật.
