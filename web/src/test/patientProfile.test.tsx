@@ -131,4 +131,57 @@ describe('PatientProfilePage (#57)', () => {
     await user.click(screen.getByRole('button', { name: 'Thêm người liên hệ' }));
     expect(await screen.findByText('Nguyễn Văn Cha')).toBeInTheDocument();
   });
+
+  it('reads real Consumer { data, meta } contract payloads and empty states across contacts, addresses, and emergency tabs', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/patients/:patientId/contacts`, () =>
+        HttpResponse.json({
+          data: [
+            {
+              contactId: 'c-real-1',
+              patientId: '11111111-1111-4111-8111-111111111101',
+              contactType: 'PHONE',
+              contactValue: '0912345000',
+              isPrimary: true,
+              isVerified: true,
+            },
+          ],
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
+        }),
+      ),
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/patients/:patientId/addresses`, () =>
+        HttpResponse.json({
+          data: [],
+          meta: { page: 0, size: 20, totalElements: 0, totalPages: 0 },
+        }),
+      ),
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/patients/:patientId/emergency-contacts`, () =>
+        HttpResponse.json({
+          data: [
+            {
+              emergencyContactId: 'e-real-1',
+              patientId: '11111111-1111-4111-8111-111111111101',
+              fullName: 'Lê Thị Hợp Đồng',
+              relationship: 'SPOUSE',
+              phone: '0988111222',
+            },
+          ],
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
+        }),
+      ),
+    );
+
+    renderProfile();
+    await screen.findByText('BN-2026-0001', {}, { timeout: 3000 });
+
+    await user.click(screen.getByRole('tab', { name: 'Thông tin liên hệ' }));
+    expect(await screen.findByText('0912345000')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Địa chỉ' }));
+    expect(await screen.findByText('Chưa có địa chỉ nào')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Liên hệ khẩn cấp' }));
+    expect(await screen.findByText('Lê Thị Hợp Đồng')).toBeInTheDocument();
+  });
 });

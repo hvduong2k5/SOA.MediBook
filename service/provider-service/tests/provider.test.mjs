@@ -481,11 +481,24 @@ test("effective period constraints serialize conflicting writes on a fresh DB", 
           SELECT medical_service_id, 100, $1::date FROM medical_services WHERE service_code='CONCURRENT_TEST'`, [start]),
       ];
       for (const write of writes) {
-        const results = await Promise.allSettled([write(first, "2026-01-01"), write(second, "2026-01-02")]);
-        const failed = results.filter(({ status }) => status === "rejected");
-        assert.equal(failed.length, 1);
-        assert.equal(failed[0].reason.code, "23P01");
-        assert.equal(results.find(({ status }) => status === "fulfilled").value.rowCount, 1);
+        let competing;
+        let transactionOpen = false;
+        try {
+          await first.query("BEGIN");
+          transactionOpen = true;
+          const inserted = await write(first, "2026-01-01");
+          assert.equal(inserted.rowCount, 1);
+          // Establish the first uncommitted row before the competing insert to avoid an exclusion-index deadlock.
+          competing = Promise.allSettled([write(second, "2026-01-02")]);
+          await first.query("COMMIT");
+          transactionOpen = false;
+          const [failed] = await competing;
+          assert.equal(failed.status, "rejected");
+          assert.equal(failed.reason.code, "23P01");
+        } finally {
+          if (transactionOpen) await first.query("ROLLBACK");
+          await competing;
+        }
       }
     } finally {
       second.release();

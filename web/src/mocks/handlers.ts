@@ -1487,7 +1487,9 @@ export const handlers = [
       );
     }
     const url = new URL(request.url);
-    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+    const q = (url.searchParams.get('keyword') ?? url.searchParams.get('q') ?? '').trim().toLowerCase();
+    const page = Math.max(0, Number(url.searchParams.get('page') ?? '0'));
+    const size = Math.max(1, Number(url.searchParams.get('size') ?? url.searchParams.get('pageSize') ?? '20'));
     let items = mockPatientProfiles.slice();
     if (user.roles.includes('RECEPTIONIST') && user.branchId) {
       items = items.filter((p) => !p.branchId || p.branchId === user.branchId);
@@ -1500,11 +1502,27 @@ export const handlers = [
           (p.phone ?? '').toLowerCase().includes(q),
       );
     }
+    const sliced = items.slice(page * size, (page + 1) * size).map((p) => {
+      const parts = p.fullName.trim().split(/\s+/);
+      return {
+        patientId: p.id,
+        patientCode: p.patientCode,
+        userId: p.userId ?? null,
+        firstName: parts[parts.length - 1] ?? '',
+        middleName: parts.length > 2 ? parts.slice(1, -1).join(' ') : null,
+        lastName: parts[0] ?? '',
+        dateOfBirth: p.dateOfBirth ?? null,
+        gender: p.gender ?? 'OTHER',
+        profileStatus: p.status ?? 'ACTIVE',
+        phone: p.phone,
+        address: p.address,
+        branchId: p.branchId,
+      };
+    });
     return HttpResponse.json({
-      items,
-      page: 1,
-      pageSize: 20,
-      total: items.length,
+      data: sliced,
+      meta: pageMeta(page, size, items.length),
+      requestId: 'mock-req-patients-list',
     });
   }),
 
@@ -1528,10 +1546,17 @@ export const handlers = [
       return HttpResponse.json({ data: existing, requestId: 'mock-req-patient-create-idemp' }, { status: 201 });
     }
 
-    const body = (await request.json()) as CreatePatientRequest;
-    if (!body.fullName?.trim() || !body.phone?.trim() || !body.dateOfBirth?.trim()) {
+    const body = (await request.json()) as CreatePatientRequest & {
+      firstName?: string;
+      middleName?: string | null;
+      lastName?: string;
+    };
+    const fullName =
+      body.fullName?.trim() ||
+      [body.lastName, body.middleName, body.firstName].filter(Boolean).join(' ').trim();
+    if (!fullName || !body.dateOfBirth?.trim()) {
       return HttpResponse.json(
-        { status: 422, code: 'VALIDATION_ERROR', detail: 'Vui lòng nhập đầy đủ họ tên, ngày sinh và số điện thoại.' },
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Vui lòng nhập đầy đủ họ tên và ngày sinh.' },
         { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
@@ -1543,10 +1568,10 @@ export const handlers = [
       userId: null,
       branchId,
       patientCode: `PAT-000${nextNum}`,
-      fullName: body.fullName.trim(),
+      fullName,
       dateOfBirth: body.dateOfBirth,
       gender: body.gender ?? 'OTHER',
-      phone: body.phone.trim(),
+      phone: body.phone?.trim() || undefined,
       address: body.address?.trim() || undefined,
       status: 'ACTIVE',
     };
@@ -1554,7 +1579,24 @@ export const handlers = [
     if (idempKey) {
       mockIdempotencyCache.set(`patient:${idempKey}`, created);
     }
-    return HttpResponse.json({ data: created, requestId: 'mock-req-patient-create' }, { status: 201 });
+    const parts = fullName.split(/\s+/);
+    return HttpResponse.json(
+      {
+        data: {
+          patientId: created.id,
+          patientCode: created.patientCode,
+          userId: created.userId,
+          firstName: body.firstName ?? parts[parts.length - 1] ?? '',
+          middleName: body.middleName ?? (parts.length > 2 ? parts.slice(1, -1).join(' ') : null),
+          lastName: body.lastName ?? parts[0] ?? '',
+          dateOfBirth: created.dateOfBirth,
+          gender: created.gender,
+          profileStatus: 'ACTIVE',
+        },
+        requestId: 'mock-req-patient-create',
+      },
+      { status: 201 },
+    );
   }),
 
   http.get(`${base}/api/v1/patients/me`, ({ request }) => {
@@ -1597,7 +1639,11 @@ export const handlers = [
     const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
     if (guard.error) return guard.error;
 
-    const body = (await request.json()) as UpdatePatientRequest;
+    const body = (await request.json()) as UpdatePatientRequest & {
+      firstName?: string;
+      middleName?: string | null;
+      lastName?: string;
+    };
     const profile = mockPatientProfiles.find((p) => p.id === patientId);
     if (!profile) {
       return HttpResponse.json(
@@ -1605,13 +1651,22 @@ export const handlers = [
         { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    if (body.fullName !== undefined && !body.fullName.trim()) {
+    const nextFullName =
+      body.fullName !== undefined
+        ? body.fullName
+        : body.firstName !== undefined || body.lastName !== undefined
+          ? [body.lastName, body.middleName, body.firstName].filter(Boolean).join(' ')
+          : undefined;
+    if (nextFullName !== undefined && !nextFullName.trim()) {
       return HttpResponse.json(
         { status: 422, code: 'VALIDATION_ERROR', detail: 'Họ tên không được để trống.' },
         { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
-    Object.assign(profile, body);
+    Object.assign(profile, {
+      ...body,
+      ...(nextFullName !== undefined ? { fullName: nextFullName.trim() } : {}),
+    });
     return HttpResponse.json({ data: profile, requestId: 'mock-req-patient-patch' });
   }),
 
@@ -1621,7 +1676,18 @@ export const handlers = [
     if (guard.error) return guard.error;
 
     const items = mockPatientContacts.filter((c) => c.patientId === patientId);
-    return HttpResponse.json({ items, page: 1, pageSize: 20, total: items.length });
+    return HttpResponse.json({
+      data: items.map((c) => ({
+        contactId: c.id,
+        patientId: c.patientId,
+        contactType: c.type,
+        contactValue: c.value,
+        isPrimary: c.isPrimary,
+        isVerified: true,
+      })),
+      meta: pageMeta(0, 20, items.length),
+      requestId: 'mock-req-contacts-list',
+    });
   }),
 
   http.post(`${base}/api/v1/patients/:patientId/contacts`, async ({ request, params }) => {
@@ -1629,9 +1695,14 @@ export const handlers = [
     const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
     if (guard.error) return guard.error;
 
-    const body = (await request.json()) as UpsertPatientContactRequest;
+    const body = (await request.json()) as Partial<UpsertPatientContactRequest> & {
+      contactType?: 'PHONE' | 'EMAIL';
+      contactValue?: string;
+    };
+    const contactType = body.contactType ?? body.type ?? 'PHONE';
+    const contactValue = body.contactValue ?? body.value ?? '';
     const dup = mockPatientContacts.find(
-      (c) => c.patientId === patientId && c.type === body.type && c.value === body.value,
+      (c) => c.patientId === patientId && c.type === contactType && c.value === contactValue,
     );
     if (dup) {
       return HttpResponse.json(
@@ -1641,19 +1712,36 @@ export const handlers = [
     }
     if (body.isPrimary) {
       for (const c of mockPatientContacts) {
-        if (c.patientId === patientId && c.type === body.type) c.isPrimary = false;
+        if (c.patientId === patientId && c.type === contactType) c.isPrimary = false;
       }
     }
     const created = {
       id: `c-${Date.now()}`,
       patientId,
-      type: body.type,
-      value: body.value,
+      type: contactType,
+      value: contactValue,
       label: body.label,
       isPrimary: Boolean(body.isPrimary),
     };
     mockPatientContacts.push(created);
-    return HttpResponse.json({ data: created, requestId: 'mock-req-contact-create' }, { status: 201 });
+    const profile = mockPatientProfiles.find((p) => p.id === patientId);
+    if (profile && contactType === 'PHONE' && (created.isPrimary || !profile.phone)) {
+      profile.phone = contactValue;
+    }
+    return HttpResponse.json(
+      {
+        data: {
+          contactId: created.id,
+          patientId: created.patientId,
+          contactType: created.type,
+          contactValue: created.value,
+          isPrimary: created.isPrimary,
+          isVerified: false,
+        },
+        requestId: 'mock-req-contact-create',
+      },
+      { status: 201 },
+    );
   }),
 
   http.patch(
@@ -1664,7 +1752,10 @@ export const handlers = [
       const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
       if (guard.error) return guard.error;
 
-      const body = (await request.json()) as Partial<UpsertPatientContactRequest>;
+      const body = (await request.json()) as Partial<UpsertPatientContactRequest> & {
+        contactType?: 'PHONE' | 'EMAIL';
+        contactValue?: string;
+      };
       const target = mockPatientContacts.find(
         (c) => c.id === contactId && c.patientId === patientId,
       );
@@ -1679,8 +1770,26 @@ export const handlers = [
           if (c.patientId === patientId && c.type === target.type) c.isPrimary = false;
         }
       }
-      Object.assign(target, body);
-      return HttpResponse.json({ data: target, requestId: 'mock-req-contact-patch' });
+      Object.assign(target, {
+        ...(body.contactType !== undefined || body.type !== undefined
+          ? { type: body.contactType ?? body.type }
+          : {}),
+        ...(body.contactValue !== undefined || body.value !== undefined
+          ? { value: body.contactValue ?? body.value }
+          : {}),
+        ...(body.isPrimary !== undefined ? { isPrimary: body.isPrimary } : {}),
+      });
+      return HttpResponse.json({
+        data: {
+          contactId: target.id,
+          patientId: target.patientId,
+          contactType: target.type,
+          contactValue: target.value,
+          isPrimary: target.isPrimary,
+          isVerified: true,
+        },
+        requestId: 'mock-req-contact-patch',
+      });
     },
   ),
 
@@ -1703,7 +1812,21 @@ export const handlers = [
     if (guard.error) return guard.error;
 
     const items = mockPatientAddresses.filter((a) => a.patientId === patientId);
-    return HttpResponse.json({ items, page: 1, pageSize: 20, total: items.length });
+    return HttpResponse.json({
+      data: items.map((a) => ({
+        addressId: a.id,
+        patientId: a.patientId,
+        addressType: 'HOME',
+        addressLine: a.line1,
+        ward: a.ward ?? null,
+        district: a.district ?? null,
+        province: a.city,
+        country: 'Vietnam',
+        isPrimary: a.isPrimary,
+      })),
+      meta: pageMeta(0, 20, items.length),
+      requestId: 'mock-req-addresses-list',
+    });
   }),
 
   http.post(`${base}/api/v1/patients/:patientId/addresses`, async ({ request, params }) => {
@@ -1711,7 +1834,10 @@ export const handlers = [
     const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
     if (guard.error) return guard.error;
 
-    const body = (await request.json()) as UpsertPatientAddressRequest;
+    const body = (await request.json()) as Partial<UpsertPatientAddressRequest> & {
+      addressLine?: string;
+      province?: string;
+    };
     if (body.isPrimary) {
       for (const a of mockPatientAddresses) {
         if (a.patientId === patientId) a.isPrimary = false;
@@ -1720,14 +1846,30 @@ export const handlers = [
     const created = {
       id: `d-${Date.now()}`,
       patientId,
-      line1: body.line1,
+      line1: body.addressLine ?? body.line1 ?? '',
       ward: body.ward,
       district: body.district,
-      city: body.city,
+      city: body.province ?? body.city ?? '',
       isPrimary: Boolean(body.isPrimary),
     };
     mockPatientAddresses.push(created);
-    return HttpResponse.json({ data: created, requestId: 'mock-req-address-create' }, { status: 201 });
+    return HttpResponse.json(
+      {
+        data: {
+          addressId: created.id,
+          patientId: created.patientId,
+          addressType: 'HOME',
+          addressLine: created.line1,
+          ward: created.ward ?? null,
+          district: created.district ?? null,
+          province: created.city,
+          country: 'Vietnam',
+          isPrimary: created.isPrimary,
+        },
+        requestId: 'mock-req-address-create',
+      },
+      { status: 201 },
+    );
   }),
 
   http.patch(
@@ -1738,7 +1880,10 @@ export const handlers = [
       const guard = requireSelfOrStaffPatient(request.headers.get('authorization'), patientId);
       if (guard.error) return guard.error;
 
-      const body = (await request.json()) as Partial<UpsertPatientAddressRequest>;
+      const body = (await request.json()) as Partial<UpsertPatientAddressRequest> & {
+        addressLine?: string;
+        province?: string;
+      };
       const target = mockPatientAddresses.find(
         (a) => a.id === addressId && a.patientId === patientId,
       );
@@ -1753,8 +1898,31 @@ export const handlers = [
           if (a.patientId === patientId) a.isPrimary = false;
         }
       }
-      Object.assign(target, body);
-      return HttpResponse.json({ data: target, requestId: 'mock-req-address-patch' });
+      Object.assign(target, {
+        ...(body.addressLine !== undefined || body.line1 !== undefined
+          ? { line1: body.addressLine ?? body.line1 }
+          : {}),
+        ...(body.ward !== undefined ? { ward: body.ward } : {}),
+        ...(body.district !== undefined ? { district: body.district } : {}),
+        ...(body.province !== undefined || body.city !== undefined
+          ? { city: body.province ?? body.city }
+          : {}),
+        ...(body.isPrimary !== undefined ? { isPrimary: body.isPrimary } : {}),
+      });
+      return HttpResponse.json({
+        data: {
+          addressId: target.id,
+          patientId: target.patientId,
+          addressType: 'HOME',
+          addressLine: target.line1,
+          ward: target.ward ?? null,
+          district: target.district ?? null,
+          province: target.city,
+          country: 'Vietnam',
+          isPrimary: target.isPrimary,
+        },
+        requestId: 'mock-req-address-patch',
+      });
     },
   ),
 
@@ -1777,7 +1945,17 @@ export const handlers = [
     if (guard.error) return guard.error;
 
     const items = mockEmergencyContacts.filter((e) => e.patientId === patientId);
-    return HttpResponse.json({ items, page: 1, pageSize: 20, total: items.length });
+    return HttpResponse.json({
+      data: items.map((e) => ({
+        emergencyContactId: e.id,
+        patientId: e.patientId,
+        fullName: e.fullName,
+        relationship: e.relationship,
+        phone: e.phone,
+      })),
+      meta: pageMeta(0, 20, items.length),
+      requestId: 'mock-req-emergency-list',
+    });
   }),
 
   http.post(
@@ -1798,7 +1976,16 @@ export const handlers = [
       };
       mockEmergencyContacts.push(created);
       return HttpResponse.json(
-        { data: created, requestId: 'mock-req-emergency-create' },
+        {
+          data: {
+            emergencyContactId: created.id,
+            patientId: created.patientId,
+            fullName: created.fullName,
+            relationship: created.relationship,
+            phone: created.phone,
+          },
+          requestId: 'mock-req-emergency-create',
+        },
         { status: 201 },
       );
     },
