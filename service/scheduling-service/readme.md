@@ -116,6 +116,12 @@ Stack: NestJS 10 + `pg` (cùng stack với Consumer và Clinical). Đã cài: `G
 - `config.json`: cấu hình không nhạy cảm (`port`, `jwt.issuer`, `jwt.audience`, `rateLimit.*`, `pagination.*`).
 - `.env` (git-ignored): chỉ secret, `SCHEDULING_DB_URL` và `JWT_SIGNING_KEY`. Mẫu ở `.env.example`.
 - Biến môi trường ghi đè cả hai, ví dụ `PORT`, `JWT_ISSUER`, `RATE_LIMIT_MAX`, `PAGINATION_MAX_SIZE`.
+- Xác thực token (`jwt.verification`, #206):
+  - `jwks`: kiểm tra chữ ký RS256/ES256 bằng public key Identity công bố tại `jwt.jwksUrl` (lấy theo `kid` của token).
+    Key được giữ trong bộ nhớ; gặp `kid` lạ thì tải lại JWKS, tối đa một lần mỗi `jwt.jwksRefreshIntervalMs`.
+    Không tải được JWKS thì trả `503 AUTH_KEYS_UNAVAILABLE`. Chế độ này không cần `JWT_SIGNING_KEY`.
+  - `hs256`: khoá bí mật dùng chung `JWT_SIGNING_KEY`, chỉ dùng cho dev và test.
+  - Hai chế độ không bao giờ chấp nhận token của nhau: ở chế độ `jwks`, token HS256 luôn bị từ chối.
 
 **Chạy.**
 ```bash

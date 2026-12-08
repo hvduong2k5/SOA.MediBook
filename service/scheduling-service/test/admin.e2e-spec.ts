@@ -16,6 +16,7 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { APP_CONFIG, AppConfig } from '../src/config';
 import { DatabaseService } from '../src/db/database.service';
+import { signingKey } from './helpers';
 
 const BOOKING = '/api/v1/admin/booking-policy';
 const QUEUE = '/api/v1/admin/queue-policy';
@@ -57,7 +58,7 @@ describe('Scheduling admin API (#31)', () => {
   const adminId = randomUUID();
 
   const token = (permissions: string[], sub: string = adminId): string =>
-    jwt.sign({ sub, roles: ['ADMIN'], permissions }, config.jwt.signingKey, {
+    jwt.sign({ sub, roles: ['ADMIN'], permissions }, signingKey(config), {
       algorithm: 'HS256',
       issuer: config.jwt.issuer,
       audience: config.jwt.audience,
@@ -114,7 +115,7 @@ describe('Scheduling admin API (#31)', () => {
     });
 
     it('rejects a token signed with another key (401)', async () => {
-      const forged = jwt.sign({ sub: adminId, permissions: ALL_PERMISSIONS }, `${config.jwt.signingKey}-other`, {
+      const forged = jwt.sign({ sub: adminId, permissions: ALL_PERMISSIONS }, `${signingKey(config)}-other`, {
         issuer: config.jwt.issuer,
         audience: config.jwt.audience,
       });
@@ -385,7 +386,7 @@ describe('rate limiting (#31)', () => {
   });
 
   it('returns 429 with Retry-After and X-RateLimit-* after the limit', async () => {
-    const bearer = `Bearer ${jwt.sign({ sub: randomUUID(), permissions: ['queue.policy.manage'] }, config.jwt.signingKey, {
+    const bearer = `Bearer ${jwt.sign({ sub: randomUUID(), permissions: ['queue.policy.manage'] }, signingKey(config), {
       issuer: config.jwt.issuer,
       audience: config.jwt.audience,
     })}`;
