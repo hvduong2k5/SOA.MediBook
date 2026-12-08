@@ -25,6 +25,16 @@ export function assertUuid(value: string, field: string): void {
   }
 }
 
+export function isReceptionistBranchScope(principal: Principal): boolean {
+  return (
+    principal.roles.includes('RECEPTIONIST') &&
+    !principal.roles.includes('ADMIN') &&
+    (Boolean(process.env.SCHEDULING_SERVICE_URL?.trim()) ||
+      principal.branchPatientIds !== undefined ||
+      (principal.branchIds !== undefined && principal.branchIds.length > 0))
+  );
+}
+
 export async function ensurePatientAccess(
   executor: SqlExecutor,
   assignmentResolver: AssignmentResolver,
@@ -49,12 +59,7 @@ export async function ensurePatientAccess(
 
   const row = res.rows[0];
   const perms = new Set(principal.permissions);
-
-  const isReceptionistBranch =
-    principal.roles.includes('RECEPTIONIST') &&
-    !principal.roles.includes('ADMIN') &&
-    (Boolean(process.env.SCHEDULING_SERVICE_URL?.trim()) ||
-      principal.branchPatientIds !== undefined);
+  const isReceptionistBranch = isReceptionistBranchScope(principal);
 
   let allowed = false;
   if (mode === 'SELF_OR_ASSIGNED') {

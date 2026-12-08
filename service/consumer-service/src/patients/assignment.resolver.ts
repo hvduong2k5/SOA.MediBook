@@ -59,7 +59,22 @@ export class HttpAssignmentResolver implements AssignmentResolver {
         : (principal.assignedPatientIds ?? []);
     }
 
-    const cacheKey = `${mode}:${principal.principalKey}`;
+    const params = new URLSearchParams({ scope: mode });
+    if (mode === 'ASSIGNED') {
+      if (!principal.doctorId) {
+        return [];
+      }
+      params.set('doctorId', principal.doctorId);
+    } else {
+      if (!principal.branchIds?.length) {
+        return [];
+      }
+      for (const branchId of principal.branchIds) {
+        params.append('branchId', branchId);
+      }
+    }
+
+    const cacheKey = `${mode}:${principal.principalKey}:${principal.doctorId ?? ''}:${(principal.branchIds ?? []).join(',')}`;
     const now = Date.now();
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
@@ -68,7 +83,7 @@ export class HttpAssignmentResolver implements AssignmentResolver {
 
     const timeoutMs = Number(process.env.ASSIGNMENT_HTTP_TIMEOUT_MS || 1500);
     const ttlMs = Number(process.env.ASSIGNMENT_CACHE_TTL_MS || 30_000);
-    const url = `${baseUrl.replace(/\/$/, '')}/api/v1/internal/scope/patients?actorUserId=${encodeURIComponent(principal.userId)}&scope=${mode}`;
+    const url = `${baseUrl.replace(/\/$/, '')}/api/v1/internal/scope/patients?${params.toString()}`;
 
     try {
       const response = await fetch(url, {

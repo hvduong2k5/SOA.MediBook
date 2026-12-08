@@ -113,6 +113,6 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       timestamp: new Date().toISOString(),
     };
 
-    res.status(status).json(envelope);
+    res.status(status).type('application/problem+json').send(JSON.stringify(envelope));
   }
 }

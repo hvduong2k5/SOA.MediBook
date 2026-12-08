@@ -26,13 +26,19 @@ export class RateLimitGuard implements CanActivate {
 
     const timestamps = (this.hits.get(key) ?? []).filter((t) => t > windowStart);
     if (timestamps.length >= maxRequests) {
-      const retryAfterSec = Math.max(1, Math.ceil((timestamps[0] + windowMs - now) / 1000));
+      const resetAtMs = timestamps[0] + windowMs;
+      const retryAfterSec = Math.max(1, Math.ceil((resetAtMs - now) / 1000));
       throw new ProblemException(
         HttpStatus.TOO_MANY_REQUESTS,
         'RATE_LIMIT_EXCEEDED',
         'Vượt quá giới hạn số lượt gọi API.',
         undefined,
-        { 'Retry-After': String(retryAfterSec) },
+        {
+          'Retry-After': String(retryAfterSec),
+          'X-RateLimit-Limit': String(maxRequests),
+          'X-RateLimit-Remaining': '0',
+          'X-RateLimit-Reset': String(Math.ceil(resetAtMs / 1000)),
+        },
       );
     }
 

@@ -38,13 +38,15 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
   const walkInPatientId = '11111111-1111-4111-8111-111111111102';
   const allergyPatientId = '11111111-1111-4111-8111-111111111103';
 
+  const doctorId = 'cccccccc-0000-4ccc-8ccc-cccccccc0001';
+  const branchId = '20000000-0000-4000-8000-000000000001';
   const sagaUserId = '88888888-8888-4888-8888-888888888801';
   const createdPatientIds: string[] = [];
 
   beforeAll(async () => {
     process.env.OUTBOX_WORKER_ENABLED = 'false';
 
-    // Start real local HTTP server acting as Scheduling/Provider scope API
+    // Start real local HTTP server matching Scheduling /api/v1/internal/scope/patients contract
     scopeServer = http.createServer(async (req, res) => {
       scopeServerHits += 1;
       if (simulateDelayMs > 0) {
@@ -52,12 +54,24 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
       }
       const url = new URL(req.url || '/', 'http://127.0.0.1');
       const scope = url.searchParams.get('scope');
-      const actorUserId = url.searchParams.get('actorUserId');
+      const reqDoctorId = url.searchParams.get('doctorId');
+      const reqBranchIds = url.searchParams.getAll('branchId');
+
+      if (scope === 'ASSIGNED' && !reqDoctorId) {
+        res.writeHead(422, { 'content-type': 'application/problem+json' });
+        res.end(JSON.stringify({ status: 422, code: 'VALIDATION_ERROR', errors: [{ field: 'doctorId', reason: 'doctorId is required for scope ASSIGNED' }] }));
+        return;
+      }
+      if (scope === 'BRANCH' && reqBranchIds.length === 0) {
+        res.writeHead(422, { 'content-type': 'application/problem+json' });
+        res.end(JSON.stringify({ status: 422, code: 'VALIDATION_ERROR', errors: [{ field: 'branchId', reason: 'branchId is required for scope BRANCH' }] }));
+        return;
+      }
 
       let patientIds: string[] = [];
-      if (scope === 'BRANCH' && actorUserId === 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01') {
+      if (scope === 'BRANCH' && reqBranchIds.includes(branchId)) {
         patientIds = [linkedPatientId, walkInPatientId]; // Receptionist branch excludes allergyPatientId
-      } else if (scope === 'ASSIGNED' && actorUserId === 'cccccccc-cccc-4ccc-8ccc-cccccccccccc') {
+      } else if (scope === 'ASSIGNED' && reqDoctorId === doctorId) {
         patientIds = [walkInPatientId];
       }
 
@@ -212,7 +226,8 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     const recepToken = signJwt({
       sub: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
       roles: ['RECEPTIONIST'],
-      permissions: ['patient.read.all'],
+      permissions: ['patient.read.all', 'patient.update.all'],
+      branchIds: [branchId],
     });
 
     // Receptionist BRANCH only lists branch patients (excludes BN-DEMO-0003)
@@ -233,11 +248,45 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     expect(getInBranch.status).toBe(200);
     expect(scopeServerHits).toBe(1);
 
-    // Out-of-branch patient -> 403
+    // Out-of-branch patient read & update -> 403
     const getOutBranch = await request(app.getHttpServer())
       .get(`/api/v1/patients/${allergyPatientId}`)
       .set('Authorization', `Bearer ${recepToken}`);
     expect(getOutBranch.status).toBe(403);
+
+    const patchOutBranch = await request(app.getHttpServer())
+      .patch(`/api/v1/patients/${allergyPatientId}`)
+      .set('Authorization', `Bearer ${recepToken}`)
+      .send({ note: 'Out-of-branch write denied' });
+    expect(patchOutBranch.status).toBe(403);
+
+    // Doctor ASSIGNED uses doctorId claim from token
+    const doctorToken = signJwt({
+      sub: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      roles: ['DOCTOR'],
+      permissions: ['patient.read.assigned'],
+      doctorId,
+    });
+    const doctorOk = await request(app.getHttpServer())
+      .get(`/api/v1/patients/${walkInPatientId}`)
+      .set('Authorization', `Bearer ${doctorToken}`);
+    expect(doctorOk.status).toBe(200);
+
+    const doctorDenied = await request(app.getHttpServer())
+      .get(`/api/v1/patients/${allergyPatientId}`)
+      .set('Authorization', `Bearer ${doctorToken}`);
+    expect(doctorDenied.status).toBe(403);
+
+    // Doctor token without doctorId claim fails closed (403) without hitting 422
+    const doctorNoClaim = signJwt({
+      sub: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      roles: ['DOCTOR'],
+      permissions: ['patient.read.assigned'],
+    });
+    const doctorNoClaimRes = await request(app.getHttpServer())
+      .get(`/api/v1/patients/${walkInPatientId}`)
+      .set('Authorization', `Bearer ${doctorNoClaim}`);
+    expect(doctorNoClaimRes.status).toBe(403);
 
     // Timeout -> fail-closed (returns 403 instead of leaking data)
     resolver.clearCache();
@@ -267,7 +316,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     expect(patchB.status).toBe(403);
   });
 
-  it('Contract test: all 18 /api/v1/patients/** routes respond & statistics is deferred (404)', async () => {
+  it('Contract test: all 18 implemented Consumer operations match OpenAPI & 19th statistics op is deferred (404)', async () => {
     const adminToken = signJwt({
       sub: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
       roles: ['ADMIN'],
@@ -282,23 +331,146 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
         'patient.statistics.read',
       ],
     });
+    const selfToken = signJwt({
+      sub: linkedUserId,
+      roles: ['PATIENT'],
+      permissions: ['patient.read.self'],
+    });
 
-    const checks: Array<{ method: 'get' | 'post' | 'patch' | 'delete'; path: string; expectStatus: number[] }> = [
-      { method: 'get', path: '/api/v1/patients', expectStatus: [200] },
-      { method: 'get', path: `/api/v1/patients/${linkedPatientId}`, expectStatus: [200] },
-      { method: 'get', path: `/api/v1/patients/${linkedPatientId}/contacts`, expectStatus: [200] },
-      { method: 'get', path: `/api/v1/patients/${linkedPatientId}/addresses`, expectStatus: [200] },
-      { method: 'get', path: `/api/v1/patients/${linkedPatientId}/emergency-contacts`, expectStatus: [200] },
-      { method: 'get', path: `/api/v1/patients/${linkedPatientId}/audit-logs`, expectStatus: [200] },
-      { method: 'get', path: '/api/v1/statistics/patients', expectStatus: [404] },
-    ];
+    // 1. listPatients
+    const listRes = await request(app.getHttpServer())
+      .get('/api/v1/patients?page=0&size=5')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listRes.status).toBe(200);
+    expect(Array.isArray(listRes.body.data)).toBe(true);
+    expect(listRes.body.meta).toMatchObject({
+      page: 0,
+      size: 5,
+      totalElements: expect.any(Number),
+      totalPages: expect.any(Number),
+    });
 
-    for (const c of checks) {
-      const res = await request(app.getHttpServer())
-        [c.method](c.path)
-        .set('Authorization', `Bearer ${adminToken}`);
-      expect(c.expectStatus).toContain(res.status);
-    }
+    // 2. createPatient
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/patients')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', `contract-create-${Date.now()}`)
+      .send({ firstName: 'Contract', lastName: 'User', gender: 'OTHER' });
+    expect(createRes.status).toBe(201);
+    const pid = createRes.body.data.patientId as string;
+    createdPatientIds.push(pid);
+
+    // 3. getMyPatientProfile
+    const meRes = await request(app.getHttpServer())
+      .get('/api/v1/patients/me')
+      .set('Authorization', `Bearer ${selfToken}`);
+    expect(meRes.status).toBe(200);
+    expect(meRes.body.data.patientId).toBe(linkedPatientId);
+
+    // 4. getPatient
+    const getRes = await request(app.getHttpServer())
+      .get(`/api/v1/patients/${pid}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.data.patientId).toBe(pid);
+
+    // 5. updatePatient
+    const patchRes = await request(app.getHttpServer())
+      .patch(`/api/v1/patients/${pid}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ note: 'Contract verified' });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.note).toBe('Contract verified');
+
+    // 6-9. Contacts CRUD (list, create, update, delete)
+    const createContact = await request(app.getHttpServer())
+      .post(`/api/v1/patients/${pid}/contacts`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ contactType: 'PHONE', contactValue: '0977000111', isPrimary: true });
+    expect(createContact.status).toBe(201);
+    const contactId = createContact.body.data.contactId as string;
+
+    const listContacts = await request(app.getHttpServer())
+      .get(`/api/v1/patients/${pid}/contacts?page=0&size=10`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listContacts.status).toBe(200);
+    expect(listContacts.body.meta).toBeDefined();
+
+    const updateContact = await request(app.getHttpServer())
+      .patch(`/api/v1/patients/${pid}/contacts/${contactId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isVerified: true });
+    expect(updateContact.status).toBe(200);
+
+    const deleteContact = await request(app.getHttpServer())
+      .delete(`/api/v1/patients/${pid}/contacts/${contactId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(deleteContact.status).toBe(204);
+
+    // 10-13. Addresses CRUD (list, create, update, delete)
+    const createAddress = await request(app.getHttpServer())
+      .post(`/api/v1/patients/${pid}/addresses`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ addressType: 'HOME', addressLine: '1 Contract Street', province: 'TP. Hồ Chí Minh', isPrimary: true });
+    expect(createAddress.status).toBe(201);
+    const addressId = createAddress.body.data.addressId as string;
+
+    const listAddresses = await request(app.getHttpServer())
+      .get(`/api/v1/patients/${pid}/addresses?page=0&size=10`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listAddresses.status).toBe(200);
+    expect(listAddresses.body.meta).toBeDefined();
+
+    const updateAddress = await request(app.getHttpServer())
+      .patch(`/api/v1/patients/${pid}/addresses/${addressId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ district: 'Quận 1' });
+    expect(updateAddress.status).toBe(200);
+
+    const deleteAddress = await request(app.getHttpServer())
+      .delete(`/api/v1/patients/${pid}/addresses/${addressId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(deleteAddress.status).toBe(204);
+
+    // 14-17. Emergency contacts CRUD (list, create, update, delete)
+    const createEmergency = await request(app.getHttpServer())
+      .post(`/api/v1/patients/${pid}/emergency-contacts`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ fullName: 'Emergency One', relationship: 'SPOUSE', phone: '0977000222' });
+    expect(createEmergency.status).toBe(201);
+    const emergencyId = createEmergency.body.data.emergencyContactId as string;
+
+    const listEmergency = await request(app.getHttpServer())
+      .get(`/api/v1/patients/${pid}/emergency-contacts?page=0&size=10`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listEmergency.status).toBe(200);
+    expect(listEmergency.body.meta).toBeDefined();
+
+    const updateEmergency = await request(app.getHttpServer())
+      .patch(`/api/v1/patients/${pid}/emergency-contacts/${emergencyId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ relationship: 'PARENT' });
+    expect(updateEmergency.status).toBe(200);
+
+    const deleteEmergency = await request(app.getHttpServer())
+      .delete(`/api/v1/patients/${pid}/emergency-contacts/${emergencyId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(deleteEmergency.status).toBe(204);
+
+    // 18. listPatientProfileAudit
+    const listAudit = await request(app.getHttpServer())
+      .get(`/api/v1/patients/${pid}/audit-logs?page=0&size=10`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listAudit.status).toBe(200);
+    expect(listAudit.body.data.length).toBeGreaterThanOrEqual(1);
+    expect(listAudit.body.meta).toBeDefined();
+
+    // 19. getPatientCountStatistics (F098 OUT) remains deferred (404 problem+json)
+    const statsRes = await request(app.getHttpServer())
+      .get('/api/v1/statistics/patients')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(statsRes.status).toBe(404);
+    expect(statsRes.headers['content-type']).toMatch(/application\/problem\+json/);
   });
 
   it('PiiSafeLogger never leaks patient name, phone, email, address, or token', () => {

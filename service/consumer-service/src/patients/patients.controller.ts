@@ -82,6 +82,7 @@ export class PatientsController {
       req.principal!,
       patientId,
       dto,
+      req.correlationId || req.traceId || 'unknown-correlation',
     );
     return { data, requestId: req.traceId };
   }

@@ -15,7 +15,10 @@ function signToken(payload: {
   sub: string;
   roles?: string[];
   permissions: string[];
+  doctorId?: string;
+  branchIds?: string[];
   assignedPatientIds?: string[];
+  branchPatientIds?: string[];
 }): string {
   return jwt.sign(payload, JWT_SECRET, {
     issuer: JWT_ISSUER,
@@ -72,6 +75,9 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
 
   afterAll(async () => {
     if (createdPatientIds.length > 0) {
+      await db.query(`DELETE FROM outbox_events WHERE aggregate_id = ANY($1::uuid[])`, [
+        createdPatientIds,
+      ]);
       await db.query(`DELETE FROM patient_profile_audit WHERE patient_id = ANY($1::uuid[])`, [
         createdPatientIds,
       ]);
@@ -90,9 +96,10 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
     rateLimitGuard.reset();
   });
 
-  it('returns 401 RFC 9457 ErrorEnvelope when missing token', async () => {
+  it('returns 401 RFC 9457 ErrorEnvelope with application/problem+json when missing token', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/patients/me');
     expect(res.status).toBe(401);
+    expect(res.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(res.body).toMatchObject({
       status: 401,
       code: 'UNAUTHORIZED',
@@ -183,7 +190,39 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
       .set('Idempotency-Key', idemKey)
       .send({ ...payload, firstName: 'Khác' });
     expect(conflictRes.status).toBe(409);
-    expect(conflictRes.body.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
+    expect(conflictRes.headers['content-type']).toMatch(/application\/problem\+json/);
+    expect(conflictRes.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
+
+    // Verify stored replay payload is encrypted (not plaintext JSON) and key version is recorded
+    const idemRow = await db.query<{
+      response_body_encrypted: Buffer;
+      response_key_version: string | null;
+    }>(
+      `SELECT response_body_encrypted, response_key_version
+       FROM idempotency_records
+       WHERE idempotency_key = $1`,
+      [idemKey],
+    );
+    expect(idemRow.rowCount).toBe(1);
+    expect(idemRow.rows[0].response_key_version).toBe('v1');
+    expect(() => JSON.parse(idemRow.rows[0].response_body_encrypted.toString('utf8'))).toThrow();
+
+    // Expire the idempotency record (>48h TTL) -> reusing key must NOT replay expired record
+    await db.query(
+      `UPDATE idempotency_records
+       SET created_at = now() - INTERVAL '49 hours',
+           expires_at = now() - INTERVAL '1 hour'
+       WHERE idempotency_key = $1`,
+      [idemKey],
+    );
+    const afterExpiryRes = await request(app.getHttpServer())
+      .post('/api/v1/patients')
+      .set('Authorization', `Bearer ${recepToken}`)
+      .set('Idempotency-Key', idemKey)
+      .send({ ...payload, firstName: 'SauHếtHạn' });
+    expect(afterExpiryRes.status).toBe(201);
+    expect(afterExpiryRes.body.data.patientId).not.toBe(createRes.body.data.patientId);
+    createdPatientIds.push(afterExpiryRes.body.data.patientId);
   });
 
   it('GET /api/v1/patients/{patientId} returns 400 invalid UUID, 404 missing, 403 out-of-scope (not 404)', async () => {
@@ -236,6 +275,13 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
     expect(listRes.body.data.length).toBe(1);
     expect(listRes.body.meta.totalElements).toBe(1);
 
+    // Keyword search by phone contact
+    const byPhoneRes = await request(app.getHttpServer())
+      .get('/api/v1/patients?keyword=0901000001')
+      .set('Authorization', `Bearer ${recepToken}`);
+    expect(byPhoneRes.status).toBe(200);
+    expect(byPhoneRes.body.data.some((p: { patientCode: string }) => p.patientCode === 'BN-DEMO-0001')).toBe(true);
+
     const emptyRes = await request(app.getHttpServer())
       .get('/api/v1/patients?keyword=NO_MATCH_XYZ_999')
       .set('Authorization', `Bearer ${recepToken}`);
@@ -286,9 +332,29 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
     expect(auditRes.rows[0].actor_user_id).toBe(linkedUserId);
     expect(auditRes.rows[0].after_data.note).toBe(newNote);
     expect(auditRes.rows[0].reason).toBe('Bệnh nhân tự cập nhật ghi chú');
+
+    // Receptionist BRANCH scope on PATCH: in-branch allowed, out-of-branch forbidden (403)
+    const recepBranchToken = signToken({
+      sub: receptionistUserId,
+      roles: ['RECEPTIONIST'],
+      permissions: ['patient.update.all'],
+      branchPatientIds: [linkedPatientId],
+    });
+    const recepOutBranch = await request(app.getHttpServer())
+      .patch(`/api/v1/patients/${walkInPatientId}`)
+      .set('Authorization', `Bearer ${recepBranchToken}`)
+      .send({ note: 'Outside branch attempt' });
+    expect(recepOutBranch.status).toBe(403);
+    expect(recepOutBranch.body.code).toBe('DATA_SCOPE_FORBIDDEN');
+
+    const recepInBranch = await request(app.getHttpServer())
+      .patch(`/api/v1/patients/${linkedPatientId}`)
+      .set('Authorization', `Bearer ${recepBranchToken}`)
+      .send({ note: newNote, reason: 'In-branch update' });
+    expect(recepInBranch.status).toBe(200);
   });
 
-  it('returns 429 with Retry-After and RFC 9457 ErrorEnvelope when rate limit exceeded', async () => {
+  it('returns 429 with Retry-After, X-RateLimit-* and application/problem+json when rate limit exceeded', async () => {
     process.env.RATE_LIMIT_MAX = '2';
     const token = signToken({
       sub: linkedUserId,
@@ -301,7 +367,11 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
       .get('/api/v1/patients/me')
       .set('Authorization', `Bearer ${token}`);
     expect(third.status).toBe(429);
+    expect(third.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(third.headers['retry-after']).toBeDefined();
+    expect(third.headers['x-ratelimit-limit']).toBe('2');
+    expect(third.headers['x-ratelimit-remaining']).toBe('0');
+    expect(third.headers['x-ratelimit-reset']).toBeDefined();
     expect(third.body.code).toBe('RATE_LIMIT_EXCEEDED');
     expect(third.body.traceId).toBeTruthy();
   });

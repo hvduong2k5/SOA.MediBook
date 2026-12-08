@@ -1,6 +1,7 @@
 import { HttpStatus, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as amqp from 'amqplib';
+import { randomUUID } from 'crypto';
 import * as jwt from 'jsonwebtoken';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
@@ -122,11 +123,30 @@ describe('Consumer Service - Transactional Outbox (#14) E2E', () => {
     expect(afterCount.rows[0].c).toBe(beforeCount.rows[0].c);
   });
 
-  it('commit writes non-PII outbox row with X-Correlation-Id, idempotent retry keeps 1 row, and RabbitMQ receives message', async () => {
+  it('walk-in patient without IAM userId does NOT emit consumer.patient.profile.created.v1', async () => {
+    const token = signReceptionistToken();
+    const res = await request(app.getHttpServer())
+      .post('/api/v1/patients')
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', `idem-walkin-no-event-${Date.now()}`)
+      .send({ firstName: 'WalkIn', lastName: 'NoEvent' });
+    expect(res.status).toBe(201);
+    const patientId = res.body.data.patientId;
+    createdPatientIds.push(patientId);
+
+    const outboxRes = await db.query(`SELECT event_id FROM outbox_events WHERE aggregate_id = $1`, [
+      patientId,
+    ]);
+    expect(outboxRes.rowCount).toBe(0);
+  });
+
+  it('commit writes non-PII outbox row matching AsyncAPI/Reminder with X-Correlation-Id, idempotent retry keeps 1 row, and RabbitMQ receives message', async () => {
     const token = signReceptionistToken();
     const corrId = 'corr-e2e-14-001';
     const idemKey = `idem-outbox-ok-${Date.now()}`;
+    const linkedUserId = randomUUID();
     const payload = {
+      userId: linkedUserId,
       firstName: 'Linh',
       lastName: 'Đỗ',
       note: 'Sensitive note must NOT be in event',
@@ -167,9 +187,17 @@ describe('Consumer Service - Transactional Outbox (#14) E2E', () => {
     expect(row.headers['x-correlation-id']).toBe(corrId);
     expect(row.headers['x-event-id']).toBe(row.event_id);
 
-    // Assert NO PII in payload.data
+    // Assert NO PII and exact AsyncAPI PatientProfileCreatedData keys expected by Reminder
     const data = row.payload.data as Record<string, unknown>;
-    expect(Object.keys(data).sort()).toEqual(['createdAt', 'patientCode', 'patientId', 'userId']);
+    expect(Object.keys(data).sort()).toEqual([
+      'patientId',
+      'profileCreatedAt',
+      'profileStatus',
+      'userId',
+    ]);
+    expect(data.userId).toBe(linkedUserId);
+    expect(data.profileStatus).toBe('ACTIVE');
+    expect(Number.isFinite(Date.parse(String(data.profileCreatedAt)))).toBe(true);
 
     // Publish batch to real RabbitMQ
     const processed = await publisher.processBatch();
@@ -205,9 +233,9 @@ describe('Consumer Service - Transactional Outbox (#14) E2E', () => {
       expect(matched.eventId).toBe(row.event_id);
       expect(matched.correlationId).toBe(corrId);
       expect(Object.keys(matched.data as Record<string, unknown>).sort()).toEqual([
-        'createdAt',
-        'patientCode',
         'patientId',
+        'profileCreatedAt',
+        'profileStatus',
         'userId',
       ]);
     }
@@ -222,7 +250,7 @@ describe('Consumer Service - Transactional Outbox (#14) E2E', () => {
       .post('/api/v1/patients')
       .set('Authorization', `Bearer ${token}`)
       .set('Idempotency-Key', idemKey)
-      .send({ firstName: 'Recovery', lastName: 'Test' });
+      .send({ userId: randomUUID(), firstName: 'Recovery', lastName: 'Test' });
     expect(res.status).toBe(201);
     const patientId = res.body.data.patientId;
     createdPatientIds.push(patientId);

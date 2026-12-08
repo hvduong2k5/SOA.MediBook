@@ -14,9 +14,9 @@ export interface PatientProfileCreatedEnvelope {
   aggregateVersion: 1;
   data: {
     patientId: string;
-    userId: string | null;
-    patientCode: string;
-    createdAt: string;
+    userId: string;
+    profileCreatedAt: string;
+    profileStatus: string;
   };
 }
 
@@ -29,12 +29,16 @@ export class OutboxService {
     client: PoolClient,
     patient: PatientDto,
     correlationId: string,
-  ): Promise<string> {
+  ): Promise<string | null> {
+    if (!patient.userId) {
+      return null;
+    }
+
     const eventId = randomUUID();
     const occurredAt = new Date().toISOString();
     const routingKey = 'consumer.patient.profile.created.v1';
 
-    // Strictly non-PII payload: patientId, userId, patientCode, createdAt only
+    // Strictly non-PII payload matching AsyncAPI PatientProfileCreatedData & Reminder validator
     const envelope: PatientProfileCreatedEnvelope = {
       eventId,
       eventType: routingKey,
@@ -47,8 +51,8 @@ export class OutboxService {
       data: {
         patientId: patient.patientId,
         userId: patient.userId,
-        patientCode: patient.patientCode,
-        createdAt: patient.createdAt,
+        profileCreatedAt: patient.createdAt,
+        profileStatus: patient.profileStatus,
       },
     };
 

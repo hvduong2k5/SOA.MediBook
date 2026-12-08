@@ -1,11 +1,12 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { createHash, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import { PoolClient } from 'pg';
 import { Principal } from '../common/auth.guard';
 import { ProblemException } from '../common/problem-details';
 import { DatabaseService } from '../db/database.service';
 import { OutboxService } from '../outbox/outbox.service';
 import { ASSIGNMENT_RESOLVER, AssignmentResolver } from './assignment.resolver';
+import { isReceptionistBranchScope } from './patient-scope.helper';
 import {
   CreatePatientDto,
   ListPatientsQueryDto,
@@ -87,6 +88,13 @@ export class PatientsService {
     const actorUuid = principal.isService ? (dto.userId ?? null) : principal.userId;
 
     return this.db.withTransaction(async (client) => {
+      // Purge expired idempotency entries so 48h TTL is strictly enforced
+      await client.query(
+        `DELETE FROM idempotency_records
+         WHERE principal_key = $1 AND operation_scope = $2 AND idempotency_key = $3 AND expires_at <= now()`,
+        [principalKey, operationScope, trimmedKey],
+      );
+
       // Lock or insert idempotency record
       const existingIdem = await client.query<{
         request_hash: string;
@@ -106,12 +114,12 @@ export class PatientsService {
         if (rec.request_hash !== requestHash) {
           throw new ProblemException(
             HttpStatus.CONFLICT,
-            'IDEMPOTENCY_KEY_CONFLICT',
+            'IDEMPOTENCY_KEY_REUSED',
             'Idempotency-Key đã được dùng cho một nội dung request khác.',
           );
         }
         if (rec.state === 'COMPLETED' && rec.response_body_encrypted) {
-          return JSON.parse(rec.response_body_encrypted.toString('utf8')) as PatientDto;
+          return this.decryptIdempotencyBody(rec.response_body_encrypted);
         }
         throw new ProblemException(
           HttpStatus.CONFLICT,
@@ -128,17 +136,19 @@ export class PatientsService {
         );
         if (existingByUser.rowCount && existingByUser.rowCount > 0) {
           const existingDto = this.toDto(existingByUser.rows[0]);
+          const { ciphertext, keyVersion } = this.encryptIdempotencyBody(existingDto);
           await client.query(
             `INSERT INTO idempotency_records (
               principal_key, operation_scope, idempotency_key, request_hash, state,
-              response_status, response_body_encrypted, resource_type, resource_id, completed_at
-            ) VALUES ($1, $2, $3, $4, 'COMPLETED', 201, $5, 'Patient', $6, now())`,
+              response_status, response_body_encrypted, response_key_version, resource_type, resource_id, completed_at
+            ) VALUES ($1, $2, $3, $4, 'COMPLETED', 201, $5, $6, 'Patient', $7, now())`,
             [
               principalKey,
               operationScope,
               trimmedKey,
               requestHash,
-              Buffer.from(JSON.stringify(existingDto), 'utf8'),
+              ciphertext,
+              keyVersion,
               existingDto.patientId,
             ],
           );
@@ -197,18 +207,21 @@ export class PatientsService {
         correlationId,
       );
 
+      const { ciphertext, keyVersion } = this.encryptIdempotencyBody(patientDto);
       await client.query(
         `UPDATE idempotency_records
          SET state = 'COMPLETED',
              response_status = 201,
              response_body_encrypted = $1,
+             response_key_version = $2,
              resource_type = 'Patient',
-             resource_id = $2,
+             resource_id = $3,
              completed_at = now(),
              updated_at = now()
-         WHERE principal_key = $3 AND operation_scope = $4 AND idempotency_key = $5`,
+         WHERE principal_key = $4 AND operation_scope = $5 AND idempotency_key = $6`,
         [
-          Buffer.from(JSON.stringify(patientDto), 'utf8'),
+          ciphertext,
+          keyVersion,
           patientDto.patientId,
           principalKey,
           operationScope,
@@ -237,11 +250,7 @@ export class PatientsService {
     const conditions: string[] = [];
     const params: unknown[] = [];
 
-    const isReceptionistBranch =
-      principal.roles.includes('RECEPTIONIST') &&
-      !principal.roles.includes('ADMIN') &&
-      (Boolean(process.env.SCHEDULING_SERVICE_URL?.trim()) ||
-        principal.branchPatientIds !== undefined);
+    const isReceptionistBranch = isReceptionistBranchScope(principal);
 
     if (!hasAll || isReceptionistBranch) {
       if (!hasAll && !hasAssigned) {
@@ -284,9 +293,9 @@ export class PatientsService {
           OR p.last_name ILIKE $${idx}
           OR COALESCE(p.middle_name, '') ILIKE $${idx}
           OR (p.last_name || ' ' || COALESCE(p.middle_name || ' ', '') || p.first_name) ILIKE $${idx}
-          OR EXISTS (
-            SELECT 1 FROM patient_contacts pc
-            WHERE pc.patient_id = p.patient_id AND pc.contact_value ILIKE $${idx}
+          OR p.patient_id IN (
+            SELECT pc.patient_id FROM patient_contacts pc
+            WHERE pc.contact_value ILIKE $${idx}
           )
         )`,
       );
@@ -336,11 +345,7 @@ export class PatientsService {
     const patient = res.rows[0];
     const perms = new Set(principal.permissions);
 
-    const isReceptionistBranch =
-      principal.roles.includes('RECEPTIONIST') &&
-      !principal.roles.includes('ADMIN') &&
-      (Boolean(process.env.SCHEDULING_SERVICE_URL?.trim()) ||
-        principal.branchPatientIds !== undefined);
+    const isReceptionistBranch = isReceptionistBranchScope(principal);
 
     const allowed =
       (perms.has('patient.read.all') &&
@@ -373,6 +378,7 @@ export class PatientsService {
     principal: Principal,
     patientId: string,
     dto: UpdatePatientDto,
+    correlationId = 'unknown-correlation',
   ): Promise<PatientDto> {
     this.assertUuid(patientId, 'patientId');
 
@@ -412,7 +418,15 @@ export class PatientsService {
 
       const current = existingRes.rows[0];
       const perms = new Set(principal.permissions);
-      const hasAll = perms.has('patient.update.all');
+      const isReceptionistBranch = isReceptionistBranchScope(principal);
+      const hasAll =
+        perms.has('patient.update.all') &&
+        (!isReceptionistBranch ||
+          (await this.assignmentResolver.isPatientInScope(
+            principal,
+            patientId,
+            'BRANCH',
+          )));
       const isSelf = perms.has('patient.update.self') && current.user_id === principal.userId;
 
       if (!hasAll && !isSelf) {
@@ -488,6 +502,14 @@ export class PatientsService {
         reason: dto.reason || 'Cập nhật hồ sơ bệnh nhân',
       });
 
+      if (!current.user_id && afterDto.userId) {
+        await this.outboxService.enqueuePatientProfileCreated(
+          client,
+          afterDto,
+          correlationId,
+        );
+      }
+
       return afterDto;
     });
   }
@@ -561,6 +583,42 @@ export class PatientsService {
     const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     const rand = randomBytes(3).toString('hex').toUpperCase();
     return `BN-${datePart}-${rand}`;
+  }
+
+  private getIdempotencyKeyConfig(): { key: Buffer; keyVersion: string } {
+    const secret =
+      process.env.IDEMPOTENCY_ENCRYPTION_KEY || 'medibook-consumer-dev-idempotency-key-32b';
+    const keyVersion = process.env.IDEMPOTENCY_KEY_VERSION || 'v1';
+    return {
+      key: createHash('sha256').update(secret).digest(),
+      keyVersion,
+    };
+  }
+
+  private encryptIdempotencyBody(dto: PatientDto): {
+    ciphertext: Buffer;
+    keyVersion: string;
+  } {
+    const { key, keyVersion } = this.getIdempotencyKeyConfig();
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const enc = Buffer.concat([cipher.update(JSON.stringify(dto), 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return {
+      ciphertext: Buffer.concat([iv, tag, enc]),
+      keyVersion,
+    };
+  }
+
+  private decryptIdempotencyBody(payload: Buffer): PatientDto {
+    const { key } = this.getIdempotencyKeyConfig();
+    const iv = payload.subarray(0, 12);
+    const tag = payload.subarray(12, 28);
+    const enc = payload.subarray(28);
+    const decipher = createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const raw = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+    return JSON.parse(raw) as PatientDto;
   }
 
   private hashPayload(payload: unknown): string {

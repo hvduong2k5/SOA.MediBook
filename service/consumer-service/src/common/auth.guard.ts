@@ -13,6 +13,7 @@ export interface Principal {
   isService: boolean;
   roles: string[];
   permissions: string[];
+  doctorId?: string;
   assignedPatientIds?: string[];
   branchPatientIds?: string[];
   branchIds?: string[];
@@ -84,21 +85,26 @@ export class JwtAuthGuard implements CanActivate {
           : `service:${subject}`
         : `user:${subject}`;
 
+      const branchIds = Array.isArray(payload.branchIds)
+        ? payload.branchIds.map(String)
+        : typeof payload.branchId === 'string'
+          ? [payload.branchId]
+          : undefined;
+
       req.principal = {
         userId: subject,
         principalKey,
         isService,
         roles: Array.isArray(payload.roles) ? payload.roles.map(String) : [],
         permissions: Array.isArray(payload.permissions) ? payload.permissions.map(String) : [],
+        doctorId: typeof payload.doctorId === 'string' ? payload.doctorId : undefined,
         assignedPatientIds: Array.isArray(payload.assignedPatientIds)
           ? payload.assignedPatientIds.map(String)
           : undefined,
         branchPatientIds: Array.isArray(payload.branchPatientIds)
           ? payload.branchPatientIds.map(String)
           : undefined,
-        branchIds: Array.isArray(payload.branchIds)
-          ? payload.branchIds.map(String)
-          : undefined,
+        branchIds,
       };
       return true;
     } catch (err) {
