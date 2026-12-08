@@ -158,6 +158,8 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `POST /api/v1/appointments/{appointmentId}/cancel`<br>`cancelAppointment` | Scheduling & Queue Service | ANY: `appointment.cancel.self`, `appointment.manage` | SELF_OR_RECEPTION | 200 | 404 appointment not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST /api/v1/appointments/{appointmentId}/confirm`<br>`confirmAppointment` | Scheduling & Queue Service | `appointment.manage` | ASSIGNED/GLOBAL | 200 | 404 appointment not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/appointments/{appointmentId}/history`<br>`listAppointmentHistory` | Scheduling & Queue Service | ANY: `appointment.read.self`, `appointment.read.assigned`, `scheduling.audit.read` | SELF/ASSIGNED/GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/affected-appointments`<br>`listScheduleAffectedAppointments` | Scheduling & Queue Service | `appointment.read.all` | BRANCH/GLOBAL | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | — | — | ✓ | ✓ |
+| `POST /api/v1/affected-appointments/{affectedId}/resolve`<br>`resolveScheduleAffectedAppointment` | Scheduling & Queue Service | `appointment.manage` | BRANCH/GLOBAL | 200 | 404 affected appointment not found | 400 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
 | `GET /api/v1/check-ins`<br>`listCheckIns` | Scheduling & Queue Service | ANY: `queue.read.assigned`, `queue.read.all` | BRANCH/ASSIGNED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/check-ins`<br>`checkInPatient` | Scheduling & Queue Service | `queue.checkin` | BRANCH | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/walk-ins`<br>`createWalkInTicket` | Scheduling & Queue Service | `queue.walkin.create` | BRANCH | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
@@ -185,6 +187,7 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `GET /api/v1/statistics/appointments/daily`<br>`getAppointmentDailyStatistics` | Scheduling & Queue Service | `appointment.read.all` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/statistics/queues/daily`<br>`getQueueDailyStatistics` | Scheduling & Queue Service | `queue.statistics.read` | BRANCH/GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/statistics/queues/no-shows`<br>`getNoShowStatistics` | Scheduling & Queue Service | `queue.statistics.read` | BRANCH/GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/statistics/queues/wait-times`<br>`getQueueWaitTimeStatistics` | Scheduling & Queue Service | `queue.statistics.read` | BRANCH/GLOBAL | 200 | 200 data.ticketsSampled=0 | 400, 422 | ✓ | ✓ | — | — | ✓ | ✓ |
 | `GET /api/v1/admin/scheduling-audit-logs`<br>`listSchedulingAuditLogs` | Scheduling & Queue Service | `scheduling.audit.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/clinical/encounters`<br>`createEncounter` | Clinical Service | `encounter.create` | INTERNAL_OR_ASSIGNED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/clinical/encounters`<br>`listEncounters` | Clinical Service | ANY: `encounter.read.assigned`, `clinical.audit.read` | ASSIGNED/GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |

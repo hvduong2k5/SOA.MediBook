@@ -17,6 +17,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
   private channel?: amqp.ConfirmChannel;
   private stopping = false;
   private reconnectTimer?: NodeJS.Timeout;
+  private starting?: Promise<void>; // The start in progress, awaited on shutdown.
 
   constructor(
     private readonly sync: ScheduleSyncService,
@@ -24,13 +25,14 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.events.scheduleConsumer.enabled) void this.startOrRetry();
+    if (this.config.events.scheduleConsumer.enabled) this.starting = this.startOrRetry();
   }
 
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
     clearTimeout(this.reconnectTimer);
     this.reconnectTimer = undefined;
+    await this.starting; // never rejects; a start that sees `stopping` closes its own connection
     const connection = this.connection;
     this.connection = undefined;
     this.channel = undefined;
@@ -40,7 +42,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
   /** Connects, declares the queues and starts consuming; rejects when the broker cannot be reached. */
   async start(): Promise<void> {
     const c = this.config.events.scheduleConsumer;
-    const connection = await amqp.connect(this.config.events.rabbitmqUrl);
+    const connection = await amqp.connect(this.config.events.rabbitmqUrl, { timeout: this.config.events.connectTimeoutMs });
     if (this.stopping) {
       // The app shut down while connecting: do not keep the process alive.
       await connection.close().catch(() => undefined);
@@ -59,7 +61,10 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
       await channel.assertQueue(c.retryQueue, { durable: true, deadLetterExchange: '', deadLetterRoutingKey: c.queue });
       await channel.assertQueue(c.deadLetterQueue, { durable: true });
       await channel.prefetch(c.prefetch);
-      if (this.stopping) return;
+      if (this.stopping) {
+        await connection.close().catch(() => undefined);
+        return;
+      }
       this.channel = channel;
       await channel.consume(c.queue, (msg) => {
         if (msg) void this.onMessage(channel, msg);
@@ -79,6 +84,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
     try {
       await this.start();
     } catch (err) {
+      if (this.stopping) return; // Shutdown closed the connection mid-start: nothing to retry or report.
       this.logger.warn(`schedule consumer cannot connect (${(err as Error).message}); retrying`);
       this.scheduleReconnect();
     }
@@ -98,7 +104,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
     if (this.stopping || this.reconnectTimer) return;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = undefined;
-      void this.startOrRetry();
+      this.starting = this.startOrRetry();
     }, this.config.events.reconnectDelayMs);
   }
 

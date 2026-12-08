@@ -45,7 +45,9 @@ const QUEUE_STATUS_MAP: Record<
   CALLED: { label: 'Đã gọi số', tone: 'warning' },
   IN_PROGRESS: { label: 'Đang khám', tone: 'success' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
+  LATE: { label: 'Đến trễ', tone: 'warning' },
   NO_SHOW: { label: 'Vắng mặt', tone: 'danger' },
+  TRANSFERRED: { label: 'Chuyển tuyến', tone: 'neutral' },
   CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
 
@@ -88,6 +90,12 @@ export function PatientDashboardPage() {
     enabled: Boolean(user),
   });
 
+  const unreadNotificationsQuery = useQuery({
+    queryKey: ['notifications', 'unread'],
+    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 1, unreadOnly: true }),
+    enabled: Boolean(user),
+  });
+
   const encountersQuery = useQuery({
     queryKey: ['encounters', 'me'],
     queryFn: () => clinicalApi.listMyPublishedEncounters({ page: 1, pageSize: 5 }),
@@ -111,7 +119,7 @@ export function PatientDashboardPage() {
     tickets.find((t) => t.status === 'WAITING' || t.status === 'CALLED' || t.status === 'IN_PROGRESS') ??
     tickets[0];
   const notifications = notificationsQuery.data?.items ?? [];
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const unreadCount = unreadNotificationsQuery.data?.total ?? 0;
   const encounters = encountersQuery.data?.items ?? [];
 
   const displayName =
@@ -120,19 +128,17 @@ export function PatientDashboardPage() {
 
   const headerRight = (
     <div className="patient-header-actions">
-      <StatusBadge
-        label={`Thông báo (${unreadCount})`}
-        tone={unreadCount > 0 ? 'warning' : 'neutral'}
-      />
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
   return (
-    <PatientShell navItems={navItems} headerRight={headerRight}>
+    <PatientShell
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      headerRight={headerRight}
+    >
       <div className="dashboard-hero">
         <PageHeader
           title="Dashboard bệnh nhân"
@@ -174,7 +180,7 @@ export function PatientDashboardPage() {
         <article className="patient-summary-card">
           <span className="patient-summary-card__label">Thông báo mới</span>
           <span className="patient-summary-card__value">
-            {notificationsQuery.isLoading ? '—' : unreadCount}
+            {unreadNotificationsQuery.isLoading ? '—' : unreadCount}
           </span>
           <span className="dashboard-summary-pill dashboard-summary-pill--teal">
             {unreadCount} chưa đọc
@@ -239,7 +245,8 @@ export function PatientDashboardPage() {
                       <StatusBadge label={badge.label} tone={badge.tone} />
                     </div>
                     <p className="patient-list-item__meta">
-                      {apt.scheduledDate} · {apt.startTime} – {apt.endTime}
+                      {apt.scheduledDate} · {apt.startTime}
+                      {apt.endTime ? ` – ${apt.endTime}` : ''}
                     </p>
                     {apt.branchName && (
                       <p className="patient-list-item__meta">{apt.branchName}</p>

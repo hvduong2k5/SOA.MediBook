@@ -3,6 +3,7 @@ export interface DataEnvelope<T> {
   requestId?: string;
 }
 
+/** UI view model: page is 1-based and kept flat for existing components. */
 export interface PaginatedResponse<T> {
   items: T[];
   page: number;
@@ -10,9 +11,19 @@ export interface PaginatedResponse<T> {
   total: number;
 }
 
-export interface ApiPage<T> {
+/** Contract pagination metadata (`PageMeta` in api-contract.yaml); `page` is 0-based. */
+export interface PageMeta {
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+/** Contract list envelope: `{ data, meta }`. */
+export interface PaginatedData<T> {
   data: T[];
-  meta: { page: number; size: number; totalElements: number; totalPages: number };
+  meta: PageMeta;
+  requestId?: string;
 }
 
 export interface ProblemFieldError {

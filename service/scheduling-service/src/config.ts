@@ -23,6 +23,7 @@ export interface EventsConfig {
   exchange: string;
   producer: string;
   reconnectDelayMs: number; // Wait before the consumer reconnects after the broker goes away.
+  connectTimeoutMs: number; // Socket timeout of the consumer's RabbitMQ connect (TCP and AMQP handshake).
   outbox: {
     enabled: boolean;
     pollIntervalMs: number;
@@ -71,6 +72,7 @@ const FILE_KEYS: FileKey[] = [
   { path: 'events.exchange', env: 'EVENTS_EXCHANGE', kind: 'string' },
   { path: 'events.producer', env: 'EVENTS_PRODUCER', kind: 'string' },
   { path: 'events.reconnectDelayMs', env: 'EVENTS_RECONNECT_DELAY_MS', kind: 'int' },
+  { path: 'events.connectTimeoutMs', env: 'EVENTS_CONNECT_TIMEOUT_MS', kind: 'int' },
   { path: 'events.outbox.enabled', env: 'OUTBOX_ENABLED', kind: 'bool' },
   { path: 'events.outbox.pollIntervalMs', env: 'OUTBOX_POLL_INTERVAL_MS', kind: 'int' },
   { path: 'events.outbox.batchSize', env: 'OUTBOX_BATCH_SIZE', kind: 'int' },
@@ -218,6 +220,7 @@ export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResu
         exchange: values['events.exchange'] as string,
         producer: values['events.producer'] as string,
         reconnectDelayMs: values['events.reconnectDelayMs'] as number,
+        connectTimeoutMs: values['events.connectTimeoutMs'] as number,
         outbox: {
           enabled: values['events.outbox.enabled'] as boolean,
           pollIntervalMs: values['events.outbox.pollIntervalMs'] as number,

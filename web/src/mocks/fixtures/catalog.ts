@@ -1,10 +1,13 @@
 import type {
   Branch,
   Doctor,
+  DoctorAssignment,
   DoctorSchedule,
   DoctorSpecialty,
   Hospital,
   MedicalService,
+  ProviderAvailabilitySlot,
+  ServicePrice,
   Specialty,
 } from '@/api/types';
 
@@ -17,7 +20,7 @@ export const mockHospitals: Hospital[] = [
   },
 ];
 
-export const mockBranches: (Branch & { province: string; district: string })[] = [
+export const mockBranches: Branch[] = [
   {
     id: '20000000-0000-4000-8000-000000000001',
     hospitalId: '10000000-0000-4000-8000-000000000001',
@@ -73,14 +76,16 @@ export const mockSpecialties: Specialty[] = [
   },
 ];
 
-export const mockDoctors: (Doctor & { specialtyIds: string[]; branchIds: string[] })[] = [
+export const mockDoctors: Doctor[] = [
   {
     id: '40000000-0000-4000-8000-000000000001',
     fullName: 'BS. CKII Nguyễn Minh An',
     title: 'Bác sĩ Chuyên khoa II',
     bio: 'Hơn 15 năm kinh nghiệm khám và điều trị bệnh lý nội khoa mạn tính.',
+    experienceYears: 15,
     specialtyIds: ['30000000-0000-4000-8000-000000000001'],
     branchIds: ['20000000-0000-4000-8000-000000000001'],
+    operationalStatus: 'AVAILABLE',
     status: 'ACTIVE',
   },
   {
@@ -88,8 +93,10 @@ export const mockDoctors: (Doctor & { specialtyIds: string[]; branchIds: string[
     fullName: 'ThS. BS Trần Thu Hà',
     title: 'Thạc sĩ Bác sĩ',
     bio: 'Chuyên sâu về tăng huyết áp, suy tim và phục hồi chức năng tim mạch.',
+    experienceYears: 11,
     specialtyIds: ['30000000-0000-4000-8000-000000000002'],
     branchIds: ['20000000-0000-4000-8000-000000000001'],
+    operationalStatus: 'AVAILABLE',
     status: 'ACTIVE',
   },
   {
@@ -97,8 +104,10 @@ export const mockDoctors: (Doctor & { specialtyIds: string[]; branchIds: string[
     fullName: 'BS. Lê Quốc Bảo',
     title: 'Bác sĩ Chuyên khoa I',
     bio: 'Tư vấn dinh dưỡng, tiêm chủng và khám hô hấp nhi.',
+    experienceYears: 9,
     specialtyIds: ['30000000-0000-4000-8000-000000000003'],
     branchIds: ['20000000-0000-4000-8000-000000000002'],
+    operationalStatus: 'BUSY',
     status: 'ACTIVE',
   },
   {
@@ -106,8 +115,10 @@ export const mockDoctors: (Doctor & { specialtyIds: string[]; branchIds: string[
     fullName: 'BS. Phạm Gia Huy',
     title: 'Bác sĩ Chuyên khoa I',
     bio: 'Điều trị viêm da cơ địa, dị ứng và thẩm mỹ da liễu.',
+    experienceYears: 8,
     specialtyIds: ['30000000-0000-4000-8000-000000000004'],
     branchIds: ['20000000-0000-4000-8000-000000000002'],
+    operationalStatus: 'AVAILABLE',
     status: 'ACTIVE',
   },
   {
@@ -116,6 +127,7 @@ export const mockDoctors: (Doctor & { specialtyIds: string[]; branchIds: string[
     title: 'Bác sĩ',
     specialtyIds: ['30000000-0000-4000-8000-000000000001'],
     branchIds: ['20000000-0000-4000-8000-000000000001'],
+    operationalStatus: 'OFF_DUTY',
     status: 'INACTIVE',
   },
 ];
@@ -127,6 +139,7 @@ export const mockMedicalServices: MedicalService[] = [
     name: 'Khám Nội tổng quát',
     specialtyId: '30000000-0000-4000-8000-000000000001',
     durationMinutes: 20,
+    priceVnd: 250000,
     description: 'Khám lâm sàng, đo sinh hiệu và tư vấn phác đồ.',
     status: 'ACTIVE',
   },
@@ -136,6 +149,7 @@ export const mockMedicalServices: MedicalService[] = [
     name: 'Khám chuyên khoa Tim mạch',
     specialtyId: '30000000-0000-4000-8000-000000000002',
     durationMinutes: 30,
+    priceVnd: 350000,
     description: 'Khám tim mạch kèm đọc điện tâm đồ cơ bản.',
     status: 'ACTIVE',
   },
@@ -145,6 +159,7 @@ export const mockMedicalServices: MedicalService[] = [
     name: 'Khám Nhi tổng quát',
     specialtyId: '30000000-0000-4000-8000-000000000003',
     durationMinutes: 25,
+    priceVnd: 280000,
     description: 'Đánh giá tăng trưởng và sàng lọc bệnh lý nhi khoa.',
     status: 'ACTIVE',
   },
@@ -154,6 +169,7 @@ export const mockMedicalServices: MedicalService[] = [
     name: 'Khám Da liễu',
     specialtyId: '30000000-0000-4000-8000-000000000004',
     durationMinutes: 20,
+    priceVnd: 300000,
     description: 'Khám và tư vấn điều trị bệnh lý da liễu.',
     status: 'ACTIVE',
   },
@@ -164,6 +180,57 @@ function addDaysIso(offset: number): string {
   d.setDate(d.getDate() + offset);
   return d.toISOString().slice(0, 10);
 }
+
+export const mockProviderAvailability: ProviderAvailabilitySlot[] = [
+  {
+    id: '60000000-0000-4000-8000-000000000001',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomName: 'Phòng 101 - Tầng 1',
+    date: addDaysIso(0),
+    startTime: '08:00',
+    endTime: '11:30',
+    availableSlots: 4,
+    totalSlots: 10,
+    status: 'OPEN',
+  },
+  {
+    id: '60000000-0000-4000-8000-000000000002',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomName: 'Phòng 101 - Tầng 1',
+    date: addDaysIso(1),
+    startTime: '13:30',
+    endTime: '17:00',
+    availableSlots: 8,
+    totalSlots: 10,
+    status: 'OPEN',
+  },
+  {
+    id: '60000000-0000-4000-8000-000000000003',
+    doctorId: '40000000-0000-4000-8000-000000000002',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomName: 'Phòng 202 - Tim mạch',
+    date: addDaysIso(0),
+    startTime: '08:30',
+    endTime: '12:00',
+    availableSlots: 2,
+    totalSlots: 8,
+    status: 'OPEN',
+  },
+  {
+    id: '60000000-0000-4000-8000-000000000004',
+    doctorId: '40000000-0000-4000-8000-000000000003',
+    branchId: '20000000-0000-4000-8000-000000000002',
+    roomName: 'Phòng 305 - Nhi khoa',
+    date: addDaysIso(2),
+    startTime: '08:00',
+    endTime: '11:30',
+    availableSlots: 6,
+    totalSlots: 10,
+    status: 'OPEN',
+  },
+];
 
 export const mockDoctorSpecialties: DoctorSpecialty[] = [
   {
@@ -243,3 +310,47 @@ export function buildMockDoctorSchedules(doctorId: string): DoctorSchedule[] {
 
   return schedules;
 }
+
+export const mockDoctorAssignments: DoctorAssignment[] = [
+  {
+    id: '70000000-0000-4000-8000-000000000001',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomId: 'room-101',
+    specialtyId: '30000000-0000-4000-8000-000000000001',
+    shiftLabel: 'Ca sáng (08:00 - 12:00) & Ca chiều',
+    status: 'ACTIVE',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000002',
+    doctorId: '40000000-0000-4000-8000-000000000002',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomId: 'room-102',
+    specialtyId: '30000000-0000-4000-8000-000000000002',
+    shiftLabel: 'Ca sáng (08:00 - 11:30)',
+    status: 'ACTIVE',
+  },
+];
+
+export const mockServicePrices: ServicePrice[] = [
+  {
+    id: '80000000-0000-4000-8000-000000000001',
+    medicalServiceId: '50000000-0000-4000-8000-000000000001',
+    version: 1,
+    priceVnd: 250000,
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    status: 'ACTIVE',
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+  {
+    id: '80000000-0000-4000-8000-000000000002',
+    medicalServiceId: '50000000-0000-4000-8000-000000000002',
+    version: 1,
+    priceVnd: 350000,
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    status: 'ACTIVE',
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+];

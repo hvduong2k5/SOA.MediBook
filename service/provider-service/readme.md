@@ -24,6 +24,10 @@ Migration `003_effective_periods.sql` kiểm tra dữ liệu cũ trước khi th
 
 Phân công chồng lấn khi cùng bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau. Giá chồng lấn khi cùng dịch vụ, kể cả khi khác đơn vị tiền tệ. Cả hai loại khoảng đều tính cả ngày kết thúc; bỏ trống ngày kết thúc nghĩa là hiệu lực vô thời hạn. Tạo hoặc cập nhật gây chồng lấn trả `409`. Chỉ xóa được giá có ngày bắt đầu sau ngày hiện tại theo `Asia/Ho_Chi_Minh`.
 
+Migration `003_effective_periods.sql` kiểm tra dữ liệu cũ trước khi thêm ràng buộc phân công và giá. Nếu có xung đột, migration rollback và báo ID của cặp bản ghi đầu tiên trong trường `DETAIL` của PostgreSQL. Đối soát các khoảng hiệu lực với dữ liệu nghiệp vụ rồi chạy lại migration. Migration khóa ghi và đọc hai bảng trong lúc đối soát và tạo ràng buộc, nên lên lịch chạy phù hợp với thời gian bảo trì của DB.
+
+Phân công chồng lấn khi cùng bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau. Giá chồng lấn khi cùng dịch vụ, kể cả khi khác đơn vị tiền tệ. Cả hai loại khoảng đều tính cả ngày kết thúc; bỏ trống ngày kết thúc nghĩa là hiệu lực vô thời hạn. Tạo hoặc cập nhật gây chồng lấn trả `409`. Chỉ xóa được giá có ngày bắt đầu sau ngày hiện tại theo `Asia/Ho_Chi_Minh`.
+
 ```powershell
 Invoke-RestMethod http://127.0.0.1:8083/health
 Invoke-RestMethod http://127.0.0.1:8083/health/ready

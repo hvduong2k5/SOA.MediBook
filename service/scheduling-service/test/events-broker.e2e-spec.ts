@@ -9,6 +9,7 @@ import * as request from 'supertest';
 import { DoctorScheduleConsumer } from '../src/events/doctor-schedule.consumer';
 import { OutboxPublisher } from '../src/events/outbox.publisher';
 import { OutboxService } from '../src/events/outbox.service';
+import { ScheduleSyncService } from '../src/events/schedule-sync.service';
 import {
   bearer,
   daysFromNow,
@@ -263,19 +264,61 @@ describe('Events over RabbitMQ (#32)', () => {
       expect(await slotCount(doctorId)).toBe(2);
     });
 
-    it('closing the app while the consumer is still connecting leaves no consumer behind', async () => {
+    it('closing the app while the consumer is still connecting waits for it and leaves nothing behind', async () => {
       const queue = `q.scheduling.shutdown-race.${randomUUID().slice(0, 8)}`;
+      const queues = [queue, `${queue}.retry`, `${queue}.dlq`];
       await ch.assertQueue(queue, { durable: true });
       const racing = await startApp((c) => {
         c.events.scheduleConsumer.enabled = true;
         c.events.scheduleConsumer.queue = queue;
-        c.events.scheduleConsumer.retryQueue = `${queue}.retry`;
-        c.events.scheduleConsumer.deadLetterQueue = `${queue}.dlq`;
+        c.events.scheduleConsumer.retryQueue = queues[1];
+        c.events.scheduleConsumer.deadLetterQueue = queues[2];
       });
-      await racing.app.close(); // onModuleInit started connecting; it must not finish into a live consumer
+      await racing.app.close(); // onModuleInit started connecting; close() returns only once that start is over (#201)
+      expect((await ch.checkQueue(queue)).consumerCount).toBe(0); // and it did not become a live consumer (#178)
+
+      // Nothing of the consumer runs after close(): queues removed now are not declared again.
+      for (const q of queues) await ch.deleteQueue(q);
       await new Promise((r) => setTimeout(r, 500));
-      expect((await ch.assertQueue(queue, { durable: true })).consumerCount).toBe(0);
-      for (const q of [queue, `${queue}.retry`, `${queue}.dlq`]) await ch.deleteQueue(q);
+      for (const q of queues) {
+        const probe = await conn.createChannel();
+        probe.on('error', () => undefined); // a failed checkQueue closes the channel
+        await expect(probe.checkQueue(q)).rejects.toThrow(/NOT_FOUND/);
+      }
+    });
+
+    it('onModuleDestroy waits for a start that is still connecting and closes what it opened (#201)', async () => {
+      const config = {
+        ...ctx.config,
+        events: { ...ctx.config.events, scheduleConsumer: { ...ctx.config.events.scheduleConsumer, enabled: true } },
+      };
+      // Hold amqp.connect until onModuleDestroy has been called, so shutdown always lands mid-start.
+      const amqplib = require('amqplib') as typeof amqp; // the module object the consumer reads connect from
+      const realConnect = amqplib.connect;
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let closed = false;
+      const connect = jest.spyOn(amqplib, 'connect').mockImplementation(async (url, options) => {
+        await gate;
+        const opened = await realConnect(url, options);
+        opened.on('close', () => (closed = true));
+        return opened;
+      });
+      try {
+        const consumer = new DoctorScheduleConsumer(ctx.app.get(ScheduleSyncService), config);
+        consumer.onModuleInit();
+        let destroyed = false;
+        const destroying = consumer.onModuleDestroy().then(() => (destroyed = true));
+        await new Promise((r) => setTimeout(r, 100));
+        expect(destroyed).toBe(false); // still waiting for the start in progress
+
+        release();
+        await destroying;
+        expect(connect).toHaveBeenCalledWith(config.events.rabbitmqUrl, { timeout: config.events.connectTimeoutMs });
+        expect(closed).toBe(true); // the connection opened by that start is closed before destroy returns
+      } finally {
+        connect.mockRestore();
+      }
     });
 
     it('sends a poison message straight to the dead-letter queue', async () => {

@@ -51,3 +51,12 @@ Triển khai trên nhánh `feat/provider-service-nestjs`, NestJS 12, TypeScript 
 - `npm audit --omit=dev` trả 0 lỗ hổng tại thời điểm kiểm tra.
 
 Adapter IAM có timeout 2 giây cho mỗi lần gọi, tối đa 2 lần thử. Sau 3 lần lookup liên tiếp thất bại vì dependency, circuit mở 30 giây rồi cho phép thử lại. Lookup truyền correlation ID. Kiểm thử xác minh failure rollback và cùng idempotency key tạo được hồ sơ khi IAM fixture phục hồi.
+
+## Kiểm tra khi xử lý conflict PR #166 (08/12/2026)
+
+- Gộp dev, giữ migration khoảng hiệu lực, danh mục theo chi nhánh và các sửa shutdown/reconnect của consumer Scheduling.
+- Giữ mapper và màn quản trị mới trên dev; nối phân trang slot đầy đủ, roomId, giờ Việt Nam và danh mục công khai của PR.
+- npm run check:contract và npm test Provider thành công: 34 test, không bỏ qua, PostgreSQL 17, RabbitMQ và PROVIDER_TEST_SCHEDULING=1.
+- Scheduling build và 211 test trong 17 suite thành công với PostgreSQL và RabbitMQ thật.
+- Frontend build, typecheck và lint thành công (7 warning có sẵn). Các test danh mục, đặt lịch, lịch bác sĩ và quản trị liên quan đã chạy lại thành công. Thêm test phân trang slot; ngày tạo lịch trong test quản trị dùng ngày tương đối ngoài cửa sổ seed để tránh xung đột theo thời gian.
+- Browser QA với mock: trang chủ → hồ sơ bác sĩ → đổi ngày → chọn slot → chuyển đăng nhập, không có console error.

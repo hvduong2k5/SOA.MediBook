@@ -115,14 +115,21 @@ describe('ReceptionBookingPage (#64)', () => {
         const url = new URL(request.url);
         const specialtyId = url.searchParams.get('specialtyId');
         const branchId = url.searchParams.get('branchId');
-        const data = specialtyId === SPECIALTY_ID && branchId === BRANCH_ID
-          ? [{
-              doctorId: DOCTOR_ID, doctorCode: 'D1', firstName: 'An', lastName: 'Nguyễn',
-              displayName: DOCTOR_NAME, academicTitle: 'Bác sĩ', workStatus: 'ACTIVE',
-            }]
-          : [];
+        const matched = specialtyId === SPECIALTY_ID && branchId === BRANCH_ID;
         return HttpResponse.json({
-          data, meta: { page: 0, size: 50, totalElements: data.length, totalPages: data.length },
+          data: matched
+            ? [
+                {
+                  doctorId: DOCTOR_ID,
+                  doctorCode: 'DOC-1',
+                  firstName: DOCTOR_NAME,
+                  lastName: '',
+                  displayName: DOCTOR_NAME,
+                  workStatus: 'ACTIVE',
+                },
+              ]
+            : [],
+          meta: { page: 0, size: 50, totalElements: matched ? 1 : 0, totalPages: matched ? 1 : 0 },
         });
       }),
     );
@@ -134,7 +141,7 @@ describe('ReceptionBookingPage (#64)', () => {
     expect(doctorsUrl).toContain(`specialtyId=${SPECIALTY_ID}`);
   });
 
-  it('hiển thị khung giờ còn chỗ và giữ chỗ đúng payload', async () => {
+  it('chỉ hiển thị khung giờ còn chỗ và giữ chỗ đúng payload', async () => {
     const user = userEvent.setup();
     let reserveBody: Record<string, unknown> | null = null;
     let reserveIdemKey: string | null = null;
@@ -164,7 +171,10 @@ describe('ReceptionBookingPage (#64)', () => {
     await chooseServices(user);
 
     const slot0800 = await screen.findByRole('button', { name: /08:00/ });
-    expect(screen.queryByRole('button', { name: /^09:00/ })).not.toBeInTheDocument();
+    const slot0830 = await screen.findByRole('button', { name: /08:30/ });
+    expect(slot0830).toBeEnabled();
+    // Contract chỉ trả slot còn chỗ, slot đã kín không xuất hiện trong grid.
+    expect(screen.queryByRole('button', { name: /09:00/ })).not.toBeInTheDocument();
 
     await user.click(slot0800);
 
@@ -207,7 +217,7 @@ describe('ReceptionBookingPage (#64)', () => {
         return HttpResponse.json(
           {
             data: {
-              id: 'apt-test-1',
+              appointmentId: 'apt-test-1',
               appointmentCode: 'APT-20261220-0007',
               patientId: demoPatient.id,
               patientName: demoPatient.fullName,
@@ -215,8 +225,8 @@ describe('ReceptionBookingPage (#64)', () => {
               doctorName: DOCTOR_NAME,
               branchId: BRANCH_ID,
               branchName: 'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
-              scheduledDate: DATE,
-              startTime: '08:00',
+              slotId: SLOT_ID,
+              scheduledAt: `${DATE}T08:00:00+07:00`,
               endTime: '08:30',
               source: 'RECEPTION',
               status: 'CONFIRMED',
@@ -264,12 +274,25 @@ describe('ReceptionBookingPage (#64)', () => {
         return HttpResponse.json({
           data: [
             {
-              doctorId: DOCTOR_ID,
-              branchId: BRANCH_ID,
               date: DATE,
+              branchId: BRANCH_ID,
+              doctorId: DOCTOR_ID,
+              specialtyId: SPECIALTY_ID,
               slots: [
-                { slotId: SLOT_ID, startsAt: `${DATE}T01:00:00Z`, endsAt: `${DATE}T01:30:00Z`, remainingCapacity: 2 },
-                { slotId: `slot-${DOCTOR_ID}-${DATE}-0830`, startsAt: `${DATE}T01:30:00Z`, endsAt: `${DATE}T02:00:00Z`, remainingCapacity: 1 },
+                {
+                  slotId: SLOT_ID,
+                  roomId: null,
+                  startsAt: `${DATE}T08:00:00+07:00`,
+                  endsAt: `${DATE}T08:30:00+07:00`,
+                  remainingCapacity: 2,
+                },
+                {
+                  slotId: `slot-${DOCTOR_ID}-${DATE}-0830`,
+                  roomId: null,
+                  startsAt: `${DATE}T08:30:00+07:00`,
+                  endsAt: `${DATE}T09:00:00+07:00`,
+                  remainingCapacity: 1,
+                },
               ],
             },
           ],

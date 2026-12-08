@@ -231,6 +231,47 @@ describe('Provider schedule sync (#32)', () => {
     ).toBe(1);
   });
 
+  it('reopens a resolved affected row when a later change closes the slot the appointment was moved to (#120)', async () => {
+    const s = schedule();
+    await sync.handle(event(s, 'PUBLISHED', 1));
+    const [first, second] = await slotsOf(s.doctorId);
+    const patientId = randomUUID();
+    const booked = await http()
+      .post('/api/v1/appointments')
+      .set('Authorization', bearer(ctx.config, { patientId, permissions: ['appointment.create.self'] }))
+      .set('Idempotency-Key', idemKey())
+      .send({ slotId: first.slot_id, patientId })
+      .expect(201);
+    const appointmentId = booked.body.data.appointmentId;
+    const desk = bearer(ctx.config, { branchIds: [s.branchId], permissions: ['appointment.read.all', 'appointment.manage'] });
+    const openRows = async () =>
+      (await http().get('/api/v1/affected-appointments').set('Authorization', desk).query({ resolved: 'false' }).expect(200))
+        .body.data;
+
+    // Narrowed window closes the first slot: the appointment is listed for the desk.
+    await sync.handle(event(s, 'UPDATED', 2, { startsAt: plus(s.startsAt, 15) }));
+    expect(await openRows()).toEqual([expect.objectContaining({ appointmentId, scheduleId: s.scheduleId, changeType: 'UPDATED' })]);
+
+    // The desk moves it to a slot still inside the schedule: resolved.
+    await http()
+      .post(`/api/v1/appointments/${appointmentId}/reschedule`)
+      .set('Authorization', desk)
+      .send({ newSlotId: second.slot_id })
+      .expect(200);
+    expect(await openRows()).toEqual([]);
+
+    // The whole schedule is cancelled later: the new slot closes and the same row is listed again.
+    const result = await sync.handle(event(s, 'CANCELLED', 3, { startsAt: plus(s.startsAt, 15) }));
+    expect(result).toMatchObject({ outcome: 'PROCESSED', affectedAppointments: 1 });
+    expect(await openRows()).toEqual([
+      expect.objectContaining({ appointmentId, changeType: 'CANCELLED', resolvedAt: null, scheduledAt: second.starts_at.toISOString() }),
+    ]);
+    const rows = await ctx.db.query(`SELECT count(*)::int AS n FROM schedule_affected_appointments WHERE appointment_id = $1`, [
+      appointmentId,
+    ]);
+    expect(rows.rows[0].n).toBe(1);
+  });
+
   it('LEAVE_APPROVED cancels the schedule; the replacement schedule reopens the remaining slots', async () => {
     const s = schedule();
     await sync.handle(event(s, 'PUBLISHED', 1));

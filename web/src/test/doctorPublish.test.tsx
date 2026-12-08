@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { QueryClient } from '@tanstack/react-query';
+import { clinicalApi } from '@/api/endpoints/clinical';
+import { tokenStore } from '@/api/tokenStore';
+import { AppProviders } from '@/app/providers';
+import { RouteGuard } from '@/features/auth/RouteGuard';
+import { DoctorPublishPage } from '@/pages/doctor/DoctorPublishPage';
+
+function renderPublishPage(
+  initialEntry = '/doctor/encounters/a0000000-0000-4000-8000-000000000010/publish',
+) {
+  tokenStore.setTokens({
+    accessToken: 'mock-access:doctor.demo@medibook.local',
+    refreshToken: 'mock-refresh:doctor.demo@medibook.local',
+  });
+
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/doctor/publish',
+        element: (
+          <RouteGuard roles={['DOCTOR']}>
+            <DoctorPublishPage />
+          </RouteGuard>
+        ),
+      },
+      {
+        path: '/doctor/encounters/:encounterId/publish',
+        element: (
+          <RouteGuard roles={['DOCTOR']}>
+            <DoctorPublishPage />
+          </RouteGuard>
+        ),
+      },
+      { path: '/doctor/queue', element: <div>Hàng đợi khám</div> },
+      { path: '/login', element: <div>Login</div> },
+    ],
+    { initialEntries: [initialEntry] },
+  );
+
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+  return render(
+    <AppProviders queryClient={queryClient}>
+      <RouterProvider router={router} />
+    </AppProviders>,
+  );
+}
+
+describe('DoctorPublishPage (#83)', () => {
+  it('hiển thị checklist 5/5 ĐẠT và preview hồ sơ sẵn sàng công bố', async () => {
+    renderPublishPage();
+
+    expect(
+      await screen.findByRole('heading', { name: 'Hoàn tất và công bố hồ sơ' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('5/5 ĐẠT (100%)')).toBeInTheDocument();
+    expect(screen.getByText('READY')).toBeInTheDocument();
+    expect(screen.getByText('Encounter ENC-1028')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hoàn tất lần khám' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeEnabled();
+  });
+
+  it('khóa nút Hoàn tất và Công bố khi thiếu chẩn đoán / ghi chú tối thiểu', async () => {
+    renderPublishPage('/doctor/encounters/a0000000-0000-4000-8000-000000000011/publish');
+
+    expect(await screen.findByText('INCOMPLETE')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hoàn tất lần khám' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeDisabled();
+  });
+
+  it('complete -> publish tạo version v1, audit log, khóa sửa và cho phép patient xem kết quả', async () => {
+    const user = userEvent.setup();
+    renderPublishPage();
+    await screen.findByText('5/5 ĐẠT (100%)');
+
+    // Complete encounter
+    await user.click(screen.getByRole('button', { name: 'Hoàn tất lần khám' }));
+    expect(await screen.findByText(/Đã hoàn tất lần khám/)).toBeInTheDocument();
+
+    // Publish encounter with confirmation modal
+    await user.click(screen.getByRole('button', { name: 'Công bố hồ sơ' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận công bố' }));
+
+    expect(
+      await screen.findByText(/Đã công bố hồ sơ thành công — Trạng thái PUBLISHED \(phiên bản v1\)/),
+    ).toBeInTheDocument();
+
+    // Audit log & version rendered
+    const versionPanel = screen.getByLabelText('Lịch sử phiên bản');
+    expect(within(versionPanel).getByText('Phiên bản v1')).toBeInTheDocument();
+
+    const auditPanel = screen.getByLabelText('Nhật ký kiểm toán');
+    expect(within(auditPanel).getByText('PUBLISH')).toBeInTheDocument();
+    expect(within(auditPanel).getAllByText(/BS\. Nguyễn Minh An/).length).toBeGreaterThan(0);
+
+    // Immutable after publish
+    await expect(
+      clinicalApi.updateEncounter('a0000000-0000-4000-8000-000000000010', {
+        summary: 'Thử sửa sau publish',
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'ENCOUNTER_ALREADY_PUBLISHED' });
+
+    // Patient can now view the published encounter
+    tokenStore.setTokens({
+      accessToken: 'mock-access:patient.demo@medibook.local',
+      refreshToken: 'mock-refresh:patient.demo@medibook.local',
+    });
+    const patientEnc = await clinicalApi.getEncounter('a0000000-0000-4000-8000-000000000010');
+    expect(patientEnc.status).toBe('PUBLISHED');
+    expect(patientEnc.encounterCode).toBe('ENC-1028');
+  });
+});

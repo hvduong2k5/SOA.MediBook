@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { catalogApi } from '@/api/endpoints/catalog';
 import { appointmentsApi } from '@/api/endpoints/appointments';
-import { notificationsApi } from '@/api/endpoints/notifications';
 import type { Appointment, SlotAvailabilityItem, SlotReservation } from '@/api/types';
 import { generateUuid } from '@/lib/correlation';
 import { durationMinutes, isValidSlot, mapBookingError } from '@/lib/booking';
@@ -132,12 +131,6 @@ export function BookAppointmentPage() {
     enabled: Boolean(
       doctorId && selectedDate && !(useDeepDoctorSpecialty && deepDoctorSpecialtiesQuery.isPending),
     ),
-  });
-
-  const notificationsQuery = useQuery({
-    queryKey: ['notifications', 'me'],
-    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 10 }),
-    enabled: Boolean(user),
   });
 
   useEffect(() => {
@@ -276,7 +269,6 @@ export function BookAppointmentPage() {
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, location.pathname);
-  const unreadCount = (notificationsQuery.data?.items ?? []).filter((n) => !n.isRead).length;
 
   const handleLogout = async () => {
     await logout();
@@ -319,19 +311,17 @@ export function BookAppointmentPage() {
 
   const headerRight = (
     <div className="patient-header-actions">
-      <StatusBadge
-        label={`Thông báo (${unreadCount})`}
-        tone={unreadCount > 0 ? 'warning' : 'neutral'}
-      />
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
   return (
-    <PatientShell navItems={navItems} headerRight={headerRight}>
+    <PatientShell
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      headerRight={headerRight}
+    >
       <PageHeader
         title="Đặt lịch khám online"
         subtitle="Chọn chuyên khoa, bác sĩ và thời gian khám phù hợp"
@@ -360,8 +350,8 @@ export function BookAppointmentPage() {
             <div className="wizard-summary__row">
               <span>Thời gian</span>
               <strong>
-                {bookedAppointment.scheduledDate} · {bookedAppointment.startTime} –{' '}
-                {bookedAppointment.endTime}
+                {bookedAppointment.scheduledDate} · {bookedAppointment.startTime}
+                {bookedAppointment.endTime ? ` – ${bookedAppointment.endTime}` : ''}
               </strong>
             </div>
             <div className="wizard-summary__row">
@@ -637,14 +627,12 @@ export function BookAppointmentPage() {
               <div className="booking-summary-block">
                 <span className="booking-summary-block__label">Ngày khám</span>
                 <span className="booking-summary-block__value booking-summary-block__value--lg">
-                  {formatDate(reservation?.date ?? selectedDate)}
+                  {formatDate(selectedSlot?.date ?? selectedDate)}
                 </span>
                 <span className="booking-summary-card__time">
-                  {reservation
-                    ? `${reservation.startTime} – ${reservation.endTime}`
-                    : selectedSlot
-                      ? `${selectedSlot.startTime} – ${selectedSlot.endTime}`
-                      : 'Chưa chọn khung giờ'}
+                  {selectedSlot
+                    ? `${selectedSlot.startTime} – ${selectedSlot.endTime}`
+                    : 'Chưa chọn khung giờ'}
                 </span>
               </div>
 
@@ -752,7 +740,8 @@ export function BookAppointmentPage() {
         <p>
           Xác nhận đặt lịch với <strong>{selectedDoctor?.fullName}</strong> vào{' '}
           <strong>
-            {reservation?.date} ({reservation?.startTime} – {reservation?.endTime})
+            {selectedSlot?.date ?? selectedDate} ({selectedSlot?.startTime} –{' '}
+            {selectedSlot?.endTime})
           </strong>
           ?
         </p>

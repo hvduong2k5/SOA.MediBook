@@ -24,8 +24,9 @@ import {
   StatusBadge,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
-import { getNavItemsForRole } from '@/features/auth/roles';
+import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
+import { AffectedAppointmentsSection } from '@/components/schedule/AffectedAppointmentsSection';
 import { ictDayRange, isValidSlot, mapBookingError, timeRangesOverlap } from '@/lib/booking';
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
@@ -236,11 +237,18 @@ export function ReceptionBookingPage() {
   const duplicateAppointments = (duplicateQuery.data?.items ?? []).filter((appointment) => {
     if (!ACTIVE_STATUSES.has(appointment.status)) return false;
     if (selectedSlot) {
-      return timeRangesOverlap(
-        appointment.startTime,
-        appointment.endTime,
-        selectedSlot.startTime,
-        selectedSlot.endTime,
+      if (appointment.endTime) {
+        return timeRangesOverlap(
+          appointment.startTime,
+          appointment.endTime,
+          selectedSlot.startTime,
+          selectedSlot.endTime,
+        );
+      }
+      // Contract không trả endTime; coi là trùng nếu giờ bắt đầu lịch cũ rơi vào slot mới.
+      return (
+        appointment.startTime >= selectedSlot.startTime &&
+        appointment.startTime < selectedSlot.endTime
       );
     }
     return true;
@@ -301,14 +309,7 @@ export function ReceptionBookingPage() {
 
   const topbarRight = (
     <div className="patient-header-actions">
-      <span className="reception-branch-chip">🏥 {branchName}</span>
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <span className="reception-avatar" aria-hidden="true">
-        {getInitials(user.fullName)}
-      </span>
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
@@ -319,7 +320,14 @@ export function ReceptionBookingPage() {
       : `Tạm giữ nguyên tử đến ${formatCountdown(secondsLeft ?? 0)}.`;
 
   return (
-    <StaffShell roleLabel="Quầy tiếp đón" navItems={navItems} topbarRight={topbarRight}>
+    <StaffShell
+      roleLabel={user ? getStaffRoleLabel(user) : 'Quầy tiếp đón'}
+      pageTitle="Đặt lịch tại quầy"
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      topbarRight={topbarRight}
+    >
       <PageHeader
         title="Đặt lịch tại quầy"
         breadcrumbs={[
@@ -550,8 +558,8 @@ export function ReceptionBookingPage() {
                 <div className="reception-kv">
                   <span>Thời gian</span>
                   <strong>
-                    {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}–
-                    {bookedAppointment.endTime}
+                    {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}
+                    {bookedAppointment.endTime ? `–${bookedAppointment.endTime}` : ''}
                   </strong>
                 </div>
                 <div className="reception-kv">
@@ -612,7 +620,7 @@ export function ReceptionBookingPage() {
                   {duplicateAppointments
                     .map(
                       (appointment) =>
-                        `${appointment.startTime}–${appointment.endTime} (${appointment.doctorName ?? 'bác sĩ'})`,
+                        `${appointment.startTime}${appointment.endTime ? `–${appointment.endTime}` : ''} (${appointment.doctorName ?? 'bác sĩ'})`,
                     )
                     .join(', ')}
                   . Kiểm tra lại trước khi tạo lịch.
@@ -631,14 +639,23 @@ export function ReceptionBookingPage() {
         </section>
       </div>
 
+      {user.permissions.includes('appointment.read.all') ? (
+        <AffectedAppointmentsSection
+          branchId={branchId || undefined}
+          canManage={user.permissions.includes('appointment.manage')}
+          allowCancelAction
+          title="Lịch hẹn bị ảnh hưởng do đổi/hủy ca (Chi nhánh)"
+        />
+      ) : null}
+
       {bookedAppointment && (
         <div className="reception-print-sheet" aria-hidden="true">
           <h2>Phiếu đặt lịch — MediBook</h2>
           <p>Mã lịch: {bookedAppointment.appointmentCode ?? bookedAppointment.id}</p>
           <p>Bệnh nhân: {bookedAppointment.patientName ?? patient?.fullName}</p>
           <p>
-            Thời gian: {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}–
-            {bookedAppointment.endTime}
+            Thời gian: {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}
+            {bookedAppointment.endTime ? `–${bookedAppointment.endTime}` : ''}
           </p>
           <p>Bác sĩ: {bookedAppointment.doctorName}</p>
           <p>Cơ sở: {bookedAppointment.branchName ?? branchName}</p>
