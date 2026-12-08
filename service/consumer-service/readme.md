@@ -67,6 +67,8 @@ Profile creation writes `consumer.patient.profile.created.v1` to the local outbo
 
 `GET /api/v1/internal/patients/{patientId}/account` is a Reminder-only lookup. It requires `REMINDER_CONSUMER_SERVICE_TOKEN` and returns the linked account ID, or `userId: null` when the profile is not linked.
 
+`GET /api/v1/internal/patients/by-user/{userId}/account` is an Identity-only lookup. It requires `IDENTITY_CONSUMER_SERVICE_TOKEN` and returns the Consumer-owned `patientId` for the linked account. Identity uses this mapping when recovering a token for existing patient accounts.
+
 Configure `CONSUMER_DB_URL` and `IDENTITY_CONSUMER_SERVICE_TOKEN` from `.env.example`, apply `consumer.sql`, then run `npm install` and `npm run start:dev` in this directory.
 - Không dùng dữ liệu bệnh nhân thật trong mock/test.
 

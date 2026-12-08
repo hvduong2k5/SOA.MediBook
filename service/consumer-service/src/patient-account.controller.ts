@@ -8,6 +8,23 @@ import { CONSUMER_DB } from './tokens';
 export class PatientAccountController {
   constructor(@Inject(CONSUMER_DB) private readonly db: Pool) {}
 
+  @Get('by-user/:userId/account')
+  async getAccountByUserId(
+    @Param('userId', new ParseUUIDPipe({ version: '4' })) userId: string,
+    @Headers('authorization') authorization: string | undefined,
+  ) {
+    const expected = process.env.IDENTITY_CONSUMER_SERVICE_TOKEN;
+    if (!expected || expected.length < 32 || !constantTimeBearerMatch(authorization, expected)) {
+      throw new UnauthorizedException({ code: 'SERVICE_AUTH_REQUIRED', message: 'A valid service credential is required.' });
+    }
+    const result = await this.db.query<{ patient_id: string }>(
+      'SELECT patient_id FROM patients WHERE user_id = $1', [userId],
+    );
+    const row = result.rows[0];
+    if (!row) throw new NotFoundException({ code: 'PATIENT_NOT_FOUND', message: 'Patient profile was not found.' });
+    return { data: { patientId: row.patient_id, userId } };
+  }
+
   @Get(':patientId/account')
   async getAccount(
     @Param('patientId', new ParseUUIDPipe({ version: '4' })) patientId: string,

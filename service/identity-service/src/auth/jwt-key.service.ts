@@ -17,7 +17,11 @@ export class JwtKeyService {
     dataScopes: string[];
     branchIds: string[];
     grants: Array<{ permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>;
+    patientId?: string;
   }): Promise<string> {
+    if (input.roles.includes('PATIENT') && input.dataScopes.includes('SELF') && !input.patientId) {
+      throw new ServiceUnavailableException({ code: 'PATIENT_IDENTITY_UNAVAILABLE', message: 'Patient profile mapping is required to issue a SELF-scoped token.' });
+    }
     const kid = this.config.get<string>('JWT_KEY_ID');
     const issuer = this.config.get<string>('JWT_ISSUER');
     const audience = this.config.get<string>('JWT_AUDIENCE');
@@ -25,7 +29,7 @@ export class JwtKeyService {
     const claims = {
       sid: input.sessionId,
       tokenUse: 'access',
-      patientId: input.roles.includes('PATIENT') && input.dataScopes.includes('SELF') ? input.userId : undefined,
+      patientId: input.roles.includes('PATIENT') && input.dataScopes.includes('SELF') ? input.patientId : undefined,
       doctorIds: [...new Set(input.grants.flatMap((grant) => grant.doctorIds ?? []))],
       doctorId: input.grants.flatMap((grant) => grant.doctorIds ?? []).length === 1
         ? input.grants.flatMap((grant) => grant.doctorIds ?? [])[0]

@@ -71,7 +71,7 @@ Event phải có `eventId`, `occurredAt`, `correlationId`, `version`; publish qu
 | `JWT_REFRESH_TOKEN_TTL` | Default `30d` |
 | `JWT_SIGNING_PRIVATE_KEY` / `JWT_SIGNING_PUBLIC_KEY` | RS256 PEM key pair; private key stays in a secret manager outside local development |
 | `JWT_KEY_ID` / `JWT_PREVIOUS_PUBLIC_KEYS_JSON` | Active `kid` and public keys retained during rotation |
-| `IDENTITY_CONSUMER_SERVICE_TOKEN` | Shared service credential for Consumer profile creation |
+| `IDENTITY_CONSUMER_SERVICE_TOKEN` | Shared service credential for Consumer profile creation and patient ID lookup |
 | `IDENTITY_INTROSPECTION_TOKEN` | Shared service credential for Gateway session introspection |
 | `IDEMPOTENCY_ENCRYPTION_KEY` | Base64 encoding of a random 32-byte AES-256-GCM key |
 | `LOG_LEVEL` | Mức log |
@@ -90,6 +90,7 @@ Event phải có `eventId`, `occurredAt`, `correlationId`, `version`; publish qu
 - Fresh database: apply [`identity_access.sql`](./identity_access.sql).
 - Existing seven-table database: apply [`migrations/001_complete_identity_schema.sql`](./migrations/001_complete_identity_schema.sql); it is repeatable and migrates refresh tokens into sessions.
 - Then apply [`migrations/002_assigned_scope_ids.sql`](./migrations/002_assigned_scope_ids.sql) to support Provider-owned doctor IDs in ASSIGNED scope grants. Existing ASSIGNED grants without an ID remain fail-closed until replaced with a real doctor ID.
+- Then apply [`migrations/003_patient_profile_identity.sql`](./migrations/003_patient_profile_identity.sql) to store the Consumer-owned patient ID linked to each Identity patient account. Existing patient accounts resolve their mapping from Consumer on the next login or refresh.
 - Seed catalog: apply [`seeds/identity_roles_permissions.sql`](./seeds/identity_roles_permissions.sql).
 - Demo scope assignments require real user IDs, a Provider-owned doctor ID, and a Provider-owned branch ID; use [`seeds/demo_role_scopes.template.sql`](./seeds/demo_role_scopes.template.sql).
 
@@ -99,7 +100,7 @@ The NestJS service implements the six demo auth operations: patient registration
 
 Run from this directory with `npm install`, then `npm run start:dev`. Copy `.env.example` to `.env`; configure a real RSA key pair, a 32-byte base64 `IDEMPOTENCY_ENCRYPTION_KEY`, a seeded Identity database, and the Consumer service token. Never commit populated secrets. Access tokens default to 15 minutes and refresh tokens to 30 days.
 
-Registration reserves the user as `PENDING`, assigns the seeded PATIENT role and SELF scope, then calls Consumer with the same `Idempotency-Key` and `X-Correlation-Id`. It activates the account and issues tokens only after Consumer confirms profile creation. A Consumer outage returns `503` with `Retry-After`; the same key can retry the pending registration.
+Registration reserves the user as `PENDING`, assigns the seeded PATIENT role and SELF scope, then calls Consumer with the same `Idempotency-Key` and `X-Correlation-Id`. It stores the returned Consumer `patientId` as the linked profile ID, then activates the account and issues tokens with that value in the `patientId` claim. Existing PATIENT/SELF accounts resolve and cache their Consumer profile ID on the next login or refresh. A missing or unavailable mapping fails closed with `503`; the same registration key can retry the pending registration.
 
 ## 10. Việc cần làm
 
