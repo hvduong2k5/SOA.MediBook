@@ -89,7 +89,7 @@ Tài liệu mô tả hệ thống giao diện đề xuất cho 5 Actor và các 
 | Font      | Inter hoặc system sans-serif (Arial fallback). | Không nhúng font file; giữ font dễ đọc và hỗ trợ tiếng Việt. |
 | Body      | 14–16px; line-height 1.45–1.6.                 | Không dùng cỡ nhỏ cho nội dung bệnh nhân/hồ sơ.              |
 | Heading   | H1 26–30px; H2 20–22px; H3 16–18px.            | Phân cấp nhất quán theo trang.                               |
-| Spacing   | 4/8/12/16/24/32px.                             | Dùng token thay vì margin tùy tiện.                          |
+| Spacing   | 4/8/12/16/20/24/32px.                          | Dùng token thay vì margin tùy tiện.                          |
 | Radius    | 8px control; 12px card; 16px dialog.           | Giữ nhất quán.                                               |
 | Shadow    | Subtle card shadow; modal shadow rõ hơn.       | Không dùng shadow thay thế border/focus.                     |
 

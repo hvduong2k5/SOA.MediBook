@@ -64,7 +64,7 @@ Native `EventSource` không hỗ trợ tùy ý đặt header `Authorization`. V�
 
 Tên role không đủ để cấp subscription. Phải kiểm tra effective permissions + data scopes. Khi quyền bị thu nhân viên chuyển cơ sở, subscription cũ phải bị thu hồi/re-authorize.
 
-Permission gợi ý để bổ sung vào IAM (nếu chưa có):
+Permission yêu cầu cho stream (phải được cấp tường minh trong IAM):
 
 - `realtime.patient.subscribe` – SELF.
 - `realtime.doctor.subscribe` – ASSIGNED.
@@ -72,6 +72,10 @@ Permission gợi ý để bổ sung vào IAM (nếu chưa có):
 - `realtime.admin.subscribe` – GLOBAL.
 
 Các permission này không thay thế quyền đọc dữ liệu gốc (`queue.read.self`, `queue.read.assigned`, `queue.read.all`, `notification.read.self`, `medical_record.read.self`).
+
+Operation OpenAPI dùng `realtime.*.subscribe` như nhóm quyền; service phải kiểm tra permission cụ thể theo event cùng quyền đọc nguồn (`notification.read.self`, queue read tương ứng hoặc `medical_record.read.self`). Thiếu token trả 401; có token nhưng thiếu permission/scope trả 403; vượt giới hạn connection/rate trả 429 cùng `Retry-After` và `X-RateLimit-*`. Các lỗi này chỉ trả Problem Details trước khi stream bắt đầu; sau khi đã trả 200, lỗi kết nối được xử lý bằng đóng stream và client reconnect theo backoff.
+
+Reminder Service lấy `patientId`, `doctorId` và `branchIds` từ các claim đã được Identity ký; client không được chọn các giá trị này. `exp` là claim bắt buộc cho stream. Service đóng stream khi JWT hết hạn. Đóng ngay khi JWT bị thu hồi cần Identity revocation/introspection contract; tới khi contract đó được công bố, access token chỉ bị vô hiệu hóa khi hết hạn.
 
 ## 4. Event realtime phía client
 
@@ -197,6 +201,9 @@ Ví dụ response item sau reconnect:
 - Không log token, cookie, payload sức khỏe hoặc thông tin định danh nhạy cảm.
 - Áp dụng giới hạn số stream trên mỗi user/IP và giới hạn kích thước event.
 - Khi nhiều Gateway instance, cần shared pub/sub hoặc broker consumer fan-out để event đến đúng instance đang giữ kết nối SSE.
+- Reminder Service dùng exchange fanout `clinic.realtime`; mỗi instance bind một queue riêng `exclusive` và `auto-delete`, không dùng queue chia sẻ. Domain event chỉ được ACK sau khi RabbitMQ xác nhận publish projection.
+- Projection chỉ chứa các trường trong whitelist theo từng event; không forward nguyên payload domain event. Mỗi response đặt `X-Accel-Buffering: no`; Gateway/reverse proxy phải giữ header và tắt response buffering.
+- Giới hạn connection/rate được áp dụng trên từng instance theo principal/IP; deployment nhiều replica cần giới hạn tổng ở Gateway nếu cần một quota toàn cụm.
 
 ## 9. Phân định trách nhiệm
 

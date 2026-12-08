@@ -1,0 +1,103 @@
+name: Scheduling CI
+
+# Build and test scheduling-service against disposable PostgreSQL 17 and RabbitMQ service containers.
+# Runs for every PR touching the service (including stacked PRs) and for pushes to main/dev.
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'service/scheduling-service/**'
+      - '.github/workflows/scheduling-ci.yml'
+  pull_request:
+    paths:
+      - 'service/scheduling-service/**'
+      - '.github/workflows/scheduling-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduling-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scheduling-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: service/scheduling-service
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # Disposable CI database reachable only from this job: no password needed.
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: scheduling_queue_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      rabbitmq:
+        image: rabbitmq:3-management
+        env:
+          # Disposable broker reachable only from this job; the guest user cannot connect from outside the container.
+          RABBITMQ_DEFAULT_USER: scheduling_ci
+          RABBITMQ_DEFAULT_PASS: scheduling_ci
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 5s
+          --health-timeout 10s
+          --health-retries 30
+
+    env:
+      SCHEDULING_DB_URL: postgresql://postgres@localhost:5432/scheduling_queue_db
+      SQL_TEST_DB_URL: postgresql://postgres@localhost:5432/scheduling_sql_test
+      RABBITMQ_URL: amqp://scheduling_ci:scheduling_ci@localhost:5672
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: service/scheduling-service/package-lock.json
+
+      - name: Generate throwaway JWT and idempotency keys
+        run: |
+          for name in JWT_SIGNING_KEY IDEMPOTENCY_ENCRYPTION_KEY; do
+            key="$(openssl rand -base64 32)"
+            echo "::add-mask::$key"
+            echo "$name=$key" >> "$GITHUB_ENV"
+          done
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (typecheck)
+        run: npm run build
+
+      - name: Typecheck tests
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Jest (config unit + API e2e + RabbitMQ events)
+        run: npm run test:e2e
+
+      - name: SQL schema tests (separate database)
+        working-directory: service/scheduling-service/tests
+        run: |
+          psql "$SCHEDULING_DB_URL" -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE scheduling_sql_test'
+          psql "$SQL_TEST_DB_URL" -X -v ON_ERROR_STOP=1 \
+            -v doctor_id_1="$(cat /proc/sys/kernel/random/uuid)" \
+            -v doctor_id_2="$(cat /proc/sys/kernel/random/uuid)" \
+            -v branch_id="$(cat /proc/sys/kernel/random/uuid)" \
+            -f scheduling_queue_test.sql

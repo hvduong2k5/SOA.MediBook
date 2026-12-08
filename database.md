@@ -43,10 +43,10 @@ Các database độc lập về quyền sở hữu. UUID như patient_id, doctor
 |---------------------------------|--------------------------|---------------------------|-------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
 | Identity & Access Service       | identity_db              | identity_access.sql       | 10 bảng / 76 cột  | Quản lý tài khoản, thông tin xác thực, vai trò, permission, session, reset mật khẩu và audit xác thực.                                        |
 | Consumer Service                | consumer_db              | consumer.sql              | 7 bảng / 80 cột   | Quản lý hồ sơ hành chính bệnh nhân, thông tin liên hệ, địa chỉ, người liên hệ khẩn cấp và audit hồ sơ.                                        |
-| Provider / Resource Service     | provider_db              | provider_resource.sql     | 16 bảng / 161 cột | Quản lý bệnh viện, cơ sở, chuyên khoa, phòng, bác sĩ, phân công, dịch vụ, giá, ca, lịch làm việc, nghỉ phép và ngày nghỉ.                     |
+| Provider / Resource Service     | provider_db              | provider_resource.sql     | 15 bảng           | Quản lý bệnh viện, cơ sở, chuyên khoa, phòng, bác sĩ, phân công, dịch vụ, giá, ca, lịch làm việc, nghỉ phép và ngày nghỉ.                     |
 | Scheduling & Queue Service      | scheduling_queue_db      | scheduling_queue.sql      | 15 bảng / 170 cột | Sở hữu slot đã phát hành, reservation, appointment, check-in, queue ticket, phân công lượt, lịch sử và trạng thái vận hành hàng đợi.          |
 | Clinical Service                | clinical_db              | clinical.sql              | 17 bảng / 164 cột | Sở hữu medical encounter, ghi chú, triệu chứng, findings, diagnosis, xét nghiệm, kết quả, prescription, follow-up, version và clinical audit. |
-| Reminder & Notification Service | reminder_notification_db | reminder_notification.sql | 10 bảng / 97 cột  | Quản lý cấu hình kênh/mẫu/thông báo, preferences, delivery logs, reminder jobs/attempts và processed events.                                  |
+| Reminder & Notification Service | reminder_notification_db | reminder_notification.sql | 11 bảng | Quản lý channels/templates, inbox/preferences/opt-outs, delivery logs, reminder jobs, dedupe, idempotency và audit. |
 
 # 2. Quy tắc quan hệ và đồng bộ liên service
 
@@ -427,33 +427,29 @@ Ràng buộc / quan hệ nội bộ:
 
 ## 3.3. Provider / Resource Service
 
-| **Thuộc tính** | **Mô tả**                                                                                                                 |
-|----------------|---------------------------------------------------------------------------------------------------------------------------|
-| Database       | provider_db                                                                                                               |
-| SQL file       | provider_resource.sql                                                                                                     |
-| Phạm vi sở hữu | Quản lý bệnh viện, cơ sở, chuyên khoa, phòng, bác sĩ, phân công, dịch vụ, giá, ca, lịch làm việc, nghỉ phép và ngày nghỉ. |
-| Số bảng / cột  | 16 / 161                                                                                                                  |
+PostgreSQL `provider_db` có 15 bảng bootstrap và hai bảng hạ tầng bổ sung qua migration. [Bootstrap SQL](service/provider-service/provider_resource.sql) tạo schema và outbox.
 
-### Danh sách bảng
+| Bảng | Mục đích |
+| --- | --- |
+| `hospitals` | Bệnh viện hoặc đơn vị y tế. |
+| `branches` | Chi nhánh hoặc cơ sở thuộc bệnh viện. |
+| `specialties` | Danh mục chuyên khoa. |
+| `rooms` | Phòng khám thuộc một chi nhánh. |
+| `doctors` | Hồ sơ hành chính và chuyên môn của bác sĩ. |
+| `doctor_specialties` | Quan hệ bác sĩ và chuyên khoa chính/phụ. |
+| `doctor_assignments` | Phân công bác sĩ theo chuyên khoa, cơ sở, phòng và thời hạn. |
+| `medical_services` | Danh mục dịch vụ khám và cận lâm sàng. |
+| `service_prices` | Giá niêm yết theo ngày hiệu lực. |
+| `work_shifts` | Khung giờ của ca làm việc theo chi nhánh. |
+| `doctor_schedules` | Lịch làm việc theo bác sĩ, chi nhánh và khung giờ. |
+| `doctor_leaves` | Yêu cầu nghỉ phép và trạng thái duyệt. |
+| `holidays` | Ngày nghỉ toàn hệ thống hoặc theo chi nhánh. |
+| `provider_audit_logs` | Lịch sử thay đổi dữ liệu nghiệp vụ Provider. |
+| `outbox_events` | Event chờ publisher gửi tới broker. |
 
-| **#** | **Bảng**            | **Mục đích**                                                                               |
-|-------|---------------------|--------------------------------------------------------------------------------------------|
-| 1     | hospitals           | Danh mục bệnh viện/đơn vị y tế cấp high.                                                    |
-| 2     | branches            | Cơ sở/chi nhánh thuộc bệnh viện.                                                           |
-| 3     | specialties         | Danh mục chuyên khoa.                                                                      |
-| 4     | rooms               | Phòng khám/phòng examined.                                                                  |
-| 5     | doctors             | Hồ sơ bác sĩ và thông tin liên quan.                                                        |
-| 6     | credentials         | Chứng chỉ/hành nghề và trạng thái xác minh.                                                 |
-| 7     | doctor_schedules    | Lịch làm việc/bác sĩ/ca.                                                                    |
-| 8     | doctor_leaves       | Lịch nghỉ phép/bác sĩ.                                                                      |
-| 9     | work_shifts         | Ca làm việc theo tuần/cá nhân.                                                              |
-| 10    | services            | Dịch vụ khám và dịch vụ cận lâm sàng.                                                       |
-| 11    | prices              | Giá dịch vụ khám và giá dịch vụ.                                                            |
-| 12    | availability        | Slots khả dụng (chưa được giữ/booking).                                                      |
-| 13    | idempotency_records   | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
-| 14    | outbox_events         | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
+Migration trong `service/provider-service/migrations/` bổ sung `schema_migrations`, `idempotency_records`, phiên bản lịch, quan hệ lịch thay thế và timestamp cần cho API.
 
-(Để tiết kiệm diện tích, phần mô tả chi tiết từng bảng tại file SQL bootstrap có thể xem trực tiếp)
+Provider cung cấp lịch làm việc qua API hoặc event. Scheduling & Queue lưu slot, reservation và sức chứa.
 
 ## 3.4. Scheduling & Queue Service
 
@@ -493,29 +489,31 @@ Ràng buộc / quan hệ nội bộ:
 | Database       | clinical_db                                                                                                               |
 | SQL file       | clinical.sql                                                                                                              |
 | Phạm vi sở hữu | Sở hữu medical encounter, ghi chú, triệu chứng, findings, diagnosis, xét nghiệm, kết quả, prescription, follow-up, version và clinical audit. |
-| Số bảng / cột  | 17 / 164                                                                                                                  |
+| Số bảng / cột  | 17 / 172 (thống nhất theo `clinical.sql` và ADR-002)                                                                      |
 
 ### Danh sách bảng
 
 | **#** | **Bảng**                     | **Mục đích**                                                                               |
 |-------|----------------------------|--------------------------------------------------------------------------------------------|
-| 1     | encounters                 | Medical encounter gắn với queue_ticket khi khám thực tế bắt đầu                              |
+| 1     | medical_encounters         | Medical encounter gắn duy nhất với `queue_ticket_id` khi khám thực tế bắt đầu               |
 | 2     | clinical_notes             | Ghi chú lâm sàng                                                                            |
-| 3     | diagnoses                  | Chẩn đoán                                                                                    |
-| 4     | prescriptions              | Đơn thuốc                                                                                    |
-| 5     | prescription_items       | Chi tiết đơn thuốc                                                                            |
-| 6     | attachments                | Tệp đính kèm (metadata); file lưu ở object storage                                          |
-| 7     | test_requests              | Chỉ định xét nghiệm hoặc dịch vụ cận lâm sàng                                                 |
-| 8     | test_results               | Kết quả xét nghiệm, siêu âm, chẩn đoán hình ảnh                                                  |
-| 9     | follow_ups                 | Khuyến nghị tái khám hoặc theo dõi                                                            |
-| 10    | idempotency_records        | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
-| 11    | outbox_events              | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
-| 12    | clinical_audit_logs        | Audit đọc/ghi dữ liệu PHI                                                                     |
-| 13    | encounter_versions         | Phiên bản encounter                                                                          |
-| 14    | symptom_records            | Triệu chứng ghi nhận khi khám                                                                |
-| 15    | finding_records            | Phụ lục kết quả xét nghiệm hoặc chẩn đoán hỗ trợ                                                   |
-| 16    | prescription_histories     | Lịch sử thay đổi đơn thuốc                                                                   |
-| 17    | clinical_note_attachments  | Tệp đính kèm cho ghi chú lâm sàng (metadata)                                                   |
+| 3     | encounter_symptoms         | Triệu chứng ghi nhận khi khám                                                                |
+| 4     | examination_findings       | Khám thực thể / findings hỗ trợ chẩn đoán                                                   |
+| 5     | diagnoses                  | Chẩn đoán (ICD / mô tả)                                                                     |
+| 6     | test_catalog               | Danh mục xét nghiệm / dịch vụ cận lâm sàng                                                  |
+| 7     | test_orders                | Phiếu chỉ định xét nghiệm thuộc encounter                                                   |
+| 8     | test_order_items           | Chi tiết từng mục xét nghiệm trong phiếu chỉ định                                            |
+| 9     | test_results               | Kết quả xét nghiệm, siêu âm, chẩn đoán hình ảnh                                             |
+| 10    | diagnostic_files           | Metadata tệp chẩn đoán (file nhị phân lưu ở object storage)                                 |
+| 11    | prescriptions              | Đơn thuốc                                                                                    |
+| 12    | prescription_items         | Chi tiết thuốc trong đơn (`quantity > 0`)                                                   |
+| 13    | follow_up_recommendations  | Khuyến nghị tái khám hoặc theo dõi                                                          |
+| 14    | medical_record_versions    | Phiên bản hồ sơ bệnh án (`UNIQUE (encounter_id, version_number)`)                           |
+| 15    | clinical_audit_logs        | Audit đọc/ghi dữ liệu PHI (metadata không chứa nội dung PHI)                                |
+| 16    | outbox_events              | Transactional outbox phát domain event                                                       |
+| 17    | idempotency_records        | Lưu khóa idempotency (unique triple + TTL 48h) cho POST giao dịch                           |
+
+*(Ghi chú: Theo ADR-002, không tạo `prescription_histories` và `clinical_note_attachments`; lịch sử thay đổi được quản lý qua `medical_record_versions` + `clinical_audit_logs`, tệp đính kèm qua `diagnostic_files`.)*
 
 (Để tiết kiệm diện tích, phần mô tả chi tiết từng bảng tại file SQL bootstrap có thể xem trực tiếp)
 
@@ -526,21 +524,22 @@ Ràng buộc / quan hệ nội bộ:
 | Database       | reminder_notification_db                                                                                                  |
 | SQL file       | reminder_notification.sql                                                                                                 |
 | Phạm vi sở hữu | Quản lý cấu hình kênh/mẫu/thông báo, preferences, delivery logs, reminder jobs/attempts và processed events.          |
-| Số bảng / cột  | 10 / 97                                                                                                                   |
+| Số bảng / cột  | 11 bảng (xem SQL baseline để biết đầy đủ cột)                                                                              |
 
 ### Danh sách bảng
 
-| **#** | **Bảng**                     | **Mục đích**                                                                               |
-|-------|----------------------------|--------------------------------------------------------------------------------------------|
-| 1     | channels                   | Cấu hình kênh gửi (email, SMS, push)                                                      |
-| 2     | notification_templates     | Mẫu nội dung thông báo theo kênh + ngôn ngữ + phiên bản                                    |
-| 3     | delivery_attempts          | Lần gửi và kết quả                                                                          |
-| 4     | processed_events           | Deduplication events (cho reminder-service, đã có table trong bootstrap schema)               |
-| 5     | notification_preferences   | Cấu hìnhPreference nhận thông báo của người dùng                                              |
-| 6     | notifications              | Lịch nhắc và lịch sử gửi                                                                     |
-| 7     | notification_logs          | Lịch gửi chi tiết (success/failed/dead-letter)                                                |
-| 8     | opt_outs                   | Người dùng từ chối kênh                                                                     |
-| 9     | idempotency_records        | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
-| 10    | outbox_events              | Bảng dữ liệu nghiệp vụ; xem mô tả từng cột và các ràng buộc bên dưới.                       |
+| # | Bảng | Mục đích |
+|---:|---|---|
+| 1 | `notification_channels` | Cấu hình kênh, trạng thái bật/tắt và secret reference. |
+| 2 | `notification_templates` | Nội dung theo kênh/ngôn ngữ/phiên bản; unique theo channel + code + locale + version. |
+| 3 | `notification_preferences` | Tùy chọn kênh của người dùng. |
+| 4 | `opt_outs` | Từ chối nhận theo kênh; unique theo user + channel. |
+| 5 | `notifications` | Inbox, trạng thái đọc và nguồn event; có unique event-recipient-type và index inbox. |
+| 6 | `notification_delivery_logs` | Kết quả từng lần gửi theo notification + channel + attempt. |
+| 7 | `reminder_jobs` | Công việc nhắc bền vững, idempotency, trạng thái và lịch retry. |
+| 8 | `reminder_attempts` | Lịch sử lần chạy reminder. |
+| 9 | `processed_events` | Inbox dedupe theo `(consumer_name, event_id)`. |
+| 10 | `idempotency_records` | Kết quả mutation theo principal + operation + key, TTL 48 giờ. |
+| 11 | `notification_audit_logs` | Audit thao tác người dùng và worker. |
 
-(Để tiết kiệm diện tích, phần mô tả chi tiết từng bảng tại file SQL bootstrap có thể xem trực tiếp)
+`service/reminder-service/reminder_notification.sql` là nguồn SQL baseline, chạy bởi TypeORM migration đầu tiên. Mọi thay đổi schema tiếp theo phải có migration mới. `outbox_events` chưa được tạo vì service trong phạm vi hiện tại không publish domain event.
