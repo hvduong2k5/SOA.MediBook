@@ -7292,7 +7292,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực trùng với phân công cùng bác sĩ, chi nhánh và phòng, hoặc idempotency conflict. Hai phân công cùng bỏ trống phòng vẫn xung đột khi chồng lấn. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -7483,7 +7483,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực trùng với phân công cùng bác sĩ, chi nhánh và phòng, hoặc cập nhật làm ảnh hưởng lịch đã công bố. Hai phân công cùng bỏ trống phòng vẫn xung đột khi chồng lấn. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -8208,7 +8208,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực chồng lấn với giá của cùng dịch vụ, kể cả khi khác tiền tệ, hoặc idempotency conflict. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -8384,7 +8384,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực chồng lấn với giá của cùng dịch vụ, kể cả khi khác tiền tệ. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -8465,7 +8465,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Chỉ được xóa giá có ngày bắt đầu sau ngày hiện tại theo Asia/Ho_Chi_Minh. Giá đã bắt đầu hiệu lực trả 409.
           content:
             application/json:
               schema:
