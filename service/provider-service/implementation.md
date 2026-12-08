@@ -49,3 +49,9 @@ Các service khác hiện mới có schema/tài liệu trong repo. Những mục
 - `npm audit --omit=dev` trả 0 lỗ hổng tại thời điểm kiểm tra.
 
 Adapter IAM có timeout 2 giây cho mỗi lần gọi, tối đa 2 lần thử. Sau 3 lần lookup liên tiếp thất bại vì dependency, circuit mở 30 giây rồi cho phép thử lại. Lookup truyền correlation ID. Kiểm thử xác minh failure rollback và cùng idempotency key tạo được hồ sơ khi IAM fixture phục hồi.
+
+## Kiểm thử constraint đồng thời (08/12/2026)
+
+Test khoảng hiệu lực giữ bản ghi đầu tiên trong transaction chưa commit trước khi gửi INSERT cạnh tranh. Sau COMMIT, INSERT thứ hai phải trả `23P01`; chỉ bản ghi đầu tiên được ghi thành công. Cách sắp thứ tự này kiểm tra exclusion constraint mà không phụ thuộc việc hai INSERT cùng xây index gây deadlock `40P01` theo timing của runner.
+
+Xác minh local với PostgreSQL 17 và RabbitMQ: build + toàn bộ 25/25 test pass; test constraint đồng thời chạy riêng 3 lần đều pass.
