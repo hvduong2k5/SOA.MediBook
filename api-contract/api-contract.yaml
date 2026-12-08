@@ -1746,6 +1746,7 @@ paths:
     get:
       operationId: listUserSessions
       x-demo-status: DEFERRED
+      description: Identity backend implementation is deferred for this sprint only. F022 session management remains SHOULD in the demo scope and is not reclassified as OUT.
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
@@ -1801,6 +1802,7 @@ paths:
     delete:
       operationId: revokeSession
       x-demo-status: DEFERRED
+      description: Identity backend implementation is deferred for this sprint only. F022 session management remains SHOULD in the demo scope and is not reclassified as OUT.
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
@@ -1851,6 +1853,12 @@ paths:
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
       - in: query
+        name: actionCode
+        description: Filter by exact audit action code.
+        schema:
+          type: string
+          maxLength: 100
+      - in: query
         name: actorUserId
         schema:
           type: string
@@ -1872,7 +1880,7 @@ paths:
           format: date-time
       responses:
         '200':
-          description: Paginated identityauditlog.
+          description: Paginated identity audit logs.
           content:
             application/json:
               schema:

@@ -61,7 +61,19 @@ app.listen(port, () => process.stdout.write(`API Gateway listening on ${port}\n`
 
 function isPublic(method: string, path: string): boolean {
   if (method === 'GET' && path === '/.well-known/jwks.json') return true;
-  return method === 'POST' && ['/api/v1/auth/register', '/api/v1/auth/login', '/api/v1/auth/refresh'].includes(path);
+  if (method === 'POST' && ['/api/v1/auth/register', '/api/v1/auth/login', '/api/v1/auth/refresh'].includes(path)) return true;
+  if (method !== 'GET') return false;
+
+  if (path.startsWith('/api/v1/availability/')) return true;
+  const publicCatalogs = [
+    '/api/v1/provider/hospitals',
+    '/api/v1/provider/branches',
+    '/api/v1/provider/specialties',
+    '/api/v1/provider/doctors',
+    '/api/v1/provider/medical-services',
+  ];
+  return publicCatalogs.some((prefix) => matchesPath(prefix, path)) &&
+    !matchesPath('/api/v1/provider/doctors/me', path);
 }
 
 function problem(status: number, code: string, detail: string, traceId: string) {
