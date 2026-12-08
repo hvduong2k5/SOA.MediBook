@@ -18863,6 +18863,21 @@ components:
         averageConsultationMinutes:
           type: integer
           minimum: 1
+    AccessTokenClaims:
+      type: object
+      required: [sub, sid, roles, perms, scopes, iss, aud, exp, iat, jti]
+      properties:
+        sub: { type: string, format: uuid }
+        sid: { type: string, format: uuid }
+        roles: { type: array, items: { type: string } }
+        perms: { type: array, items: { type: string } }
+        scopes: { type: array, items: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] } }
+        branchIds: { type: array, items: { type: string, format: uuid } }
+        iss: { type: string }
+        aud: { oneOf: [{ type: string }, { type: array, items: { type: string } }] }
+        exp: { type: integer, format: int64 }
+        iat: { type: integer, format: int64 }
+        jti: { type: string, format: uuid }
     JwkSet:
       type: object
       required:
