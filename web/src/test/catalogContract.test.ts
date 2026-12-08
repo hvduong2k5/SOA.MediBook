@@ -72,4 +72,26 @@ describe('Provider catalog contract (#137)', () => {
       status: 'ACTIVE',
     });
   });
+
+  it('giữ qualification khi academicTitle là chuỗi rỗng', async () => {
+    const doctorId = '40000000-0000-4000-8000-000000000001';
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctors/${doctorId}`, () =>
+        HttpResponse.json({
+          data: {
+            doctorId,
+            doctorCode: 'DOC-001',
+            firstName: 'An',
+            lastName: 'Nguyễn',
+            academicTitle: '',
+            qualification: 'Bác sĩ chuyên khoa I',
+            workStatus: 'ACTIVE',
+          },
+        }),
+      ),
+    );
+
+    const { data } = await catalogApi.getDoctor(doctorId);
+    expect(data.title).toBe('Bác sĩ chuyên khoa I');
+  });
 });

@@ -74,7 +74,7 @@ export function toDoctor(dto: DoctorDto): Doctor {
   return {
     id: dto.doctorId ?? dto.doctorCode,
     fullName: displayName,
-    title: dto.academicTitle ?? dto.qualification,
+    title: dto.academicTitle || dto.qualification,
     bio: dto.biography,
     // The contract `Doctors` DTO has no linkage arrays; callers resolve
     // specialties/branches through their own endpoints.
