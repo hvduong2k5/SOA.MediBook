@@ -1506,6 +1506,78 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/internal/patients/{patientId}/account:
+    get:
+      operationId: getPatientAccountIdentity
+      summary: Resolve a patient profile to its linked Identity account
+      description: Internal Reminder-to-Consumer lookup. A walk-in or unlinked profile returns userId null. Never expose through a public Gateway route.
+      tags: [Consumer Profiles]
+      x-owner-service: Consumer Service
+      x-internal-only: true
+      x-required-permissions: []
+      x-data-scope: SERVICE_CONSUMER_LOOKUP
+      x-idempotency-required: false
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Profile account mapping, possibly unlinked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [patientId, userId]
+                    properties:
+                      patientId: { type: string, format: uuid }
+                      userId: { type: [string, 'null'], format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/internal/doctors/{doctorId}/account:
+    get:
+      operationId: getDoctorAccountIdentity
+      summary: Resolve a provider profile to its linked Identity account
+      description: Internal Reminder-to-Provider lookup. Never expose through a public Gateway route.
+      tags: [Provider / Resource Service]
+      x-owner-service: Provider / Resource Service
+      x-internal-only: true
+      x-required-permissions: []
+      x-data-scope: SERVICE_PROVIDER_LOOKUP
+      x-idempotency-required: false
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: doctorId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Doctor account mapping, possibly unlinked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [doctorId, userId]
+                    properties:
+                      doctorId: { type: string, format: uuid }
+                      userId: { type: [string, 'null'], format: uuid }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/internal/auth/introspect:
     post:
       operationId: introspectIdentitySession

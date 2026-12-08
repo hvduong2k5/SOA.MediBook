@@ -718,7 +718,7 @@ components:
             aggregateVersion: 1
             data:
               patientId: 00000000-0000-4000-8000-000000000010
-              userId: 00000000-0000-4000-8000-000000000010
+              userId: 00000000-0000-4000-8000-000000000011
               profileCreatedAt: '2026-11-21T09:00:00Z'
               profileStatus: ACTIVE
     DoctorScheduleChanged:

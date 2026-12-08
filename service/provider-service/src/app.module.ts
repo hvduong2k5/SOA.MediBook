@@ -8,6 +8,7 @@ import { SchedulesService } from "./schedules/schedules.service.js";
 import { CatalogController } from "./catalog/catalog.controller.js";
 import { DoctorsController } from "./doctors/doctors.controller.js";
 import { SchedulesController } from "./schedules/schedules.controller.js";
+import { DoctorAccountController } from "./doctors/doctor-account.controller.js";
 
 @Module({
   controllers: [
@@ -15,6 +16,7 @@ import { SchedulesController } from "./schedules/schedules.controller.js";
     CatalogController,
     DoctorsController,
     SchedulesController,
+    DoctorAccountController,
   ],
   providers: [
     DatabaseService,
