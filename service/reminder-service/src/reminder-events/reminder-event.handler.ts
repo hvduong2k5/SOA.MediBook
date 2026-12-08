@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
 import { DomainEvent } from './domain-event';
+import { RecipientAccountResolver } from './recipient-account.resolver';
 import { RealtimeNotification } from '../realtime/realtime-projection';
 
 export interface EventHandlingResult {
@@ -29,11 +30,32 @@ const NOTICE_TEXT: Record<string, [string, string]> = {
   FOLLOW_UP_RECOMMENDED: ['Nhắc tái khám', 'Đã đến thời gian nhắc tái khám theo lịch của bạn.'],
 };
 
+const PATIENT_RECIPIENT_EVENTS = new Set([
+  'scheduling.appointment.created.v1', 'scheduling.appointment.confirmed.v1',
+  'scheduling.appointment.rescheduled.v1', 'scheduling.appointment.cancelled.v1',
+  'scheduling.appointment.expired.v1', 'queue.ticket.called.v1', 'queue.ticket.started.v1',
+  'queue.ticket.dispatched.v1', 'queue.ticket.reordered.v1', 'clinical.encounter.published.v1',
+  'clinical.follow-up.recommended.v1',
+]);
+const DOCTOR_RECIPIENT_EVENTS = new Set(['queue.patient.checked-in.v1', 'queue.walk-in.registered.v1']);
+
 @Injectable()
 export class ReminderEventHandler {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource, @Inject(ConfigService) private readonly config: ConfigService) {}
+  private readonly recipientAccounts: RecipientAccountResolver;
+
+  constructor(@InjectDataSource() private readonly dataSource: DataSource, @Inject(ConfigService) private readonly config: ConfigService) {
+    this.recipientAccounts = new RecipientAccountResolver(config);
+  }
 
   async handle(event: DomainEvent): Promise<EventHandlingResult> {
+    const patientAccountId = PATIENT_RECIPIENT_EVENTS.has(event.eventType)
+      ? await this.recipientAccounts.patientAccountId(this.asId(event.data.patientId))
+      : undefined;
+    const doctorId = DOCTOR_RECIPIENT_EVENTS.has(event.eventType)
+      ? this.asId(event.data.doctorId)
+      : undefined;
+    const doctorAccountId = doctorId ? await this.recipientAccounts.doctorAccountId(doctorId) : undefined;
+
     return this.dataSource.transaction(async (manager) => {
       const inserted = await manager.query(
         `INSERT INTO processed_events (consumer_name, event_id, event_type, status)
@@ -72,9 +94,7 @@ export class ReminderEventHandler {
       const d = event.data;
       const reminders: ReminderTarget[] = [];
       const notices: Notice[] = [];
-      const patient = () => this.asId(d.patientId);
       const appointmentId = () => this.asId(d.appointmentId);
-      const doctor = () => this.asId(d.doctorId ?? d.toDoctorId);
       const queueTicketId = () => this.asId(d.queueTicketId);
 
       switch (event.eventType) {
@@ -82,51 +102,57 @@ export class ReminderEventHandler {
           notices.push({ userId: this.asId(d.userId), type: 'PATIENT_WELCOME' });
           break;
         case 'scheduling.appointment.created.v1': {
-          notices.push({ userId: patient(), type: 'APPOINTMENT_CONFIRMED', appointmentId: appointmentId() });
-          reminders.push({ type: 'APPOINTMENT', id: appointmentId(), userId: patient(), startsAt: this.asDate(d.startsAt), timezone: this.asTimezone(d.timezone), appointmentStatus: String(d.appointmentStatus ?? 'CONFIRMED') });
+          if (patientAccountId) {
+            notices.push({ userId: patientAccountId, type: 'APPOINTMENT_CONFIRMED', appointmentId: appointmentId() });
+            reminders.push({ type: 'APPOINTMENT', id: appointmentId(), userId: patientAccountId, startsAt: this.asDate(d.startsAt), timezone: this.asTimezone(d.timezone), appointmentStatus: String(d.appointmentStatus ?? 'CONFIRMED') });
+          }
           break;
         }
         case 'scheduling.appointment.confirmed.v1':
-          notices.push({ userId: patient(), type: 'APPOINTMENT_CONFIRMED', appointmentId: appointmentId() });
+          if (patientAccountId) notices.push({ userId: patientAccountId, type: 'APPOINTMENT_CONFIRMED', appointmentId: appointmentId() });
           break;
         case 'scheduling.appointment.rescheduled.v1':
           await this.cancelAppointment(manager, appointmentId());
-          notices.push({ userId: patient(), type: 'APPOINTMENT_UPDATED', appointmentId: appointmentId() });
-          reminders.push({ type: 'APPOINTMENT', id: appointmentId(), userId: patient(), startsAt: this.asDate(d.newStartsAt), timezone: this.asTimezone(d.timezone ?? 'Asia/Ho_Chi_Minh'), appointmentStatus: 'CONFIRMED' });
+          if (patientAccountId) {
+            notices.push({ userId: patientAccountId, type: 'APPOINTMENT_UPDATED', appointmentId: appointmentId() });
+            reminders.push({ type: 'APPOINTMENT', id: appointmentId(), userId: patientAccountId, startsAt: this.asDate(d.newStartsAt), timezone: this.asTimezone(d.timezone ?? 'Asia/Ho_Chi_Minh'), appointmentStatus: 'CONFIRMED' });
+          }
           break;
         case 'scheduling.appointment.cancelled.v1':
         case 'scheduling.appointment.expired.v1':
           await this.cancelAppointment(manager, appointmentId());
-          notices.push({ userId: patient(), type: event.eventType.endsWith('expired.v1') ? 'APPOINTMENT_EXPIRED' : 'APPOINTMENT_CANCELLED', appointmentId: appointmentId() });
+          if (patientAccountId) notices.push({ userId: patientAccountId, type: event.eventType.endsWith('expired.v1') ? 'APPOINTMENT_EXPIRED' : 'APPOINTMENT_CANCELLED', appointmentId: appointmentId() });
           break;
         case 'queue.patient.checked-in.v1':
-          notices.push({ userId: doctor(), type: 'PATIENT_CHECKED_IN', queueTicketId: queueTicketId() });
+          if (doctorAccountId) notices.push({ userId: doctorAccountId, type: 'PATIENT_CHECKED_IN', queueTicketId: queueTicketId() });
           break;
         case 'queue.walk-in.registered.v1':
-          notices.push({ userId: doctor(), type: 'PATIENT_WALK_IN_REGISTERED', queueTicketId: queueTicketId() });
+          if (doctorAccountId) notices.push({ userId: doctorAccountId, type: 'PATIENT_WALK_IN_REGISTERED', queueTicketId: queueTicketId() });
           break;
         case 'queue.ticket.called.v1':
-          notices.push({ userId: patient(), type: 'QUEUE_TICKET_CALLED', queueTicketId: queueTicketId() });
+          if (patientAccountId) notices.push({ userId: patientAccountId, type: 'QUEUE_TICKET_CALLED', queueTicketId: queueTicketId() });
           break;
         case 'queue.ticket.started.v1':
-          notices.push({ userId: patient(), type: 'QUEUE_TICKET_STARTED', queueTicketId: queueTicketId() });
+          if (patientAccountId) notices.push({ userId: patientAccountId, type: 'QUEUE_TICKET_STARTED', queueTicketId: queueTicketId() });
           break;
         case 'queue.ticket.completed.v1':
         case 'queue.doctor.operational-status.changed.v1':
           // No recipient ID is present in the event; these are handled without inventing a target.
           break;
         case 'queue.ticket.dispatched.v1':
-          notices.push({ userId: patient(), type: 'QUEUE_TICKET_DISPATCHED', queueTicketId: queueTicketId() });
+          if (patientAccountId) notices.push({ userId: patientAccountId, type: 'QUEUE_TICKET_DISPATCHED', queueTicketId: queueTicketId() });
           break;
         case 'queue.ticket.reordered.v1':
-          notices.push({ userId: patient(), type: 'QUEUE_TICKET_REORDERED', queueTicketId: queueTicketId() });
+          if (patientAccountId) notices.push({ userId: patientAccountId, type: 'QUEUE_TICKET_REORDERED', queueTicketId: queueTicketId() });
           break;
         case 'clinical.encounter.published.v1':
-          notices.push({ userId: patient(), type: 'MEDICAL_RECORD_PUBLISHED', encounterId: this.asId(d.encounterId) });
+          if (patientAccountId) notices.push({ userId: patientAccountId, type: 'MEDICAL_RECORD_PUBLISHED', encounterId: this.asId(d.encounterId) });
           break;
         case 'clinical.follow-up.recommended.v1':
-          notices.push({ userId: patient(), type: 'FOLLOW_UP_RECOMMENDED' });
-          reminders.push({ type: 'FOLLOW_UP', id: this.asId(d.followUpId), userId: patient(), startsAt: this.asDate(d.reminderAt), timezone: this.asTimezone(d.timezone ?? 'Asia/Ho_Chi_Minh') });
+          if (patientAccountId) {
+            notices.push({ userId: patientAccountId, type: 'FOLLOW_UP_RECOMMENDED' });
+            reminders.push({ type: 'FOLLOW_UP', id: this.asId(d.followUpId), userId: patientAccountId, startsAt: this.asDate(d.reminderAt), timezone: this.asTimezone(d.timezone ?? 'Asia/Ho_Chi_Minh') });
+          }
           break;
         default:
           throw new Error('unsupported_event');

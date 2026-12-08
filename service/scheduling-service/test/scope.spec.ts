@@ -47,13 +47,23 @@ describe('listScope', () => {
 
   it('ORs every scope the principal has and pins patientId when SELF is the only one', () => {
     const self = listScope(principal({ permissions: ['appointment.read.self'], patientId: P }), SCOPES.read, cols);
-    expect(self).toEqual({ global: false, parts: [{ sql: 'patient_id = ?', value: P }], patientId: P, branchIds: undefined });
+    expect(self).toEqual({
+      global: false,
+      parts: [{ sql: 'patient_id = ?', value: P }],
+      patientId: P,
+      doctorIds: undefined,
+      branchIds: undefined,
+    });
     const mixed = listScope(
       principal({ permissions: ['appointment.read.assigned', 'appointment.read.all'], doctorId: D, branchIds: [B] }),
       SCOPES.read,
       cols,
     );
-    expect(mixed.parts.map((p) => p.sql)).toEqual(['doctor_id = ?', 'branch_id = ANY(?::uuid[])']);
+    expect(mixed.parts).toEqual([
+      { sql: 'doctor_id = ANY(?::uuid[])', value: [D] },
+      { sql: 'branch_id = ANY(?::uuid[])', value: [B] },
+    ]);
+    expect(mixed.doctorIds).toEqual([D]);
     expect(mixed.branchIds).toEqual([B]);
   });
 

@@ -82,6 +82,8 @@ npm run test:integration
 | `REMINDER_WORKER_POLL_MS` | `1000` | Chu kỳ claim job đến hạn |
 | `REMINDER_SCHEDULING_API_URL` | — | Base URL service nội bộ, có thể kết thúc ở service root, `/api` hoặc `/api/v1`; worker gọi `GET /api/v1/appointments/{appointmentId}` trước khi gửi reminder |
 | `REMINDER_SCHEDULING_API_TOKEN` | — | Bearer token service-to-service cần permission `appointment.read.all`; khi API timeout/lỗi dùng appointment snapshot từ event |
+| `REMINDER_CONSUMER_API_URL`, `REMINDER_PROVIDER_API_URL` | — | URL trực tiếp của Consumer và Provider để phân giải profile ID sang IAM account ID. |
+| `REMINDER_CONSUMER_API_TOKEN`, `REMINDER_PROVIDER_API_TOKEN` | — | Service tokens tương ứng; chỉ dùng cho endpoint nội bộ, không log hoặc đưa qua Gateway công khai. |
 
 ## Domain events và reminder worker
 

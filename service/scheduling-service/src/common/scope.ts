@@ -46,7 +46,7 @@ const hasBroad = (p: Principal, rule: ScopeRule): boolean => rule.broad.some((pe
 /** How the principal reaches this record under the rule, or null when it is outside its data scope. */
 export function accessTo(p: Principal, rule: ScopeRule, t: ScopeTarget): Access | null {
   if (has(p, rule.self) && p.patientId !== undefined && p.patientId === t.patientId) return 'SELF';
-  if (has(p, rule.assigned) && p.doctorId !== undefined && t.doctorId !== null && p.doctorId === t.doctorId) {
+  if (has(p, rule.assigned) && t.doctorId !== null && ((p.doctorIds ?? []).includes(t.doctorId) || p.doctorId === t.doctorId)) {
     return 'ASSIGNED';
   }
   if (hasBroad(p, rule)) {
@@ -66,6 +66,7 @@ export interface ListScope {
   /** OR-ed conditions; each `?` takes the matching value. Empty and not global = no scope at all. */
   parts: { sql: string; value: unknown }[];
   patientId?: string; // Set when SELF is the only scope.
+  doctorIds?: string[];
   branchIds?: string[]; // Set when BRANCH (not GLOBAL) applies.
 }
 
@@ -79,15 +80,18 @@ export function listScope(
   const broad = hasBroad(p, rule);
   if (broad && p.roles.includes(ADMIN_ROLE)) return { global: true, parts };
   const self = has(p, rule.self) && p.patientId !== undefined;
-  const assigned = has(p, rule.assigned) && p.doctorId !== undefined;
+  const principalDoctorIds = p.doctorIds ?? [];
+  const assignedDoctorIds = has(p, rule.assigned) ? (principalDoctorIds.length ? principalDoctorIds : p.doctorId ? [p.doctorId] : []) : [];
+  const assigned = assignedDoctorIds.length > 0;
   const branch = broad && p.branchIds.length > 0;
   if (self) parts.push({ sql: `${cols.patient} = ?`, value: p.patientId });
-  if (assigned) parts.push({ sql: `${cols.doctor} = ?`, value: p.doctorId });
+  if (assigned) parts.push({ sql: `${cols.doctor} = ANY(?::uuid[])`, value: assignedDoctorIds });
   if (branch) parts.push({ sql: `${cols.branch} = ANY(?::uuid[])`, value: p.branchIds });
   return {
     global: false,
     parts,
     patientId: self && !assigned && !branch ? p.patientId : undefined,
+    doctorIds: assigned ? assignedDoctorIds : undefined,
     branchIds: branch ? p.branchIds : undefined,
   };
 }

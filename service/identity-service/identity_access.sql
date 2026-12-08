@@ -72,8 +72,9 @@ CREATE TABLE user_role_scopes (
         FOREIGN KEY (user_id, role_id) REFERENCES user_roles(user_id, role_id) ON DELETE CASCADE,
     CONSTRAINT ck_user_role_scope_type CHECK (scope_type IN ('SELF', 'ASSIGNED', 'BRANCH', 'GLOBAL')),
     CONSTRAINT ck_user_role_scope_shape CHECK (
-        (scope_type = 'BRANCH' AND scope_id IS NOT NULL AND granted_by IS NOT NULL)
-        OR (scope_type IN ('SELF', 'ASSIGNED', 'GLOBAL') AND scope_id IS NULL)
+        (scope_type IN ('BRANCH', 'ASSIGNED') AND scope_id IS NOT NULL AND granted_by IS NOT NULL)
+        OR (scope_type = 'ASSIGNED' AND scope_id IS NULL)
+        OR (scope_type IN ('SELF', 'GLOBAL') AND scope_id IS NULL)
     ),
     CONSTRAINT ck_user_role_scope_expiry CHECK (expires_at IS NULL OR expires_at > granted_at)
 );
