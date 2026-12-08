@@ -1,8 +1,9 @@
 openapi: 3.1.0
 info:
+  description: |
+    Implementation-oriented API contract for the six PostgreSQL-backed services. API Gateway is the only public entry point. Protected operations declare required permissions and data scope. `x-demo-status: DEFERRED` means the endpoint is in the contract but not implemented in the current demo sprint; clients must hide its action or degrade gracefully. This describes delivery status, not product scope.
   title: Clinic Appointment & Real-time Queue Management API
   version: 1.0.0
-  description: Implementation-oriented API contract for the 6 PostgreSQL-backed Microservices. API Gateway is an independent edge component and the only public entry point. Every protected operation declares x-required-permissions or x-any-of-permissions and x-data-scope. Wire properties use camelCase; persistence columns remain snake_case. This contract is derived from the six bootstrap SQL schemas and the service function specification. Some business permissions must be seeded into IAM; see matrix-api.md.
   contact:
     name: Project API Team
 servers:
@@ -503,7 +504,7 @@ paths:
                   - data
                 properties:
                   data:
-                    $ref: '#/components/schemas/UserSafe'
+                    $ref: '#/components/schemas/CurrentAccount'
                   requestId:
                     type: string
         '400':
@@ -1838,6 +1839,8 @@ paths:
   /api/v1/admin/identity-audit-logs:
     get:
       operationId: listIdentityAuditLogs
+      x-demo-status: DEFERRED
+      description: Available in the contract; implementation is deferred for this sprint. Hide this action in the demo client until the endpoint ships.
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
@@ -17321,6 +17324,8 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      x-token-claims-schema:
+        $ref: '#/components/schemas/AccessTokenClaims'
       description: Access token do Identity & Access Service phát hành; API Gateway kiểm tra chữ ký qua JWKS.
     serviceAuth:
       type: http
@@ -18903,7 +18908,7 @@ components:
           minimum: 1
     AccessTokenClaims:
       type: object
-      required: [sub, sid, tokenUse, roles, perms, scopes, grants, iss, aud, exp, iat, jti]
+      required: [sub, sid, tokenUse, roles, perms, permissions, scopes, dataScopes, grants, iss, aud, exp, iat, jti]
       properties:
         sub: { type: string, format: uuid }
         sid: { type: string, format: uuid }
@@ -18911,25 +18916,43 @@ components:
         patientId: { type: string, format: uuid, description: Present for SELF-scoped patient accounts. }
         doctorId: { type: string, format: uuid, description: Present when exactly one doctor assignment is active. }
         doctorIds: { type: array, items: { type: string, format: uuid } }
-        roles: { type: array, items: { type: string } }
-        perms: { type: array, items: { type: string } }
-        scopes: { type: array, items: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] } }
+        roles: { type: array, items: { type: string }, description: Display and classification only; roles must not imply scope or permission. }
+        perms: { type: array, deprecated: true, items: { type: string }, description: Temporary compatibility mirror derived from grants. }
+        permissions: { type: array, deprecated: true, items: { type: string }, description: Temporary compatibility mirror derived from grants; remove after downstream migration. }
+        scopes: { type: array, deprecated: true, items: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] }, description: Temporary compatibility mirror derived from grants. }
+        dataScopes: { type: array, deprecated: true, items: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] }, description: Temporary compatibility mirror derived from grants; remove after downstream migration. }
         branchIds: { type: array, items: { type: string, format: uuid } }
         grants:
           type: array
           items:
-            type: object
-            required: [permission, scope]
-            properties:
-              permission: { type: string }
-              scope: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] }
-              doctorIds: { type: array, items: { type: string, format: uuid } }
-              branchIds: { type: array, items: { type: string, format: uuid } }
+            $ref: '#/components/schemas/AccessGrant'
         iss: { type: string }
-        aud: { oneOf: [{ type: string }, { type: array, items: { type: string } }] }
+        aud: { type: string, const: medibook-api }
         exp: { type: integer, format: int64 }
         iat: { type: integer, format: int64 }
         jti: { type: string, format: uuid }
+    ServiceTokenClaims:
+      type: object
+      required: [sub, tokenUse, grants, iss, aud, exp, iat, jti]
+      description: Service tokens use aud identifying the destination service; access tokens use aud medibook-api.
+      properties:
+        sub: { type: string }
+        tokenUse: { type: string, enum: [service] }
+        iss: { type: string }
+        aud: { type: string }
+        grants: { type: array, items: { $ref: '#/components/schemas/AccessGrant' } }
+        exp: { type: integer, format: int64 }
+        iat: { type: integer, format: int64 }
+        jti: { type: string, format: uuid }
+    AccessGrant:
+      type: object
+      additionalProperties: false
+      required: [permission, scope]
+      properties:
+        permission: { type: string }
+        scope: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] }
+        doctorIds: { type: array, items: { type: string, format: uuid } }
+        branchIds: { type: array, items: { type: string, format: uuid } }
     JwkSet:
       type: object
       required:
@@ -18944,6 +18967,9 @@ components:
             - kty
             - use
             - alg
+            - n
+            - e
+            additionalProperties: false
             properties:
               kid:
                 type: string
@@ -18951,7 +18977,6 @@ components:
                 type: string
                 enum:
                 - RSA
-                - EC
               use:
                 type: string
                 enum:
@@ -18960,16 +18985,9 @@ components:
                 type: string
                 enum:
                 - RS256
-                - ES256
               n:
                 type: string
               e:
-                type: string
-              crv:
-                type: string
-              x:
-                type: string
-              y:
                 type: string
     Permission:
       type: object
@@ -19082,7 +19100,25 @@ components:
     Role:
       $ref: '#/components/schemas/Roles'
     CurrentAccount:
-      $ref: '#/components/schemas/UserSafe'
+      type: object
+      additionalProperties: false
+      required: [userId, username, status, roles, grants, createdAt, updatedAt]
+      properties:
+        userId: { type: string, format: uuid }
+        username: { type: string }
+        email: { type: [string, 'null'], format: email }
+        phone: { type: [string, 'null'] }
+        status: { type: string, enum: [PENDING, ACTIVE, LOCKED, DISABLED] }
+        emailVerifiedAt: { type: [string, 'null'], format: date-time }
+        phoneVerifiedAt: { type: [string, 'null'], format: date-time }
+        lastLoginAt: { type: [string, 'null'], format: date-time }
+        passwordChangedAt: { type: string, format: date-time }
+        patientId: { type: [string, 'null'], format: uuid, description: Consumer-owned ID linked through Identity's user_patient_profiles mapping. }
+        currentSessionId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        roles: { type: array, items: { type: string } }
+        grants: { type: array, items: { $ref: '#/components/schemas/AccessGrant' } }
     Users:
       type: object
       additionalProperties: false

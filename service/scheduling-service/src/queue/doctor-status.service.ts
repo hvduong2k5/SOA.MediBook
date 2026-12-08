@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Principal } from '../common/auth.guard';
 import { ProblemException } from '../common/problem-details';
-import { accessTo, ADMIN_ROLE, SCOPES } from '../common/scope';
+import { accessTo, SCOPES } from '../common/scope';
 import { DatabaseService } from '../db/database.service';
 import { OutboxService } from '../events/outbox.service';
 import { SetDoctorStatusDto } from './queue.dto';
@@ -67,7 +67,7 @@ export class DoctorStatusService {
    */
   async set(principal: Principal, doctorId: string, dto: SetDoctorStatusDto) {
     const self = principal.permissions.includes('doctor.status.manage.self') && principal.doctorId === doctorId;
-    const admin = principal.permissions.includes('doctor.status.manage.all') && principal.roles.includes(ADMIN_ROLE);
+    const admin = (principal.grants ?? []).some((grant) => grant.permission === 'doctor.status.manage.all' && grant.scope === 'GLOBAL');
     if (!self && !admin) throw forbidden('Chỉ bác sĩ đó hoặc Admin được đổi trạng thái vận hành.');
     return this.db.withTransaction(async (client) => {
       await lockDoctorQueues(client, [doctorId]);

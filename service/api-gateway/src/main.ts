@@ -26,7 +26,7 @@ app.use(async (request: Request, response: Response) => {
     const token = request.header('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!token) return response.status(401).setHeader('www-authenticate', 'Bearer').json(problem(401, 'UNAUTHENTICATED', 'Bearer token required.', correlationId));
     try {
-      await jwtVerify(token, jwks, { issuer, audience, algorithms: ['RS256', 'ES256'] });
+      await jwtVerify(token, jwks, { issuer, audience, algorithms: ['RS256'] });
     } catch {
       return response.status(401).setHeader('www-authenticate', 'Bearer error="invalid_token"').json(problem(401, 'INVALID_TOKEN', 'Bearer token is invalid or expired.', correlationId));
     }

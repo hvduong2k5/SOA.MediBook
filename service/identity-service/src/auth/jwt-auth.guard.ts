@@ -24,13 +24,15 @@ export class JwtAuthGuard implements CanActivate {
            AND u.status='ACTIVE'`, [sessionId, userId],
       );
       if (!session.rowCount) throw new Error('Session is no longer active');
+      const grants = parseGrants(claims.grants);
       request.user = {
         userId,
         sessionId,
         roles: stringArray(claims.roles),
-        permissions: stringArray(claims.permissions ?? claims.perms),
-        dataScopes: stringArray(claims.dataScopes ?? claims.scopes),
+        permissions: [...new Set(grants.map((grant) => grant.permission))],
+        dataScopes: [...new Set(grants.map((grant) => grant.scope))],
         branchIds: stringArray(claims.branchIds),
+        grants,
         expiresAt,
       };
       return true;
@@ -43,3 +45,11 @@ export class JwtAuthGuard implements CanActivate {
 function stringClaim(value: unknown): string { return typeof value === 'string' ? value : ''; }
 function stringArray(value: unknown): string[] { return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []; }
 function isUuid(value: string): boolean { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
+function parseGrants(value: unknown): Principal['grants'] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+    .filter((item) => typeof item.permission === 'string' && ['SELF', 'ASSIGNED', 'BRANCH', 'GLOBAL'].includes(String(item.scope)))
+    .map((item) => ({ permission: item.permission as string, scope: item.scope as string,
+      branchIds: Array.isArray(item.branchIds) ? item.branchIds.filter((id): id is string => typeof id === 'string' && isUuid(id)) : [],
+      doctorIds: Array.isArray(item.doctorIds) ? item.doctorIds.filter((id): id is string => typeof id === 'string' && isUuid(id)) : [] }));
+}

@@ -26,6 +26,7 @@ export interface Principal {
   doctorIds?: string[];
   /** BRANCH scope: branches granted to this account (claim `branchIds`). */
   branchIds: string[];
+  grants?: Array<{ permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>;
 }
 
 export interface AuthenticatedRequest {
@@ -67,7 +68,7 @@ export class JwtAuthGuard implements CanActivate {
         if (process.env.NODE_ENV === 'production' && new URL(jwksUrl).protocol !== 'https:') throw new Error('JWKS must use HTTPS');
         this.remoteKeys ??= createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: 2_000, cooldownDuration: 5_000, cacheMaxAge: 300_000 });
         const verified = await jwtVerify(token, this.remoteKeys, {
-          algorithms: ['RS256', 'ES256'], issuer: this.config.jwt.issuer, audience: this.config.jwt.audience,
+          algorithms: ['RS256'], issuer: this.config.jwt.issuer, audience: this.config.jwt.audience,
         });
         payload = verified.payload;
       }
@@ -87,17 +88,13 @@ export class JwtAuthGuard implements CanActivate {
     req.principal = {
       userId: payload.sub,
       roles: Array.isArray(payload.roles) ? payload.roles.map(String) : [],
-      permissions: stringClaimArray(payload.permissions ?? payload.perms),
-      dataScopes: stringClaimArray(payload.dataScopes ?? payload.scopes),
-      patientId:
-        typeof payload.patientId === 'string' && UUID_PATTERN.test(payload.patientId) ? payload.patientId : undefined,
-      doctorId:
-        typeof payload.doctorId === 'string' && UUID_PATTERN.test(payload.doctorId) ? payload.doctorId : undefined,
-      doctorIds: stringClaimArray(payload.doctorIds ?? (typeof payload.doctorId === 'string' ? [payload.doctorId] : []))
-        .filter((doctorId) => UUID_PATTERN.test(doctorId)),
-      branchIds: Array.isArray(payload.branchIds)
-        ? payload.branchIds.filter((b): b is string => typeof b === 'string' && UUID_PATTERN.test(b))
-        : [],
+      grants: parseGrants(payload.grants),
+      permissions: [...new Set(parseGrants(payload.grants).map((g) => g.permission))],
+      dataScopes: [...new Set(parseGrants(payload.grants).map((g) => g.scope))],
+      patientId: typeof payload.patientId === 'string' && UUID_PATTERN.test(payload.patientId) ? payload.patientId : undefined,
+      doctorId: typeof payload.doctorId === 'string' && UUID_PATTERN.test(payload.doctorId) ? payload.doctorId : undefined,
+      doctorIds: [...new Set(parseGrants(payload.grants).flatMap((g) => g.doctorIds ?? []))],
+      branchIds: [...new Set(parseGrants(payload.grants).flatMap((g) => g.branchIds ?? []))],
     };
     return true;
   }
@@ -105,4 +102,12 @@ export class JwtAuthGuard implements CanActivate {
 
 function stringClaimArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+function parseGrants(value: unknown): NonNullable<Principal['grants']> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is NonNullable<Principal['grants']>[number] =>
+    typeof entry === 'object' && entry !== null && typeof (entry as { permission?: unknown }).permission === 'string' &&
+    ['SELF', 'ASSIGNED', 'BRANCH', 'GLOBAL'].includes(String((entry as { scope?: unknown }).scope)))
+    .map((g) => ({ permission: g.permission, scope: g.scope, branchIds: Array.isArray(g.branchIds) ? g.branchIds.filter((id) => typeof id === 'string') : [], doctorIds: Array.isArray(g.doctorIds) ? g.doctorIds.filter((id) => typeof id === 'string') : [] }));
 }

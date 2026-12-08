@@ -90,4 +90,4 @@ Giá trị mẫu nằm trong `.env.example` ở root repo.
 
 ## Identity integration
 
-The runtime gateway validates RS256/ES256 JWTs against Identity JWKS, checks issuer and audience, and verifies the backing session through the internal Identity introspection endpoint before proxying authenticated requests. JWKS caching and key refresh are handled by `jose`. Public paths are limited to register, login, refresh, JWKS, and health. Configure `JWT_JWKS_URL`, issuer/audience, service URLs, and the shared `IDENTITY_INTROSPECTION_TOKEN`; run `npm install`, `npm run build`, then `npm start`.
+The runtime gateway validates RS256 JWTs against Identity JWKS, checks issuer and audience, and verifies the backing session through the internal Identity introspection endpoint before proxying authenticated requests. JWKS caching and key refresh are handled by `jose`. Public paths are limited to register, login, refresh, JWKS, and health. Configure `JWT_JWKS_URL`, issuer/audience, service URLs, and the shared `IDENTITY_INTROSPECTION_TOKEN`; run `npm install`, `npm run build`, then `npm start`.

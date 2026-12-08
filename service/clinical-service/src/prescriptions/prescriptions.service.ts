@@ -766,7 +766,7 @@ export class PrescriptionsService {
       throw new ProblemException(HttpStatus.NOT_FOUND, 'ENCOUNTER_NOT_FOUND', 'Không tìm thấy encounter.');
     }
     const enc = res.rows[0];
-    const isGlobal = principal.roles.includes('ADMIN');
+    const isGlobal = (principal.grants ?? []).some((grant) => grant.permission === 'prescription.manage' && grant.scope === 'GLOBAL');
     const isAssigned = enc.doctor_id === resolveDoctorId(principal);
     if (!isGlobal && !isAssigned) {
       throw new ProblemException(

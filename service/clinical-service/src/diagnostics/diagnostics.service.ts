@@ -887,8 +887,7 @@ export class DiagnosticsService {
     const isLab = principal.roles.includes('LAB_TECH') || principal.roles.includes('LAB');
 
     if (
-      perms.has('clinical.audit.read') ||
-      principal.roles.includes('ADMIN') ||
+      (principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL') ||
       (perms.has('diagnostic.manage') && (isLab || enc.doctor_id === resolveDoctorId(principal))) ||
       (perms.has('encounter.read.assigned') && enc.doctor_id === resolveDoctorId(principal))
     ) {
@@ -914,8 +913,8 @@ export class DiagnosticsService {
     const isStaff =
       perms.has('diagnostic.manage') ||
       perms.has('encounter.read.assigned') ||
-      perms.has('clinical.audit.read') ||
-      principal.roles.includes('ADMIN');
+      (principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL') ||
+      (principal.grants ?? []).some((grant) => grant.scope === 'GLOBAL' && ['clinical.audit.read', 'diagnostic.manage'].includes(grant.permission));
     return !isStaff && enc.patient_id === resolvePatientId(principal);
   }
 

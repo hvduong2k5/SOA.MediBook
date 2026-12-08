@@ -30,6 +30,13 @@ CREATE TABLE users (
 );
 CREATE INDEX ix_users_status ON users(status);
 
+-- Identity owns the account-to-Consumer ID link; the patient record itself stays in Consumer.
+CREATE TABLE user_patient_profiles (
+    user_id UUID PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+    patient_id UUID NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE roles (
     role_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     role_code VARCHAR(50) NOT NULL,

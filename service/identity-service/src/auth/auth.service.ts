@@ -223,14 +223,19 @@ export class AuthService {
     return { data: {}, message: 'Signed out.', requestId: context.correlationId };
   }
 
-  async currentAccount(userId: string, context: RequestContext) {
-    const result = await this.db.query<UserRecord>(
-      `SELECT user_id, username, email, phone, status, last_login_at, created_at, updated_at
-       FROM users WHERE user_id=$1`, [userId],
+  async currentAccount(principal: Principal, context: RequestContext) {
+    const result = await this.db.query<UserRecord & { email_verified_at: Date | null; phone_verified_at: Date | null; password_changed_at: Date }>(
+      `SELECT user_id, username, email, phone, status, email_verified_at, phone_verified_at,
+              last_login_at, password_changed_at, created_at, updated_at
+       FROM users WHERE user_id=$1`, [principal.userId],
     );
     const account = result.rows[0];
     if (!account) throw new UnauthorizedException({ code: 'UNAUTHENTICATED', message: 'Account is not available.' });
-    return { data: this.safeUser(account), requestId: context.correlationId };
+    const patient = await this.db.query<{ patient_id: string }>('SELECT patient_id FROM user_patient_profiles WHERE user_id=$1', [principal.userId]);
+    const grants = await this.db.connect();
+    let currentGrants: Grants;
+    try { currentGrants = await this.loadGrants(grants, principal.userId); } finally { grants.release(); }
+    return { data: { ...this.safeUser(account), patientId: patient.rows[0]?.patient_id ?? null, currentSessionId: principal.sessionId, roles: currentGrants.roles, grants: currentGrants.scopedGrants }, requestId: context.correlationId };
   }
 
   async changePassword(principal: Principal, body: ChangePasswordRequest, context: RequestContext) {
@@ -257,11 +262,13 @@ export class AuthService {
 
   private async createSessionAndTokens(client: PoolClient, account: UserRecord, context: RequestContext): Promise<TokenPair> {
     const grants = await this.loadGrants(client, account.user_id);
+    const patient = await client.query<{ patient_id: string }>('SELECT patient_id FROM user_patient_profiles WHERE user_id=$1', [account.user_id]);
     const sessionId = randomUUID();
     const refreshToken = randomBytes(32).toString('base64url');
     const accessToken = await this.jwt.issueAccessToken({
       userId: account.user_id, sessionId, roles: grants.roles,
       permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds, grants: grants.scopedGrants,
+      patientId: patient.rows[0]?.patient_id,
     });
     await client.query(
       `INSERT INTO user_sessions(session_id,user_id,refresh_token_hash,status,ip_address,user_agent,expires_at)
@@ -356,6 +363,15 @@ export class AuthService {
           signal: AbortSignal.timeout(2_000),
         });
         if (response.ok) {
+          const payload = await response.json() as { data?: { patientId?: unknown } };
+          const patientId = payload?.data?.patientId;
+          if (typeof patientId !== 'string' || !isUuid(patientId)) {
+            throw this.http(503, 'PATIENT_PROFILE_RESPONSE_INVALID', 'Patient profile service returned an invalid patient ID.');
+          }
+          await this.db.query(
+            `INSERT INTO user_patient_profiles(user_id, patient_id) VALUES($1,$2)
+             ON CONFLICT(user_id) DO UPDATE SET patient_id=EXCLUDED.patient_id`, [userId, patientId],
+          );
           this.consumerFailures = 0;
           this.consumerCircuitOpenUntil = 0;
           return;
@@ -387,10 +403,13 @@ export class AuthService {
     return argon2.verify(await this.dummyPasswordHash, password).catch(() => false);
   }
 
-  private safeUser(account: UserRecord) {
+  private safeUser(account: UserRecord & { email_verified_at: Date | null; phone_verified_at: Date | null; password_changed_at: Date }) {
     return {
       userId: account.user_id, username: account.username, email: account.email, phone: account.phone,
-      status: account.status, lastLoginAt: account.last_login_at?.toISOString() ?? null,
+      status: account.status, emailVerifiedAt: account.email_verified_at?.toISOString() ?? null,
+      phoneVerifiedAt: account.phone_verified_at?.toISOString() ?? null,
+      lastLoginAt: account.last_login_at?.toISOString() ?? null,
+      passwordChangedAt: account.password_changed_at.toISOString(),
       createdAt: account.created_at.toISOString(), updatedAt: account.updated_at.toISOString(),
     };
   }
@@ -479,6 +498,10 @@ interface IdempotencyRecord {
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === '23505';
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 function durationMs(value: string): number {

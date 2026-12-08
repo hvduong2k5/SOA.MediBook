@@ -58,7 +58,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermission('account.self.read')
   me(@CurrentPrincipal() principal: Principal, @Req() request: Request) {
-    return this.auth.currentAccount(principal.userId, requestContext(request));
+    return this.auth.currentAccount(principal, requestContext(request));
   }
 
   @Patch('me/password')

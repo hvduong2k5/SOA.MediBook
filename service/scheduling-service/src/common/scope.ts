@@ -4,7 +4,7 @@ import { Principal } from './auth.guard';
  * Data scope (agent.md §12): Patient = SELF, Doctor = ASSIGNED, Receptionist = BRANCH, Admin = GLOBAL.
  * SELF     — `self` permission and claim `patientId` equals the record's patient;
  * ASSIGNED — `assigned` permission and claim `doctorId` equals the record's doctor;
- * GLOBAL   — a `broad` permission and role ADMIN;
+ * GLOBAL   — a `broad` permission with a GLOBAL grant;
  * BRANCH   — a `broad` permission and the record's branch is in claim `branchIds`.
  */
 export type Access = 'SELF' | 'ASSIGNED' | 'GLOBAL' | 'BRANCH';
@@ -20,8 +20,6 @@ export interface ScopeTarget {
   doctorId: string | null;
   branchId: string;
 }
-
-export const ADMIN_ROLE = 'ADMIN';
 
 export const SCOPES = {
   create: { self: 'appointment.create.self', broad: ['appointment.create.on_behalf'] },
@@ -40,25 +38,28 @@ export const SCOPES = {
   transfer: { broad: ['queue.transfer'] },
 } satisfies Record<string, ScopeRule>;
 
-const has = (p: Principal, perm: string | undefined): boolean => perm !== undefined && p.permissions.includes(perm);
-const hasBroad = (p: Principal, rule: ScopeRule): boolean => rule.broad.some((perm) => p.permissions.includes(perm));
+const grantsFor = (p: Principal, perms: Array<string | undefined>) => (p.grants ?? []).filter((g) => perms.includes(g.permission));
+const has = (p: Principal, perm: string | undefined, scope: string): boolean => perm !== undefined && (p.grants ?? []).some((g) => g.permission === perm && g.scope === scope);
+const hasBroad = (p: Principal, rule: ScopeRule) => grantsFor(p, rule.broad);
 
 /** How the principal reaches this record under the rule, or null when it is outside its data scope. */
 export function accessTo(p: Principal, rule: ScopeRule, t: ScopeTarget): Access | null {
-  if (has(p, rule.self) && p.patientId !== undefined && p.patientId === t.patientId) return 'SELF';
-  if (has(p, rule.assigned) && t.doctorId !== null && ((p.doctorIds ?? []).includes(t.doctorId) || p.doctorId === t.doctorId)) {
+  if (has(p, rule.self, 'SELF') && p.patientId !== undefined && p.patientId === t.patientId) return 'SELF';
+  const assignedDoctors = grantsFor(p, [rule.assigned]).filter((g) => g.scope === 'ASSIGNED').flatMap((g) => g.doctorIds ?? []);
+  if (t.doctorId !== null && assignedDoctors.includes(t.doctorId)) {
     return 'ASSIGNED';
   }
-  if (hasBroad(p, rule)) {
-    if (p.roles.includes(ADMIN_ROLE)) return 'GLOBAL';
-    if (p.branchIds.includes(t.branchId)) return 'BRANCH';
+  const broad = hasBroad(p, rule);
+  if (broad.some((g) => g.scope === 'GLOBAL')) return 'GLOBAL';
+  if (broad.some((g) => g.scope === 'BRANCH' && (g.branchIds ?? []).includes(t.branchId))) {
+    return 'BRANCH';
   }
   return null;
 }
 
 /** Whether the principal may act on records of this branch with a broad permission (GLOBAL or BRANCH). */
 export function coversBranch(p: Principal, rule: ScopeRule, branchId: string): boolean {
-  return hasBroad(p, rule) && (p.roles.includes(ADMIN_ROLE) || p.branchIds.includes(branchId));
+  return hasBroad(p, rule).some((g) => g.scope === 'GLOBAL' || (g.scope === 'BRANCH' && (g.branchIds ?? []).includes(branchId)));
 }
 
 export interface ListScope {
@@ -78,20 +79,20 @@ export function listScope(
 ): ListScope {
   const parts: ListScope['parts'] = [];
   const broad = hasBroad(p, rule);
-  if (broad && p.roles.includes(ADMIN_ROLE)) return { global: true, parts };
-  const self = has(p, rule.self) && p.patientId !== undefined;
-  const principalDoctorIds = p.doctorIds ?? [];
-  const assignedDoctorIds = has(p, rule.assigned) ? (principalDoctorIds.length ? principalDoctorIds : p.doctorId ? [p.doctorId] : []) : [];
+  if (broad.some((g) => g.scope === 'GLOBAL')) return { global: true, parts };
+  const self = has(p, rule.self, 'SELF') && p.patientId !== undefined;
+  const assignedDoctorIds = [...new Set(grantsFor(p, [rule.assigned]).filter((g) => g.scope === 'ASSIGNED').flatMap((g) => g.doctorIds ?? []))];
   const assigned = assignedDoctorIds.length > 0;
-  const branch = broad && p.branchIds.length > 0;
+  const branchIds = [...new Set(broad.filter((g) => g.scope === 'BRANCH').flatMap((g) => g.branchIds ?? []))];
+  const branch = branchIds.length > 0;
   if (self) parts.push({ sql: `${cols.patient} = ?`, value: p.patientId });
   if (assigned) parts.push({ sql: `${cols.doctor} = ANY(?::uuid[])`, value: assignedDoctorIds });
-  if (branch) parts.push({ sql: `${cols.branch} = ANY(?::uuid[])`, value: p.branchIds });
+  if (branch) parts.push({ sql: `${cols.branch} = ANY(?::uuid[])`, value: branchIds });
   return {
     global: false,
     parts,
     patientId: self && !assigned && !branch ? p.patientId : undefined,
     doctorIds: assigned ? assignedDoctorIds : undefined,
-    branchIds: branch ? p.branchIds : undefined,
+    branchIds: branch ? branchIds : undefined,
   };
 }
