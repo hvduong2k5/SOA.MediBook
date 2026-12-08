@@ -617,6 +617,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         // service_prices intentionally has no updated_at column in the schema.
       ];
       if (timestamps.includes(resource.table))
+        // Public timestamps use millisecond precision; every write must advance that value.
         sets.push(
           "updated_at=GREATEST(clock_timestamp(), date_trunc('milliseconds', updated_at) + interval '1 millisecond')",
         );

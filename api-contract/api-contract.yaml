@@ -11646,7 +11646,7 @@ paths:
     get:
       operationId: getProviderAvailability
       summary: API nội bộ cung cấp lịch làm việc và nguồn lực khả dụng cho Scheduling
-      description: Chỉ service-to-service; Scheduling gọi Provider để đọc lịch đã PUBLISHED. Không công khai cho Guest/Patient.
+      description: Chỉ service-to-service; trả working windows của lịch PUBLISHED sau khi lọc nguồn lực, ngày nghỉ và nghỉ phép. Provider không có bảng availability và không trả slot đã đặt. Scheduling sở hữu slot, reservation, thời lượng và capacity. Không công khai cho Guest/Patient. Timeout, cache và fallback liên service được nghiệm thu trong issue #24.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -19759,6 +19759,7 @@ components:
           maxLength: 500
     ProviderReasonRequest:
       type: object
+      description: Lý do hủy lịch theo issue #22. Client nâng cấp theo mục chuyển đổi reason trong README Provider trước khi mở lại traffic.
       required:
       - reason
       properties:
@@ -19768,6 +19769,7 @@ components:
           pattern: '\S'
     ProviderCatalogStatusChangeRequest:
       type: object
+      description: Đổi trạng thái kèm lý do theo issue #19. Client nâng cấp theo mục chuyển đổi reason trong README Provider trước khi mở lại traffic.
       additionalProperties: false
       required:
       - status
@@ -20284,7 +20286,7 @@ components:
     Credential:
       type: object
       additionalProperties: false
-      description: Chứng chỉ hành nghề lưu nội bộ tại Provider. Danh mục công khai không trả thông tin này.
+      description: Schema nội bộ cho bảng credentials theo issue #17/#18; chưa có API quản lý hoặc xác minh chứng chỉ và không nằm trong 67 operation Provider. Danh mục công khai không trả thông tin này.
       required: [credentialId, doctorId, credentialType, credentialNumber, issuer, issuedAt, verificationStatus]
       properties:
         credentialId: { type: string, format: uuid }

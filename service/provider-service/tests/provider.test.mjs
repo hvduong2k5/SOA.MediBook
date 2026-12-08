@@ -264,6 +264,45 @@ test("demo seed fills the catalog and 14 future days after two runs", async () =
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM doctor_schedules")).rows[0].n, 56);
 });
 
+test("seed reruns exclude branch and global holidays in the upcoming window", async () => {
+  const holidayDatabase = database + "_holidays";
+  await adminPool.query("CREATE DATABASE " + holidayDatabase);
+  const holidayUrl = new URL(url);
+  holidayUrl.pathname = "/" + holidayDatabase;
+  const holidayPool = new Pool({ connectionString: holidayUrl.toString() });
+  try {
+    const { migrate } = await import("../dist/database/migrate.js");
+    await migrate(holidayPool);
+    const seed = await readFile(new URL("../seeds/demo.sql", import.meta.url), "utf8");
+    await holidayPool.query(seed);
+    await holidayPool.query("DELETE FROM doctor_schedules");
+    await holidayPool.query(`INSERT INTO holidays (branch_id, holiday_date, holiday_name)
+      SELECT branch_id, (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 7, 'Branch holiday test'
+      FROM branches WHERE branch_code='DEMO_BRANCH'
+      UNION ALL
+      SELECT NULL::uuid, (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 10, 'Global holiday test'`);
+    await holidayPool.query(seed);
+    await holidayPool.query(seed);
+    const { rows } = await holidayPool.query(`SELECT
+      (starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+      count(*)::int AS schedules FROM doctor_schedules GROUP BY 1 ORDER BY 1`);
+    assert.deepEqual(rows, Array.from({ length: 14 }, (_, i) => ({
+      day: i + 1, schedules: i + 1 === 7 ? 2 : 4,
+    })).filter(({ day }) => day !== 10));
+    const { rows: [counts] } = await holidayPool.query(`SELECT
+      (SELECT count(*)::int FROM doctor_schedules) AS schedules,
+      (SELECT count(*)::int FROM holidays) AS holidays,
+      (SELECT count(*)::int FROM doctor_schedules s JOIN holidays h
+        ON h.holiday_date=(s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+        AND (h.branch_id IS NULL OR h.branch_id=s.branch_id)) AS blocked`);
+    assert.deepEqual(counts, { schedules: 50, holidays: 4, blocked: 0 });
+    await holidayPool.query(await readFile(new URL("./database-smoke.sql", import.meta.url), "utf8"));
+  } finally {
+    await holidayPool.end();
+    await adminPool.query("DROP DATABASE " + holidayDatabase);
+  }
+});
+
 test("credentials require consistent verification and remain internal", async () => {
   const { rows: [doctor] } = await pool.query("SELECT doctor_id FROM doctors WHERE doctor_code='DEMO_DOCTOR'");
   const { rows: [credential] } = await pool.query(`INSERT INTO credentials
@@ -460,6 +499,65 @@ test("catalog mutations reject missing reasons, active room dependencies and sta
   assert.equal(audit.before_data.status, "ACTIVE");
   assert.equal(audit.after_data.status, "INACTIVE");
   await call("changeRoomStatus", { status: "ACTIVE", reason: "Maintenance complete" }, { params: roomParams });
+});
+
+test("catalog deactivation rejects future published schedules without active rooms", async () => {
+  const { data: hospital } = await call("createHospital", {
+    hospitalCode: "SCHEDULE_DEPENDENCY_H", hospitalName: "Schedule dependency hospital",
+  });
+  const { data: branch } = await call("createBranch", {
+    hospitalId: hospital.hospitalId, branchCode: "SCHEDULE_DEPENDENCY_B", branchName: "Schedule dependency branch",
+  });
+  await call("createDoctorAssignment", {
+    doctorId: ids.doctorId, specialtyId: ids.specialtyId, branchId: branch.branchId,
+    validFrom: "2020-01-01",
+  });
+  const startsAt = new Date(Date.now() + 30 * 86400000);
+  startsAt.setUTCHours(1, 0, 0, 0);
+  const { data: schedule } = await call("createDoctorSchedule", {
+    doctorId: ids.doctorId, specialtyId: ids.specialtyId, branchId: branch.branchId,
+    startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 3600000).toISOString(),
+    status: "PUBLISHED",
+  });
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM rooms WHERE branch_id=$1", [branch.branchId])).rows[0].n, 0);
+  const auditCount = async () => (await pool.query(`SELECT count(*)::int AS n FROM provider_audit_logs
+    WHERE entity_id=ANY($1::uuid[])`, [[hospital.hospitalId, branch.branchId]])).rows[0].n;
+  const beforeAudits = await auditCount();
+  const mutations = [
+    ["changeHospitalStatus", { hospitalId: hospital.hospitalId }],
+    ["updateHospital", { hospitalId: hospital.hospitalId }],
+    ["changeBranchStatus", { branchId: branch.branchId }],
+    ["updateBranch", { branchId: branch.branchId }],
+  ];
+  for (const [operation, params] of mutations) {
+    const conflict = await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params, status: 409 });
+    assert.equal(conflict.error.code, "PUBLISHED_SCHEDULE_DEPENDENCY");
+  }
+  assert.equal(await auditCount(), beforeAudits);
+  assert.equal((await call("getHospital", undefined, { params: { hospitalId: hospital.hospitalId } })).data.status, "ACTIVE");
+  assert.equal((await call("getBranch", undefined, { params: { branchId: branch.branchId } })).data.status, "ACTIVE");
+  await call("cancelDoctorSchedule", { reason: "Dependency test complete" }, { params: { scheduleId: schedule.scheduleId } });
+  for (const [operation, params] of mutations) {
+    await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params });
+  }
+});
+
+test("catalog timestamps advance beyond millisecond versions and reject malformed headers", async () => {
+  const params = { roomId: ids.roomId };
+  await pool.query("UPDATE rooms SET updated_at=date_trunc('milliseconds', now()+interval '1 hour') WHERE room_id=$1", [ids.roomId]);
+  const { data: before } = await call("getRoom", undefined, { params });
+  const { data: after } = await call("updateRoom", { roomName: "Version update" }, {
+    params, headers: { "X-Expected-Updated-At": before.updatedAt },
+  });
+  assert.equal(Date.parse(after.updatedAt) - Date.parse(before.updatedAt), 1);
+  const stale = await call("updateRoom", { roomName: "Lost update" }, {
+    params, headers: { "X-Expected-Updated-At": before.updatedAt }, status: 409,
+  });
+  assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  await call("updateRoom", { roomName: "Invalid header" }, {
+    params, headers: { "X-Expected-Updated-At": "invalid-date" }, status: 400,
+  });
+  assert.equal((await call("getRoom", undefined, { params })).data.roomName, "Version update");
 });
 
 test("doctor assignments reject overlapping creates and updates", async () => {

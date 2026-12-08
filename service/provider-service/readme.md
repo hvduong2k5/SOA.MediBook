@@ -20,6 +20,8 @@ npm start
 
 Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm bảng `credentials`, giữ dữ liệu và nâng TTL idempotency lên 48 giờ. Lần nâng cấp gia hạn 24 giờ cho các bản ghi còn hiệu lực. Seed tạo danh mục mẫu và lịch `PUBLISHED` cho 14 ngày tiếp theo theo `Asia/Ho_Chi_Minh`. Chạy lại để bổ sung các ngày còn thiếu trong cửa sổ demo.
 
+`Credential` trong OpenAPI mô tả dữ liệu nội bộ của bảng `credentials`, chưa có API quản lý hoặc xác minh chứng chỉ và không nằm trong 67 operation. Seed không tạo chứng chỉ. Hai ngày nghỉ năm 2025 là dữ liệu lịch sử; test riêng đặt ngày nghỉ trong cửa sổ 14 ngày để kiểm tra seed loại lịch tương ứng. Khi có ngày nghỉ hoặc nghỉ phép thực tế, số lịch có thể ít hơn 56.
+
 Migration `003_effective_periods.sql` kiểm tra dữ liệu cũ trước khi thêm ràng buộc phân công và giá. Nếu có xung đột, migration rollback và báo ID của cặp bản ghi đầu tiên trong trường `DETAIL` của PostgreSQL. Đối soát các khoảng hiệu lực với dữ liệu nghiệp vụ rồi chạy lại migration. Migration khóa ghi và đọc hai bảng trong lúc đối soát và tạo ràng buộc, nên lên lịch chạy phù hợp với thời gian bảo trì của DB.
 
 Phân công chồng lấn khi cùng bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau. Giá chồng lấn khi cùng dịch vụ, kể cả khi khác đơn vị tiền tệ. Cả hai loại khoảng đều tính cả ngày kết thúc; bỏ trống ngày kết thúc nghĩa là hiệu lực vô thời hạn. Tạo hoặc cập nhật gây chồng lấn trả `409`. Chỉ xóa được giá có ngày bắt đầu sau ngày hiện tại theo `Asia/Ho_Chi_Minh`.
@@ -52,7 +54,21 @@ Mỗi grant gắn permission với scope, ví dụ `{ "permission": "doctor.sche
 
 Khi thay đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng hoặc hủy lịch làm việc, gửi `reason`. Mutation thành công ghi actor, lý do, dữ liệu trước và sau vào audit. Bệnh viện và cơ sở còn phòng `ACTIVE` hoặc lịch tương lai đã công bố không thể chuyển sang `INACTIVE`.
 
-Để tránh ghi đè bản cập nhật mới, gửi `X-Expected-Updated-At` bằng `updatedAt` đọc từ API khi cập nhật danh mục hoặc `X-Expected-Schedule-Version` bằng `scheduleVersion` đã đọc khi cập nhật, publish, hủy lịch. Giá trị cũ trả `409 STALE_RESOURCE_VERSION`. Thiếu header giữ hành vi cập nhật trực tiếp.
+Để tránh ghi đè bản cập nhật mới, gửi `X-Expected-Updated-At` bằng `updatedAt` đọc từ API khi PATCH cập nhật hoặc đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng. Các PATCH Provider khác không hỗ trợ header này. Khi cập nhật, publish, hủy lịch, dùng `X-Expected-Schedule-Version` bằng `scheduleVersion` đã đọc. Giá trị cũ trả `409 STALE_RESOURCE_VERSION`, header sai định dạng trả `400`. Thiếu header giữ hành vi cập nhật trực tiếp. Trong cập nhật danh mục, `updatedAt` tăng ít nhất 1 millisecond để hai lần ghi liên tiếp vẫn có phiên bản khác nhau trên DTO JavaScript.
+
+## Chuyển đổi client cho `reason`
+
+Yêu cầu lý do đến từ #19 (trạng thái danh mục) và #22 (hủy lịch), được triển khai qua PR #144. Đây là thay đổi không tương thích với request cũ thiếu `reason`, không phải phần mở rộng tùy chọn của `/v1`.
+
+- `changeHospitalStatus`, `changeBranchStatus`, `changeSpecialtyStatus`, `changeRoomStatus` và PATCH cùng tài nguyên có `status`: gửi `reason` có ít nhất một ký tự không phải khoảng trắng.
+- `cancelDoctorSchedule` và `updateDoctorSchedule` với `status=CANCELLED`: gửi `reason` dài ít nhất 3 ký tự và không chỉ chứa khoảng trắng. PATCH chỉ sửa field khác không cần lý do.
+- Cả hai nhóm thiếu/sai lý do trả `422 VALIDATION_FAILED`. Header kiểm tra phiên bản vẫn tùy chọn; chỉ client gửi header mới cần xử lý `409 STALE_RESOURCE_VERSION` bằng cách đọc lại dữ liệu và yêu cầu người dùng kiểm tra thay đổi.
+
+Với demo nội bộ nâng cấp từ build cũ, dừng nhận mutation, cập nhật đồng bộ backend và các client quản trị/bác sĩ, chạy thử đổi trạng thái và hủy lịch có lý do rồi mới mở lại traffic. Client mới không được gửi thêm `reason` vào PATCH của backend cũ vì schema cũ có thể từ chối field này. Khi rollback, khôi phục cả backend và client cùng phiên bản; migration DB và TTL vẫn giữ nguyên.
+
+Nếu `/v1` đã phát hành cho client không thể nâng cấp đồng bộ, không triển khai thay đổi bắt buộc này đè lên bản đang phục vụ. Giữ nguyên contract `/v1` đã phát hành và đưa yêu cầu bắt buộc vào `/v2` trước khi chuyển traffic. PR này không cung cấp route `/v2`; merge không thay thế bước nghiệm thu và chuyển đổi môi trường đang chạy.
+
+## Kết nối Identity
 
 Adapter IAM gọi `GET /api/v1/identity/internal/users/{userId}` với service Bearer token, timeout 2 giây mỗi lần gọi và tối đa hai lần thử, nhận `{ data: { userId, status } }`. User phải tồn tại và `ACTIVE`. Đây là interface cần đội IAM cung cấp khi tích hợp.
 
@@ -93,5 +109,7 @@ docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U provider -d provider_db 
 ## Ranh giới triển khai
 
 Provider lưu nguồn lực và lịch làm việc. Scheduling lưu slot, reservation, sức chứa, lịch hẹn và hàng đợi. IAM lưu tài khoản và cấp JWT. Mỗi service có thể chọn stack riêng theo [ADR](../../docs/adr/0001-provider-service-runtime.md).
+
+`getProviderAvailability` trả working windows của lịch `PUBLISHED` sau khi lọc nguồn lực, ngày nghỉ và nghỉ phép. Provider không có bảng `availability` và không đọc slot đã đặt. Scheduling quyết định thời lượng/capacity, tạo slot và trừ phần đã giữ/đặt. Timeout, cache, fallback và nghiệm thu liên service tiếp tục thuộc #24.
 
 Provider đã có contract test cho IAM và kiểm thử publish với RabbitMQ thật. Nghiệm thu toàn hệ thống cần runtime Gateway/IAM/Scheduling của nhóm, đặc biệt consumer dedupe/reconciliation và xử lý lịch hẹn bị ảnh hưởng theo [Event Matrix](../../api-contract/event-matrix.md).
