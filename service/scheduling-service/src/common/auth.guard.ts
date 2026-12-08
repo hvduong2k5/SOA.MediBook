@@ -1,10 +1,18 @@
 import { CanActivate, ExecutionContext, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
-import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
+import type { createRemoteJWKSet, JWTPayload } from 'jose';
 import { APP_CONFIG, AppConfig } from '../config';
 import { ProblemException } from './problem-details';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type JoseModule = typeof import('jose');
+const importEsm = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<JoseModule>;
+let joseModule: Promise<JoseModule> | undefined;
+
+function loadJose(): Promise<JoseModule> {
+  joseModule ??= importEsm('jose');
+  return joseModule;
+}
 
 export interface Principal {
   userId: string;
@@ -54,6 +62,7 @@ export class JwtAuthGuard implements CanActivate {
           algorithms: ['HS256'], issuer: this.config.jwt.issuer, audience: this.config.jwt.audience,
         }) as jwt.JwtPayload;
       } else {
+        const { createRemoteJWKSet, jwtVerify } = await loadJose();
         const jwksUrl = process.env.JWT_JWKS_URL ?? 'http://localhost:8081/.well-known/jwks.json';
         if (process.env.NODE_ENV === 'production' && new URL(jwksUrl).protocol !== 'https:') throw new Error('JWKS must use HTTPS');
         this.remoteKeys ??= createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: 2_000, cooldownDuration: 5_000, cacheMaxAge: 300_000 });
