@@ -10,8 +10,10 @@ import { DataSource } from 'typeorm';
 import { SignJWT } from 'jose';
 import { AppModule } from '../src/app.module';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
+import { startInternalAccountStub } from './internal-account-stub';
 
 const userId = randomUUID();
+const patientId = randomUUID();
 const appointmentId = randomUUID();
 const eventId = randomUUID();
 const correlationId = randomUUID();
@@ -24,6 +26,7 @@ let dataSource: DataSource;
 let connection: Awaited<ReturnType<typeof amqp.connect>> | undefined;
 let publisher: ConfirmChannel | undefined;
 let baseUrl: string;
+let accountStub: Awaited<ReturnType<typeof startInternalAccountStub>> | undefined;
 
 async function waitFor(check: () => Promise<boolean>, description: string, timeoutMs = 12_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -43,6 +46,9 @@ before(async () => {
   process.env.REMINDER_JWT_ISSUER = 'https://identity.messaging.integration.test';
   process.env.REMINDER_JWT_AUDIENCE = 'reminder-service';
   process.env.REMINDER_JWT_HS256_SECRET = Buffer.from(signingKey).toString('base64url');
+  accountStub = await startInternalAccountStub({ [patientId]: userId });
+  process.env.REMINDER_CONSUMER_API_URL = accountStub.baseUrl;
+  process.env.REMINDER_CONSUMER_API_TOKEN = 'integration-consumer-token';
 
   app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix('api/v1');
@@ -74,6 +80,7 @@ after(async () => {
   await publisher?.close().catch(() => undefined);
   await connection?.close().catch(() => undefined);
   await app?.close();
+  if (accountStub) await new Promise<void>((resolve, reject) => accountStub!.server.close((error) => error ? reject(error) : resolve()));
 });
 
 test('RabbitMQ duplicate events persist once and reach the authorized SSE client and REST inbox', async () => {
@@ -100,7 +107,7 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
     occurredAt: new Date().toISOString(), producer: 'SCHEDULING_QUEUE_SERVICE', correlationId,
     aggregateId: appointmentId, aggregateVersion: 1,
     data: {
-      appointmentId, patientId: userId, doctorId, specialtyId: randomUUID(), branchId,
+      appointmentId, patientId, doctorId, specialtyId: randomUUID(), branchId,
       startsAt, endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(),
       timezone: 'Asia/Ho_Chi_Minh', bookingSource: 'WEB', appointmentStatus: 'CONFIRMED',
       privateContact: 'must-not-appear-in-sse-or-logs',
@@ -121,6 +128,8 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
     const rows = await dataSource.query('SELECT COUNT(*)::int AS count FROM notifications WHERE source_event_id = $1', [eventId]);
     return rows[0]?.count === 1;
   }, 'one persisted notification for three copies of the same event');
+  const persisted = await dataSource.query('SELECT recipient_user_id FROM notifications WHERE source_event_id = $1', [eventId]);
+  assert.equal(persisted[0]?.recipient_user_id, userId, 'notifications target the linked IAM account, not the patient profile');
 
   let eventFrame = '';
   await waitFor(async () => {
