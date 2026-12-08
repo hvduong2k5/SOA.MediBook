@@ -3,7 +3,14 @@ import { resolveConfig } from '../src/config';
 // Fixture values only; the service reads real values from config.json and .env.
 const file = {
   port: 8084,
-  jwt: { issuer: 'https://issuer.test', audience: 'aud-test' },
+  jwt: {
+    issuer: 'https://issuer.test',
+    audience: 'aud-test',
+    verification: 'hs256',
+    jwksUrl: '',
+    jwksTimeoutMs: 2000,
+    jwksRefreshIntervalMs: 60000,
+  },
   rateLimit: { max: 10, windowMs: 1000 },
   pagination: { defaultSize: 20, maxSize: 100 },
   timezone: 'Asia/Ho_Chi_Minh',
@@ -48,7 +55,7 @@ describe('resolveConfig', () => {
       config: {
         port: 8084,
         databaseUrl: secrets.SCHEDULING_DB_URL,
-        jwt: { issuer: 'https://issuer.test', audience: 'aud-test', signingKey: 'k' },
+        jwt: { issuer: 'https://issuer.test', audience: 'aud-test', verification: 'hs256', signingKey: 'k' },
         rateLimit: { max: 10, windowMs: 1000 },
         pagination: { defaultSize: 20, maxSize: 100 },
         timezone: 'Asia/Ho_Chi_Minh',
@@ -67,7 +74,7 @@ describe('resolveConfig', () => {
   });
 
   it('names a missing config.json key and where it belongs', () => {
-    const r = resolveConfig({ ...file, jwt: { audience: 'aud-test' } }, secrets);
+    const r = resolveConfig({ ...file, jwt: { ...file.jwt, issuer: undefined } }, secrets);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.problems).toEqual([
       'Missing config key "jwt.issuer": add it to config.json (or set JWT_ISSUER).',
@@ -78,6 +85,35 @@ describe('resolveConfig', () => {
     const { JWT_SIGNING_KEY, ...rest } = secrets;
     const r = resolveConfig(file, rest);
     expect(!r.ok && r.problems).toEqual(['Missing secret "JWT_SIGNING_KEY": add it to .env (see .env.example).']);
+  });
+
+  it('jwks mode needs jwt.jwksUrl (an http(s) URL) and no JWT_SIGNING_KEY (#206)', () => {
+    const { JWT_SIGNING_KEY, ...noKey } = secrets;
+    const jwks = (jwksUrl: string) => ({ ...file, jwt: { ...file.jwt, verification: 'jwks', jwksUrl } });
+    const r = resolveConfig(jwks('https://identity.test/.well-known/jwks.json'), noKey);
+    expect(r.ok && r.config.jwt).toEqual({
+      issuer: 'https://issuer.test',
+      audience: 'aud-test',
+      verification: 'jwks',
+      jwksUrl: 'https://identity.test/.well-known/jwks.json',
+      jwksTimeoutMs: 2000,
+      jwksRefreshIntervalMs: 60000,
+    });
+    const problems = (url: string) => {
+      const res = resolveConfig(jwks(url), noKey);
+      return res.ok ? [] : res.problems;
+    };
+    expect(problems('')).toEqual(['Missing config key "jwt.jwksUrl": add it to config.json (or set JWT_JWKS_URL).']);
+    expect(problems('identity.test/jwks')).toEqual([
+      'Invalid config key "jwt.jwksUrl": "identity.test/jwks" is not an http(s) URL.',
+    ]);
+    const env = resolveConfig(file, { ...noKey, JWT_VERIFICATION: 'jwks', JWT_JWKS_URL: 'http://identity:8081/jwks' });
+    expect(env.ok && env.config.jwt.verification).toBe('jwks');
+  });
+
+  it('rejects an unknown jwt.verification mode', () => {
+    const r = resolveConfig({ ...file, jwt: { ...file.jwt, verification: 'none' } }, secrets);
+    expect(!r.ok && r.problems).toEqual(['Invalid config key "jwt.verification": expected "hs256" or "jwks".']);
   });
 
   it('rejects an idempotency key that is not 32 bytes and an unknown time zone', () => {

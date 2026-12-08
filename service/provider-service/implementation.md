@@ -61,3 +61,8 @@ Adapter IAM có timeout 2 giây cho mỗi lần gọi, tối đa 2 lần thử. 
 - Gộp nhánh base PR #146 đã cập nhật dev, giữ cả test mutation contract và khoảng hiệu lực.
 - npm run check:contract và npm test thành công: 30 test, không bỏ qua, PostgreSQL 17 và RabbitMQ thật.
 
+## Kiểm thử constraint đồng thời (08/12/2026)
+
+Test khoảng hiệu lực giữ bản ghi đầu tiên trong transaction chưa commit trước khi gửi INSERT cạnh tranh. Sau COMMIT, INSERT thứ hai phải trả `23P01`; chỉ bản ghi đầu tiên được ghi thành công. Cách sắp thứ tự này kiểm tra exclusion constraint mà không phụ thuộc việc hai INSERT cùng xây index gây deadlock `40P01` theo timing của runner.
+
+Xác minh local với PostgreSQL 17 và RabbitMQ: build + toàn bộ 25/25 test pass; test constraint đồng thời chạy riêng 3 lần đều pass.

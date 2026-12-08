@@ -1,11 +1,12 @@
 import { apiClient } from '@/api/client';
+import { normalizePage } from '@/api/pagination';
 import type {
   ClinicalAuditLog,
   IdentityAuditLog,
   NotificationAuditLog,
   ServiceAuditLogEntry,
 } from '@/api/types';
-import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 
 export interface AuditFilterParams {
   actor?: string;
@@ -46,13 +47,31 @@ export const adminAuditApi = {
     );
   },
 
-  listPatientProfileAudit(
+  async listPatientProfileAudit(
     patientId: string,
     params?: AuditFilterParams,
   ): Promise<PaginatedResponse<ServiceAuditLogEntry>> {
-    return apiClient.get<PaginatedResponse<ServiceAuditLogEntry>>(
-      `/api/v1/patients/${encodeURIComponent(patientId)}/audit-logs${toQuery(params)}`,
-    );
+    const res = await apiClient.get<
+      PaginatedData<ServiceAuditLogEntry & { auditId?: number; actorUserId?: string | null; actionCode?: string }> |
+      PaginatedResponse<ServiceAuditLogEntry>
+    >(`/api/v1/patients/${encodeURIComponent(patientId)}/audit-logs${toQuery(params)}`);
+    if ('data' in res && Array.isArray(res.data)) {
+      return normalizePage({
+        ...res,
+        data: res.data.map((entry) => ({
+          id: entry.id ?? String(entry.auditId ?? ''),
+          service: entry.service ?? 'PATIENT',
+          actorUserId: entry.actorUserId ?? '',
+          actorLabel: entry.actorLabel ?? entry.actorUserId ?? 'system',
+          action: entry.action ?? entry.actionCode ?? '',
+          resourceId: entry.resourceId ?? patientId,
+          result: entry.result ?? 'SUCCESS',
+          detail: entry.detail ?? entry.actionCode ?? '',
+          occurredAt: entry.occurredAt,
+        })),
+      });
+    }
+    return res as PaginatedResponse<ServiceAuditLogEntry>;
   },
 
   listSchedulingAuditLogs(

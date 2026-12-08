@@ -1495,6 +1495,1162 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorEnvelope'
+  /api/v1/patients:
+    get:
+      operationId: listPatients
+      summary: Liệt kê patients
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - in: query
+          name: sort
+          required: false
+          schema:
+            type: string
+          description: Trường và hướng sắp xếp cho phép
+        - in: query
+          name: keyword
+          required: false
+          schema:
+            type: string
+          description: Tìm theo patientCode, họ tên hoặc contact
+        - in: query
+          name: profileStatus
+          required: false
+          schema:
+            type: string
+          description: ACTIVE, INACTIVE, PENDING_VERIFICATION
+        - in: query
+          name: userId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc tài khoản IAM
+      x-any-of-permissions:
+        - patient.read.assigned
+        - patient.read.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagePatients'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createPatient
+      summary: Tạo patient
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions:
+        - patient.create
+      x-data-scope: REQUIRED
+      x-idempotency-required: true
+      x-empty-state: —
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientsRequest'
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Patients'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/{patientId}:
+    get:
+      operationId: getPatient
+      summary: Lấy chi tiết patient
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+      x-any-of-permissions:
+        - patient.read.self
+        - patient.read.assigned
+        - patient.read.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Patients'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      operationId: updatePatient
+      summary: Cập nhật patient
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+      x-any-of-permissions:
+        - patient.update.self
+        - patient.update.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchPatientsRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Patients'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/me:
+    get:
+      operationId: getMyPatientProfile
+      summary: Lấy hồ sơ bệnh nhân liên kết tài khoản hiện tại
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions:
+        - patient.read.self
+      x-data-scope: SELF
+      x-idempotency-required: false
+      x-empty-state: 404 chưa có hồ sơ Patient liên kết
+      parameters: []
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Patients'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/{patientId}/contacts:
+    get:
+      operationId: listPatientContacts
+      summary: Liệt kê liên hệ bệnh nhân
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - in: query
+          name: sort
+          required: false
+          schema:
+            type: string
+          description: Trường và hướng sắp xếp cho phép
+        - in: query
+          name: contactType
+          required: false
+          schema:
+            type: string
+          description: PHONE hoặc EMAIL
+      x-any-of-permissions:
+        - patient.contact.manage.self
+        - patient.contact.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagePatientContacts'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createPatientContact
+      summary: Thêm liên hệ bệnh nhân
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: —
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+      x-any-of-permissions:
+        - patient.contact.manage.self
+        - patient.contact.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientContactsRequest'
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PatientContacts'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/{patientId}/contacts/{contactId}:
+    patch:
+      operationId: updatePatientContact
+      summary: Cập nhật liên hệ bệnh nhân
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 patient/contact not found
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - in: path
+          name: contactId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh contactId.
+      x-any-of-permissions:
+        - patient.contact.manage.self
+        - patient.contact.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchPatientContactsRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PatientContacts'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: deletePatientContact
+      summary: Xóa liên hệ bệnh nhân
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 patient/contact not found
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - in: path
+          name: contactId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh contactId.
+      x-any-of-permissions:
+        - patient.contact.manage.self
+        - patient.contact.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Thao tác thành công; không có response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/{patientId}/addresses:
+    get:
+      operationId: listPatientAddresses
+      summary: Liệt kê địa chỉ bệnh nhân
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - in: query
+          name: sort
+          required: false
+          schema:
+            type: string
+          description: Trường và hướng sắp xếp cho phép
+      x-any-of-permissions:
+        - patient.address.manage.self
+        - patient.address.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagePatientAddresses'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createPatientAddress
+      summary: Thêm địa chỉ bệnh nhân
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: —
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+      x-any-of-permissions:
+        - patient.address.manage.self
+        - patient.address.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientAddressesRequest'
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PatientAddresses'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/{patientId}/addresses/{addressId}:
+    patch:
+      operationId: updatePatientAddress
+      summary: Cập nhật địa chỉ bệnh nhân
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 patient/address not found
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - in: path
+          name: addressId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh addressId.
+      x-any-of-permissions:
+        - patient.address.manage.self
+        - patient.address.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchPatientAddressesRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PatientAddresses'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: deletePatientAddress
+      summary: Xóa địa chỉ bệnh nhân
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 patient/address not found
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - in: path
+          name: addressId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh addressId.
+      x-any-of-permissions:
+        - patient.address.manage.self
+        - patient.address.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Thao tác thành công; không có response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/{patientId}/emergency-contacts:
+    get:
+      operationId: listEmergencyContacts
+      summary: Liệt kê liên hệ khẩn cấp
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - in: query
+          name: sort
+          required: false
+          schema:
+            type: string
+          description: Trường và hướng sắp xếp cho phép
+      x-any-of-permissions:
+        - patient.emergency.manage.self
+        - patient.emergency.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagePatientEmergencyContacts'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createEmergencyContact
+      summary: Thêm liên hệ khẩn cấp
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: —
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+      x-any-of-permissions:
+        - patient.emergency.manage.self
+        - patient.emergency.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatientEmergencyContactsRequest'
+      responses:
+        '201':
+          description: Tạo resource thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PatientEmergencyContacts'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/{patientId}/emergency-contacts/{emergencyContactId}:
+    patch:
+      operationId: updateEmergencyContact
+      summary: Cập nhật liên hệ khẩn cấp
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 patient/contact not found
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - in: path
+          name: emergencyContactId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh emergencyContactId.
+      x-any-of-permissions:
+        - patient.emergency.manage.self
+        - patient.emergency.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchPatientEmergencyContactsRequest'
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PatientEmergencyContacts'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: deleteEmergencyContact
+      summary: Xóa liên hệ khẩn cấp
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions: []
+      x-data-scope: SELF_OR_ASSIGNED
+      x-idempotency-required: false
+      x-empty-state: 404 patient/contact not found
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - in: path
+          name: emergencyContactId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh emergencyContactId.
+      x-any-of-permissions:
+        - patient.emergency.manage.self
+        - patient.emergency.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Thao tác thành công; không có response body.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/patients/{patientId}/audit-logs:
+    get:
+      operationId: listPatientProfileAudit
+      summary: Xem lịch sử thay đổi hồ sơ hành chính
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions:
+        - patient.audit.read
+      x-data-scope: ASSIGNED_OR_GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh patientId.
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - in: query
+          name: sort
+          required: false
+          schema:
+            type: string
+          description: Trường và hướng sắp xếp cho phép
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PagePatientProfileAudits'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/statistics/patients:
+    get:
+      operationId: getPatientCountStatistics
+      summary: Thống kê số lượng bệnh nhân theo trạng thái
+      description: 'deferred (F098 OUT) — giữ trong contract để tham chiếu, không implement hoặc mock trong bản demo. Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      deprecated: true
+      tags:
+        - Patient profiles
+      x-owner-service: Consumer Service
+      x-required-permissions:
+        - patient.statistics.read
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[]
+      parameters:
+        - in: query
+          name: from
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Lọc từ ngày tạo
+        - in: query
+          name: to
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Lọc đến ngày tạo
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/PatientCountStats'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/slots/availability:
     get:
       operationId: getSlotAvailability
@@ -22933,3 +24089,683 @@ components:
         deepLink: { type: [string, 'null'], format: uri-reference }
         createdAt: { $ref: '#/components/schemas/DateTime' }
       additionalProperties: false
+    CreatePatientAddressesRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        addressType:
+          type: string
+          enum:
+            - HOME
+            - MAILING
+            - OTHER
+          description: Trường tương ứng cột `address_type`.
+        addressLine:
+          type: string
+          maxLength: 255
+          description: Trường tương ứng cột `address_line`.
+        ward:
+          type: [string, 'null']
+          maxLength: 120
+          description: Trường tương ứng cột `ward`.
+        district:
+          type: [string, 'null']
+          maxLength: 120
+          description: Trường tương ứng cột `district`.
+        province:
+          type: [string, 'null']
+          maxLength: 120
+          description: Trường tương ứng cột `province`.
+        country:
+          type: string
+          maxLength: 100
+          description: Trường tương ứng cột `country`.
+        isPrimary:
+          type: boolean
+          description: Trường tương ứng cột `is_primary`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
+      required:
+        - addressLine
+    CreatePatientContactsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        contactType:
+          type: string
+          enum:
+            - PHONE
+            - EMAIL
+          description: Trường tương ứng cột `contact_type`.
+        contactValue:
+          type: string
+          maxLength: 255
+          description: Trường tương ứng cột `contact_value`.
+        isPrimary:
+          type: boolean
+          description: Trường tương ứng cột `is_primary`.
+        isVerified:
+          type: boolean
+          description: Trường tương ứng cột `is_verified`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
+      required:
+        - contactType
+        - contactValue
+    CreatePatientEmergencyContactsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        fullName:
+          type: string
+          maxLength: 200
+          description: Trường tương ứng cột `full_name`.
+        relationship:
+          type: [string, 'null']
+          maxLength: 80
+          description: Trường tương ứng cột `relationship`.
+        phone:
+          type: string
+          maxLength: 30
+          description: Trường tương ứng cột `phone`.
+        note:
+          type: [string, 'null']
+          description: Trường tương ứng cột `note`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
+      required:
+        - fullName
+        - phone
+    CreatePatientsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        patientCode:
+          type: string
+          maxLength: 40
+          description: Mã bệnh nhân tùy chọn. Service sinh mã unique khi không truyền hoặc truyền chuỗi rỗng.
+        userId:
+          type: [string, 'null']
+          format: uuid
+          description: External reference to Identity & Access Service; nullable for walk-in patients.
+        firstName:
+          type: string
+          maxLength: 100
+          description: Trường tương ứng cột `first_name`.
+        middleName:
+          type: [string, 'null']
+          maxLength: 100
+          description: Trường tương ứng cột `middle_name`.
+        lastName:
+          type: string
+          maxLength: 100
+          description: Trường tương ứng cột `last_name`.
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+          description: Trường tương ứng cột `date_of_birth`.
+        gender:
+          type: string
+          enum:
+            - MALE
+            - FEMALE
+            - OTHER
+            - UNKNOWN
+          description: Trường tương ứng cột `gender`.
+        profileStatus:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+            - PENDING_VERIFICATION
+          description: Trường tương ứng cột `profile_status`.
+        note:
+          type: [string, 'null']
+          description: Trường tương ứng cột `note`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
+      required:
+        - firstName
+        - lastName
+    EmergencyContact:
+      $ref: '#/components/schemas/PatientEmergencyContacts'
+    PagePatientAddresses:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PatientAddresses'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+    PagePatientContacts:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PatientContacts'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+    PagePatientEmergencyContacts:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PatientEmergencyContacts'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+    PagePatientProfileAudits:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/PatientProfileAudit'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+    PagePatients:
+      type: object
+      required:
+        - data
+        - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Patients'
+        meta:
+          $ref: '#/components/schemas/PageMeta'
+      example:
+        data:
+          - patientId: 11111111-2222-3333-4444-555555555555
+            patientCode: BN-2026-0001
+            firstName: An
+            middleName: Văn
+            lastName: Nguyễn
+            dateOfBirth: '1995-05-20'
+            gender: MALE
+            profileStatus: ACTIVE
+        meta:
+          page: 0
+          size: 20
+          totalElements: 1
+          totalPages: 1
+    PagedPatients:
+      $ref: '#/components/schemas/PagePatients'
+    PatchPatientAddressesRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        addressType:
+          type: string
+          enum:
+            - HOME
+            - MAILING
+            - OTHER
+          description: Trường tương ứng cột `address_type`.
+        addressLine:
+          type: string
+          maxLength: 255
+          description: Trường tương ứng cột `address_line`.
+        ward:
+          type: [string, 'null']
+          maxLength: 120
+          description: Trường tương ứng cột `ward`.
+        district:
+          type: [string, 'null']
+          maxLength: 120
+          description: Trường tương ứng cột `district`.
+        province:
+          type: [string, 'null']
+          maxLength: 120
+          description: Trường tương ứng cột `province`.
+        country:
+          type: string
+          maxLength: 100
+          description: Trường tương ứng cột `country`.
+        isPrimary:
+          type: boolean
+          description: Trường tương ứng cột `is_primary`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
+    PatchPatientContactsRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        contactValue:
+          type: string
+          maxLength: 255
+          description: Trường tương ứng cột `contact_value`.
+        isPrimary:
+          type: boolean
+          description: Trường tương ứng cột `is_primary`.
+        isVerified:
+          type: boolean
+          description: Trường tương ứng cột `is_verified`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
+    PatchPatientEmergencyContactsRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        fullName:
+          type: string
+          maxLength: 200
+          description: Trường tương ứng cột `full_name`.
+        relationship:
+          type: [string, 'null']
+          maxLength: 80
+          description: Trường tương ứng cột `relationship`.
+        phone:
+          type: string
+          maxLength: 30
+          description: Trường tương ứng cột `phone`.
+        note:
+          type: [string, 'null']
+          description: Trường tương ứng cột `note`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
+    PatchPatientsRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        patientCode:
+          type: string
+          maxLength: 40
+          description: Trường tương ứng cột `patient_code`.
+        userId:
+          type: [string, 'null']
+          format: uuid
+          description: External reference to Identity & Access Service; nullable for walk-in patients.
+        firstName:
+          type: string
+          maxLength: 100
+          description: Trường tương ứng cột `first_name`.
+        middleName:
+          type: [string, 'null']
+          maxLength: 100
+          description: Trường tương ứng cột `middle_name`.
+        lastName:
+          type: string
+          maxLength: 100
+          description: Trường tương ứng cột `last_name`.
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+          description: Trường tương ứng cột `date_of_birth`.
+        gender:
+          type: string
+          enum:
+            - MALE
+            - FEMALE
+            - OTHER
+            - UNKNOWN
+          description: Trường tương ứng cột `gender`.
+        profileStatus:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+            - PENDING_VERIFICATION
+          description: Trường tương ứng cột `profile_status`.
+        note:
+          type: [string, 'null']
+          description: Trường tương ứng cột `note`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
+    Patient:
+      $ref: '#/components/schemas/Patients'
+    PatientAddress:
+      $ref: '#/components/schemas/PatientAddresses'
+    PatientAddresses:
+      type: object
+      additionalProperties: false
+      properties:
+        addressId:
+          type: string
+          format: uuid
+          description: Ánh xạ từ cột PostgreSQL `address_id`.
+        patientId:
+          type: string
+          format: uuid
+          description: Ánh xạ từ cột PostgreSQL `patient_id`. FK nội bộ tới `patients.patient_id`.
+        addressType:
+          type: string
+          enum:
+            - HOME
+            - MAILING
+            - OTHER
+          description: Ánh xạ từ cột PostgreSQL `address_type`.
+        addressLine:
+          type: string
+          maxLength: 255
+          description: Ánh xạ từ cột PostgreSQL `address_line`.
+        ward:
+          type: [string, 'null']
+          maxLength: 120
+          description: Ánh xạ từ cột PostgreSQL `ward`.
+        district:
+          type: [string, 'null']
+          maxLength: 120
+          description: Ánh xạ từ cột PostgreSQL `district`.
+        province:
+          type: [string, 'null']
+          maxLength: 120
+          description: Ánh xạ từ cột PostgreSQL `province`.
+        country:
+          type: string
+          maxLength: 100
+          description: Ánh xạ từ cột PostgreSQL `country`.
+        isPrimary:
+          type: boolean
+          description: Ánh xạ từ cột PostgreSQL `is_primary`.
+        createdAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `created_at`.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `updated_at`.
+      required:
+        - patientId
+        - addressType
+        - addressLine
+        - country
+        - isPrimary
+      x-db-table: patient_addresses
+      example:
+        addressId: 33333333-4444-5555-6666-777777777777
+        patientId: 11111111-2222-3333-4444-555555555555
+        addressType: HOME
+        addressLine: 123 Nguyễn Trãi
+        ward: Phường Bến Thành
+        district: Quận 1
+        province: TP. Hồ Chí Minh
+        country: Vietnam
+        isPrimary: true
+        createdAt: '2026-11-27T08:00:00Z'
+        updatedAt: '2026-11-27T08:00:00Z'
+    PatientContact:
+      $ref: '#/components/schemas/PatientContacts'
+    PatientContacts:
+      type: object
+      additionalProperties: false
+      properties:
+        contactId:
+          type: string
+          format: uuid
+          description: Ánh xạ từ cột PostgreSQL `contact_id`.
+        patientId:
+          type: string
+          format: uuid
+          description: Ánh xạ từ cột PostgreSQL `patient_id`. FK nội bộ tới `patients.patient_id`.
+        contactType:
+          type: string
+          enum:
+            - PHONE
+            - EMAIL
+          description: Ánh xạ từ cột PostgreSQL `contact_type`.
+        contactValue:
+          type: string
+          maxLength: 255
+          description: Ánh xạ từ cột PostgreSQL `contact_value`.
+        isPrimary:
+          type: boolean
+          description: Ánh xạ từ cột PostgreSQL `is_primary`.
+        isVerified:
+          type: boolean
+          description: Ánh xạ từ cột PostgreSQL `is_verified`.
+        createdAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `created_at`.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `updated_at`.
+      required:
+        - patientId
+        - contactType
+        - contactValue
+        - isPrimary
+        - isVerified
+      x-db-table: patient_contacts
+      example:
+        contactId: 22222222-3333-4444-5555-666666666666
+        patientId: 11111111-2222-3333-4444-555555555555
+        contactType: PHONE
+        contactValue: 0901234567
+        isPrimary: true
+        isVerified: true
+        createdAt: '2026-11-27T08:00:00Z'
+        updatedAt: '2026-11-27T08:00:00Z'
+    PatientCountStats:
+      type: array
+      items:
+        $ref: '#/components/schemas/ReadModelCount'
+    PatientEmergencyContacts:
+      type: object
+      additionalProperties: false
+      properties:
+        emergencyContactId:
+          type: string
+          format: uuid
+          description: Ánh xạ từ cột PostgreSQL `emergency_contact_id`.
+        patientId:
+          type: string
+          format: uuid
+          description: Ánh xạ từ cột PostgreSQL `patient_id`. FK nội bộ tới `patients.patient_id`.
+        fullName:
+          type: string
+          maxLength: 200
+          description: Ánh xạ từ cột PostgreSQL `full_name`.
+        relationship:
+          type: [string, 'null']
+          maxLength: 80
+          description: Ánh xạ từ cột PostgreSQL `relationship`.
+        phone:
+          type: string
+          maxLength: 30
+          description: Ánh xạ từ cột PostgreSQL `phone`.
+        note:
+          type: [string, 'null']
+          description: Ánh xạ từ cột PostgreSQL `note`.
+        createdAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `created_at`.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `updated_at`.
+      required:
+        - patientId
+        - fullName
+        - phone
+      x-db-table: patient_emergency_contacts
+      example:
+        emergencyContactId: 44444444-5555-6666-7777-888888888888
+        patientId: 11111111-2222-3333-4444-555555555555
+        fullName: Trần Thị Bình
+        relationship: SPOUSE
+        phone: 0912345678
+        note: Liên hệ ưu tiên khi cấp cứu
+        createdAt: '2026-11-27T08:00:00Z'
+        updatedAt: '2026-11-27T08:00:00Z'
+    PatientProfileAudit:
+      type: object
+      additionalProperties: false
+      properties:
+        auditId:
+          type: integer
+          description: Ánh xạ từ cột PostgreSQL `audit_id`.
+        patientId:
+          type: string
+          format: uuid
+          description: Ánh xạ từ cột PostgreSQL `patient_id`. FK nội bộ tới `patients.patient_id`.
+        actorUserId:
+          type: [string, 'null']
+          format: uuid
+          description: External IAM identifier.
+        actionCode:
+          type: string
+          maxLength: 80
+          description: Ánh xạ từ cột PostgreSQL `action_code`.
+        beforeData:
+          type: [object, 'null']
+          additionalProperties: true
+          description: Ánh xạ từ cột PostgreSQL `before_data`.
+        afterData:
+          type: [object, 'null']
+          additionalProperties: true
+          description: Ánh xạ từ cột PostgreSQL `after_data`.
+        reason:
+          type: [string, 'null']
+          description: Ánh xạ từ cột PostgreSQL `reason`.
+        occurredAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `occurred_at`.
+      required:
+        - patientId
+        - actionCode
+      x-db-table: patient_profile_audit
+      example:
+        auditId: 1001
+        patientId: 11111111-2222-3333-4444-555555555555
+        actorUserId: 99999999-8888-7777-6666-555555555555
+        actionCode: PATIENT_PROFILE_UPDATED
+        beforeData:
+          note: null
+        afterData:
+          note: Khám định kỳ
+        reason: Bệnh nhân cập nhật ghi chú
+        occurredAt: '2026-11-27T08:15:00Z'
+    Patients:
+      type: object
+      additionalProperties: false
+      properties:
+        patientId:
+          type: string
+          format: uuid
+          description: Ánh xạ từ cột PostgreSQL `patient_id`.
+        patientCode:
+          type: string
+          maxLength: 40
+          description: Ánh xạ từ cột PostgreSQL `patient_code`.
+        userId:
+          type: [string, 'null']
+          format: uuid
+          description: External reference to Identity & Access Service; nullable for walk-in patients.
+        firstName:
+          type: string
+          maxLength: 100
+          description: Ánh xạ từ cột PostgreSQL `first_name`.
+        middleName:
+          type: [string, 'null']
+          maxLength: 100
+          description: Ánh xạ từ cột PostgreSQL `middle_name`.
+        lastName:
+          type: string
+          maxLength: 100
+          description: Ánh xạ từ cột PostgreSQL `last_name`.
+        dateOfBirth:
+          type: [string, 'null']
+          format: date
+          description: Ánh xạ từ cột PostgreSQL `date_of_birth`.
+        gender:
+          type: string
+          enum:
+            - MALE
+            - FEMALE
+            - OTHER
+            - UNKNOWN
+          description: Ánh xạ từ cột PostgreSQL `gender`.
+        profileStatus:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+            - PENDING_VERIFICATION
+          description: Ánh xạ từ cột PostgreSQL `profile_status`.
+        note:
+          type: [string, 'null']
+          description: Ánh xạ từ cột PostgreSQL `note`.
+        createdByUserId:
+          type: [string, 'null']
+          format: uuid
+          description: External IAM identifier.
+        updatedByUserId:
+          type: [string, 'null']
+          format: uuid
+          description: External IAM identifier.
+        createdAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `created_at`.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Ánh xạ từ cột PostgreSQL `updated_at`.
+      required:
+        - patientCode
+        - firstName
+        - lastName
+        - gender
+        - profileStatus
+      x-db-table: patients
+      example:
+        patientId: 11111111-2222-3333-4444-555555555555
+        patientCode: BN-2026-0001
+        userId: 99999999-8888-7777-6666-555555555555
+        firstName: An
+        middleName: Văn
+        lastName: Nguyễn
+        dateOfBirth: '1995-05-20'
+        gender: MALE
+        profileStatus: ACTIVE
+        note: Khám định kỳ
+        createdAt: '2026-11-27T08:00:00Z'
+        updatedAt: '2026-11-27T08:00:00Z'
+    ReadModelCount:
+      type: object
+      properties:
+        profileStatus:
+          type: string
+        patientCount:
+          type: integer

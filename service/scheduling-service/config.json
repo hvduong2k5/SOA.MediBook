@@ -2,7 +2,11 @@
   "port": 8084,
   "jwt": {
     "issuer": "https://identity.medibook.local",
-    "audience": "medibook-api"
+    "audience": "medibook-api",
+    "verification": "hs256",
+    "jwksUrl": "",
+    "jwksTimeoutMs": 5000,
+    "jwksRefreshIntervalMs": 60000
   },
   "rateLimit": {
     "max": 120,
