@@ -4,7 +4,39 @@ DO $$ BEGIN CREATE TYPE session_status AS ENUM ('ACTIVE', 'REVOKED', 'EXPIRED');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+-- Normalize legacy placeholders before enforcing the same non-empty unique phone
+-- invariant as the bootstrap schema. Preserve duplicate contact data for operator
+-- review instead of silently assigning one person's phone to another account.
+UPDATE users SET phone = NULL, phone_verified_at = NULL
+WHERE phone IS NOT NULL AND btrim(phone) = '' AND email IS NOT NULL;
+WITH ranked_phones AS (
+    SELECT user_id, email,
+           row_number() OVER (PARTITION BY phone ORDER BY (email IS NULL) DESC, created_at, user_id) AS position
+    FROM users
+    WHERE phone IS NOT NULL
+)
+UPDATE users u
+SET phone = NULL, phone_verified_at = NULL
+FROM ranked_phones ranked
+WHERE ranked.user_id = u.user_id AND ranked.position > 1 AND ranked.email IS NOT NULL;
+DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM users WHERE phone IS NOT NULL AND btrim(phone) = '') THEN
+        RAISE EXCEPTION 'Cannot normalize blank phone values: add a valid email or resolve the affected account before retrying migration';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM users
+        WHERE phone IS NOT NULL
+        GROUP BY phone HAVING count(*) > 1
+    ) THEN
+        RAISE EXCEPTION 'Cannot enforce uq_users_phone: duplicate non-empty phone values exist; resolve duplicates before retrying migration';
+    END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_users_phone ON users(phone);
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'users'::regclass AND conname = 'uq_users_phone') THEN
+        ALTER TABLE users ADD CONSTRAINT uq_users_phone UNIQUE USING INDEX uq_users_phone;
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS ix_users_status ON users(status);
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_users_contact') THEN
@@ -15,9 +47,33 @@ END $$;
 ALTER TABLE roles ADD COLUMN IF NOT EXISTS role_code VARCHAR(50);
 ALTER TABLE roles ADD COLUMN IF NOT EXISTS is_system BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE roles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
-UPDATE roles SET role_code = upper(regexp_replace(role_name, '[^A-Za-z0-9]+', '_', 'g')) WHERE role_code IS NULL;
+UPDATE roles
+SET role_code = CASE
+    WHEN lower(btrim(role_name)) IN ('patient', 'bệnh nhân') THEN 'PATIENT'
+    WHEN lower(btrim(role_name)) IN ('doctor', 'bác sĩ') THEN 'DOCTOR'
+    WHEN lower(btrim(role_name)) IN ('receptionist', 'lễ tân') THEN 'RECEPTIONIST'
+    WHEN lower(btrim(role_name)) IN ('administrator', 'admin', 'quản trị viên') THEN 'ADMIN'
+    ELSE COALESCE(NULLIF(upper(regexp_replace(btrim(role_name), '[^A-Za-z0-9]+', '_', 'g')), '_'),
+                  'LEGACY_' || upper(substr(md5(role_id::text), 1, 12)))
+END
+WHERE role_code IS NULL OR btrim(role_code) = '';
+-- Older labels can normalize to the same code (for example accented names).
+-- Keep one deterministic code and give other legacy rows stable, collision-safe IDs.
+WITH duplicate_codes AS (
+    SELECT role_id, row_number() OVER (PARTITION BY role_code ORDER BY role_id) AS position
+    FROM roles
+)
+UPDATE roles r
+SET role_code = 'LEGACY_' || upper(substr(md5(r.role_id::text), 1, 12))
+FROM duplicate_codes d
+WHERE d.role_id = r.role_id AND d.position > 1;
 ALTER TABLE roles ALTER COLUMN role_code SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_roles_role_code ON roles(role_code);
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'roles'::regclass AND conname = 'uq_roles_role_code') THEN
+        ALTER TABLE roles ADD CONSTRAINT uq_roles_role_code UNIQUE USING INDEX uq_roles_role_code;
+    END IF;
+END $$;
 
 ALTER TABLE permissions ADD COLUMN IF NOT EXISTS permission_name VARCHAR(150);
 UPDATE permissions SET permission_name = initcap(replace(permission_code, '.', ' ')) WHERE permission_name IS NULL;
@@ -82,6 +138,16 @@ DO $$ BEGIN
                expires_at, revoked_at, created_at
         FROM refresh_tokens
         ON CONFLICT (session_id) DO NOTHING;
+        IF EXISTS (
+            SELECT 1
+            FROM refresh_tokens old
+            LEFT JOIN user_sessions migrated ON migrated.session_id = old.token_id
+            WHERE migrated.session_id IS NULL
+               OR migrated.user_id <> old.user_id
+               OR migrated.refresh_token_hash <> old.token_hash
+        ) THEN
+            RAISE EXCEPTION 'refresh_tokens migration verification failed; source table was retained';
+        END IF;
         DROP TABLE refresh_tokens;
     END IF;
 END $$;
