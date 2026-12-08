@@ -35,7 +35,7 @@ export const EVENT_TOPIC_MAP: Record<SseEventType, SnapshotTopic[]> = {
   'queue.ticket.updated': ['queue-tickets'],
   'queue.ticket.called': ['queue-tickets'],
   'queue.board.updated': ['queue-tickets'],
-  'doctor.status.updated': [],
+  'doctor.status.updated': ['queue-tickets'],
   'medical-record.published': ['encounters'],
   'notification.created': ['notifications'],
 };

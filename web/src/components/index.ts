@@ -14,6 +14,11 @@ export { Input, type InputProps } from '@/components/ui/Input/Input';
 export { Select, type SelectOption, type SelectProps } from '@/components/ui/Select/Select';
 export { DatePicker, type DatePickerProps } from '@/components/ui/DatePicker/DatePicker';
 export {
+  MonthCalendar,
+  type MonthCalendarProps,
+} from '@/components/ui/MonthCalendar/MonthCalendar';
+export { Pagination, type PaginationProps } from '@/components/ui/Pagination/Pagination';
+export {
   TimeSlotGrid,
   type TimeSlotGridProps,
   type TimeSlotItem,

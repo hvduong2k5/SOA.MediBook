@@ -9,6 +9,7 @@ import { AuthProvider } from '@/features/auth/AuthContext';
 import { parseSseChunk } from '@/features/realtime/sseParser';
 import { useRealtimeConnection } from '@/features/realtime/useRealtimeConnection';
 import type { SnapshotTopic } from '@/features/realtime/sseTypes';
+import { EVENT_TOPIC_MAP } from '@/features/realtime/sseTypes';
 import { RealtimeConnectionBadge } from '@/components';
 
 function createSseResponse(chunks: string[], keepOpen = false) {
@@ -94,6 +95,14 @@ describe('parseSseChunk', () => {
         retry: undefined,
       },
     ]);
+  });
+});
+
+describe('EVENT_TOPIC_MAP', () => {
+  it('ánh xạ sự kiện trạng thái bác sĩ sang hàng đợi để board tải lại', () => {
+    expect(EVENT_TOPIC_MAP['doctor.status.updated']).toEqual(['queue-tickets']);
+    expect(EVENT_TOPIC_MAP['queue.board.updated']).toEqual(['queue-tickets']);
+    expect(EVENT_TOPIC_MAP['medical-record.published']).toEqual(['encounters']);
   });
 });
 

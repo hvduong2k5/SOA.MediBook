@@ -49,3 +49,9 @@ Các service khác hiện mới có schema/tài liệu trong repo. Những mục
 - `npm audit --omit=dev` trả 0 lỗ hổng tại thời điểm kiểm tra.
 
 Adapter IAM có timeout 2 giây cho mỗi lần gọi, tối đa 2 lần thử. Sau 3 lần lookup liên tiếp thất bại vì dependency, circuit mở 30 giây rồi cho phép thử lại. Lookup truyền correlation ID. Kiểm thử xác minh failure rollback và cùng idempotency key tạo được hồ sơ khi IAM fixture phục hồi.
+
+## Kiểm tra khi xử lý conflict PR #146 (08/12/2026)
+
+- Gộp dev, giữ kiểm tra migration khoảng hiệu lực cùng credentials và TTL 48 giờ.
+- npm run check:contract và npm test thành công: 29 test, không bỏ qua, PostgreSQL 17 và RabbitMQ thật.
+

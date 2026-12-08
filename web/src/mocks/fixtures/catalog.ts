@@ -1,9 +1,13 @@
 import type {
   Branch,
   Doctor,
+  DoctorAssignment,
+  DoctorSchedule,
+  DoctorSpecialty,
   Hospital,
   MedicalService,
   ProviderAvailabilitySlot,
+  ServicePrice,
   Specialty,
 } from '@/api/types';
 
@@ -221,5 +225,128 @@ export const mockProviderAvailability: ProviderAvailabilitySlot[] = [
     availableSlots: 6,
     totalSlots: 10,
     status: 'OPEN',
+  },
+];
+
+export const mockDoctorSpecialties: DoctorSpecialty[] = [
+  {
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    specialtyId: '30000000-0000-4000-8000-000000000001',
+    isPrimary: true,
+  },
+  {
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    specialtyId: '30000000-0000-4000-8000-000000000002',
+    isPrimary: false,
+  },
+  {
+    doctorId: '40000000-0000-4000-8000-000000000002',
+    specialtyId: '30000000-0000-4000-8000-000000000002',
+    isPrimary: true,
+  },
+  {
+    doctorId: '40000000-0000-4000-8000-000000000003',
+    specialtyId: '30000000-0000-4000-8000-000000000003',
+    isPrimary: true,
+  },
+  {
+    doctorId: '40000000-0000-4000-8000-000000000004',
+    specialtyId: '30000000-0000-4000-8000-000000000004',
+    isPrimary: true,
+  },
+];
+
+/** 08:00 ICT = 01:00Z, 11:30 ICT = 04:30Z, 13:30 ICT = 06:30Z, 17:00 ICT = 10:00Z. */
+function isoUtcFromIctClock(dateIso: string, hours: number, minutes: number): string {
+  const [year = 0, month = 1, day = 1] = dateIso.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day, hours - 7, minutes)).toISOString();
+}
+
+/** Lịch PUBLISHED cho 5 ngày làm việc kế tiếp: sáng 08:00–11:30, chiều 13:30–17:00 (giờ phòng khám). */
+export function buildMockDoctorSchedules(doctorId: string): DoctorSchedule[] {
+  const doctor = mockDoctors.find((item) => item.id === doctorId);
+  if (!doctor) return [];
+
+  const branchId = doctor.branchIds[0] ?? '20000000-0000-4000-8000-000000000001';
+  const specialtyId = doctor.specialtyIds[0];
+  const schedules: DoctorSchedule[] = [];
+  let workingDays = 0;
+  let offset = 0;
+
+  while (workingDays < 5 && offset < 14) {
+    const date = addDaysIso(offset);
+    offset += 1;
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+    if (weekday === 0 || weekday === 6) continue;
+    workingDays += 1;
+
+    schedules.push(
+      {
+        scheduleId: `schedule-${doctorId}-${date}-am`,
+        doctorId,
+        specialtyId,
+        branchId,
+        startsAt: isoUtcFromIctClock(date, 8, 0),
+        endsAt: isoUtcFromIctClock(date, 11, 30),
+        status: 'PUBLISHED',
+        publishedAt: isoUtcFromIctClock(date, 7, 0),
+      },
+      {
+        scheduleId: `schedule-${doctorId}-${date}-pm`,
+        doctorId,
+        specialtyId,
+        branchId,
+        startsAt: isoUtcFromIctClock(date, 13, 30),
+        endsAt: isoUtcFromIctClock(date, 17, 0),
+        status: 'PUBLISHED',
+        publishedAt: isoUtcFromIctClock(date, 7, 0),
+      },
+    );
+  }
+
+  return schedules;
+}
+
+export const mockDoctorAssignments: DoctorAssignment[] = [
+  {
+    id: '70000000-0000-4000-8000-000000000001',
+    doctorId: '40000000-0000-4000-8000-000000000001',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomId: 'room-101',
+    specialtyId: '30000000-0000-4000-8000-000000000001',
+    shiftLabel: 'Ca sáng (08:00 - 12:00) & Ca chiều',
+    status: 'ACTIVE',
+  },
+  {
+    id: '70000000-0000-4000-8000-000000000002',
+    doctorId: '40000000-0000-4000-8000-000000000002',
+    branchId: '20000000-0000-4000-8000-000000000001',
+    roomId: 'room-102',
+    specialtyId: '30000000-0000-4000-8000-000000000002',
+    shiftLabel: 'Ca sáng (08:00 - 11:30)',
+    status: 'ACTIVE',
+  },
+];
+
+export const mockServicePrices: ServicePrice[] = [
+  {
+    id: '80000000-0000-4000-8000-000000000001',
+    medicalServiceId: '50000000-0000-4000-8000-000000000001',
+    version: 1,
+    priceVnd: 250000,
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    status: 'ACTIVE',
+    createdAt: '2026-01-01T00:00:00Z',
+  },
+  {
+    id: '80000000-0000-4000-8000-000000000002',
+    medicalServiceId: '50000000-0000-4000-8000-000000000002',
+    version: 1,
+    priceVnd: 350000,
+    effectiveFrom: '2026-01-01',
+    effectiveTo: null,
+    status: 'ACTIVE',
+    createdAt: '2026-01-01T00:00:00Z',
   },
 ];

@@ -562,10 +562,19 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     );
     let row: Row | undefined;
     if (method === "DELETE") {
-      await client.query(
-        `DELETE FROM ${resource.table} WHERE ${resource.id}=$1`,
+      const futurePriceOnly = resource.table === "service_prices";
+      const deleted = await client.query(
+        `DELETE FROM ${resource.table} WHERE ${resource.id}=$1${futurePriceOnly
+          ? " AND effective_from > (statement_timestamp() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date"
+          : ""}`,
         [id],
       );
+      if (futurePriceOnly && !deleted.rowCount)
+        throw new ApiError(
+          409,
+          "SERVICE_PRICE_ALREADY_EFFECTIVE",
+          "Only future service prices can be deleted",
+        );
     } else if (id) {
       const entries = Object.entries(input);
       if (!entries.length)

@@ -28,6 +28,8 @@ export const SCOPES = {
   read: { self: 'appointment.read.self', assigned: 'appointment.read.assigned', broad: ['appointment.read.all'] },
   update: { self: 'appointment.update.self', broad: ['appointment.manage'] },
   cancel: { self: 'appointment.cancel.self', broad: ['appointment.manage'] },
+  affectedRead: { broad: ['appointment.read.all'] },
+  affectedResolve: { broad: ['appointment.manage'] },
   history: { self: 'appointment.read.self', assigned: 'appointment.read.assigned', broad: ['scheduling.audit.read'] },
   queueRead: { self: 'queue.read.self', assigned: 'queue.read.assigned', broad: ['queue.read.all'] },
   queueStaffRead: { assigned: 'queue.read.assigned', broad: ['queue.read.all'] },

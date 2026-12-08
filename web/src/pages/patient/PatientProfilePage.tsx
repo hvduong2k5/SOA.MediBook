@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { patientsApi } from '@/api/endpoints/patients';
-import { notificationsApi } from '@/api/endpoints/notifications';
 import type {
   EmergencyContact,
   PatientAddress,
@@ -124,12 +123,6 @@ export function PatientProfilePage() {
     queryKey: ['patients', patientId, 'emergency-contacts'],
     queryFn: () => patientsApi.listEmergencyContacts(patientId),
     enabled: Boolean(patientId),
-  });
-
-  const notificationsQuery = useQuery({
-    queryKey: ['notifications', 'me'],
-    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 10 }),
-    enabled: Boolean(user),
   });
 
   const profile = patientDetailQuery.data?.data ?? meQuery.data?.data;
@@ -394,7 +387,6 @@ export function PatientProfilePage() {
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, location.pathname);
-  const unreadCount = (notificationsQuery.data?.items ?? []).filter((n) => !n.isRead).length;
 
   const handleLogout = async () => {
     await logout();
@@ -466,19 +458,12 @@ export function PatientProfilePage() {
 
   const headerRight = (
     <div className="patient-header-actions">
-      <StatusBadge
-        label={`Thông báo (${unreadCount})`}
-        tone={unreadCount > 0 ? 'warning' : 'neutral'}
-      />
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
   return (
-    <PatientShell navItems={navItems} headerRight={headerRight}>
+    <PatientShell navItems={navItems} user={user} onLogout={handleLogout} headerRight={headerRight}>
       <PageHeader
         title="Hồ sơ cá nhân"
         subtitle="Quản lý thông tin hành chính, liên hệ, địa chỉ và người liên hệ khẩn cấp"
@@ -486,6 +471,11 @@ export function PatientProfilePage() {
           { label: 'Tài khoản bệnh nhân', href: '/patient/dashboard' },
           { label: 'Hồ sơ' },
         ]}
+        actions={
+          <Button variant="outline" onClick={() => navigate('/patient/history')}>
+            Lịch sử khám
+          </Button>
+        }
       />
 
       {feedback && (

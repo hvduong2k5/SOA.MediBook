@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { AdminModule } from './admin/admin.module';
+import { AffectedAppointmentsModule } from './affected-appointments/affected-appointments.module';
 import { AppointmentsModule } from './appointments/appointments.module';
 import { TraceIdMiddleware } from './common/trace-id.middleware';
 import { CommonModule } from './common/common.module';
@@ -21,6 +22,7 @@ import { SlotsModule } from './slots/slots.module';
     SlotsModule,
     ReservationsModule,
     AppointmentsModule,
+    AffectedAppointmentsModule,
     QueueModule,
     InternalModule,
   ],

@@ -255,11 +255,14 @@ export class ScheduleSyncService {
       `UPDATE slots SET slot_status = 'CANCELLED', reserved_count = 0, updated_at = now() WHERE slot_id = ANY($1::uuid[])`,
       [slotIds],
     );
+    // A row resolved earlier is reopened: the appointment was moved to another slot of this schedule, now closed too.
     const affected = await client.query(
       `INSERT INTO schedule_affected_appointments (appointment_id, schedule_id, branch_id, doctor_id, change_type)
        SELECT appointment_id, $2, branch_id, doctor_id, $3 FROM appointments
        WHERE slot_id = ANY($1::uuid[]) AND status IN ('PENDING', 'CONFIRMED') AND queue_ticket_id IS NULL
-       ON CONFLICT (appointment_id, schedule_id) DO NOTHING`,
+       ON CONFLICT (appointment_id, schedule_id) DO UPDATE
+         SET resolved_at = NULL, detected_at = now(), change_type = EXCLUDED.change_type
+         WHERE schedule_affected_appointments.resolved_at IS NOT NULL`,
       [slotIds, s.schedule_id, changeType],
     );
     const counts: SyncCounts = {

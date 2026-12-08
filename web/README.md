@@ -78,4 +78,27 @@ export function ExampleAction() {
 - **Single source of truth:** trạng thái nghiệp vụ lấy từ REST; SSE chỉ báo hiệu thay đổi để refetch snapshot.
 - **Bảo mật:** không lưu access/refresh token hoặc PII vào `localStorage`/`sessionStorage`; không log token/PHI.
 - **Lỗi API:** map thông báo theo `code` trong Problem Details (`application/problem+json`), không so sánh chuỗi message.
+
+## 4. Tối ưu, E2E Smoke & Deploy Production
+
+### Code splitting & Tối ưu bundle
+- Các màn hình theo vai trò (`Patient`, `Reception`, `Doctor`) được lazy-load bằng `React.lazy` + `Suspense` trong `src/app/router.tsx`.
+- `vite.config.ts` tách vendor chunks (`react-vendor`, `query-vendor`) để giữ bundle từng chunk gọn nhẹ, không nhúng font file lớn.
+
+### Chạy E2E Smoke (Playwright)
+```bash
+cd web
+# Khi có sẵn backend compose hoặc Vite dev/preview server tại E2E_BASE_URL (mặc định http://localhost:3000)
+E2E_BASE_URL=http://localhost:3000 npx playwright test
+```
+
+### Build & Deploy Docker/Nginx (1 lệnh)
+```bash
+docker build -t medibook-web ./web
+docker run --rm -p 3000:80 medibook-web
+```
+`web/nginx.conf` cấu hình:
+- SPA fallback (`try_files $uri $uri/ /index.html`) — refresh deep route không bị `404`.
+- Cache `immutable` 1 năm cho `/assets/`, `no-cache` cho `index.html`.
+- Header bảo mật & CSP cơ bản (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
 - **Idempotency:** các `POST` giao dịch truyền `Idempotency-Key` (UUID v4) qua `apiClient`.

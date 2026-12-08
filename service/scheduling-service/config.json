@@ -25,6 +25,7 @@
     "exchange": "clinic.events",
     "producer": "SCHEDULING_QUEUE_SERVICE",
     "reconnectDelayMs": 5000,
+    "connectTimeoutMs": 10000,
     "outbox": {
       "enabled": true,
       "pollIntervalMs": 1000,
