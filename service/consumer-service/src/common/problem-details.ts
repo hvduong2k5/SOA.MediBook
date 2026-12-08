@@ -10,6 +10,7 @@ import { Request, Response } from 'express';
 export interface ProblemFieldError {
   field: string;
   reason: string;
+  message?: string;
 }
 
 export interface ErrorEnvelope {
@@ -20,7 +21,7 @@ export interface ErrorEnvelope {
   instance: string;
   code: string;
   traceId: string;
-  errors?: ProblemFieldError[];
+  errors?: Array<ProblemFieldError & { message: string }>;
   timestamp: string;
 }
 
@@ -109,7 +110,12 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       instance: req.originalUrl || req.url,
       code,
       traceId,
-      ...(errors && errors.length > 0 ? { errors } : {}),
+      ...(errors && errors.length > 0 ? {
+        errors: errors.map((error) => ({
+          ...error,
+          message: error.message ?? error.reason,
+        })),
+      } : {}),
       timestamp: new Date().toISOString(),
     };
 

@@ -21,6 +21,11 @@
 - Tạo hoặc cập nhật phân công trả `409` nếu khoảng hiệu lực chồng lấn trong cùng bộ bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau.
 - Tạo hoặc cập nhật giá trả `409` nếu khoảng hiệu lực chồng lấn trong cùng dịch vụ, kể cả khi khác tiền tệ. Xóa giá trả `409` nếu ngày bắt đầu bằng hoặc trước ngày hiện tại theo `Asia/Ho_Chi_Minh`. Khoảng hiệu lực của phân công và giá tính cả ngày kết thúc, bỏ trống ngày kết thúc nghĩa là vô thời hạn.
 
+### Hợp đồng dữ liệu Consumer
+
+- `createPatient` chỉ bắt buộc `firstName` và `lastName`; service sinh `patientCode` unique khi caller không cung cấp mã. ID bệnh nhân của contact/address/emergency-contact lấy từ path, không lặp trong body.
+- Các POST/PATCH Consumer hỗ trợ `reason` tùy chọn, tối đa 500 ký tự, để ghi audit. Field nullable của hồ sơ, địa chỉ, liên hệ khẩn cấp và audit nhận/trả `null` theo schema; snapshot trước thao tác tạo và sau thao tác xóa có thể là `null`.
+
 ## 2. Ma trận API
 
 Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứng xuất hiện; `—` = không áp dụng. 401 = thiếu/sai token; 403 = thiếu quyền/scope; 404 = không tìm thấy; 409 = xung đột dữ liệu/trạng thái; 429 = rate limit; 500/503 = lỗi nội bộ hoặc dependency. Cột Empty ghi rõ danh sách rỗng hoặc resource không tồn tại.

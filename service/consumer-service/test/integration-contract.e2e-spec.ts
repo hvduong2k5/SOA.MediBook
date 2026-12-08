@@ -4,6 +4,12 @@ import * as http from 'http';
 import * as jwt from 'jsonwebtoken';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
+import {
+  assertConsumerRequest,
+  assertConsumerResponse,
+  consumerOperation,
+  consumerOperationIds,
+} from './contract.assertions';
 import { PiiSafeLogger } from '../src/common/pii-safe-logger';
 import { ProblemDetailsFilter, ProblemException } from '../src/common/problem-details';
 import { DatabaseService } from '../src/db/database.service';
@@ -355,8 +361,19 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
       .post('/api/v1/patients')
       .set('Authorization', `Bearer ${adminToken}`)
       .set('Idempotency-Key', `contract-create-${Date.now()}`)
-      .send({ firstName: 'Contract', lastName: 'User', gender: 'OTHER' });
+      .send(assertConsumerRequest('createPatient', {
+        firstName: 'Contract',
+        lastName: 'User',
+        gender: 'OTHER',
+        userId: null,
+        middleName: null,
+        dateOfBirth: null,
+        note: null,
+        reason: 'Contract create reason',
+      }));
     expect(createRes.status).toBe(201);
+    expect(createRes.body.data.patientCode).toMatch(/^BN-/);
+    expect(createRes.body.data.userId).toBeNull();
     const pid = createRes.body.data.patientId as string;
     createdPatientIds.push(pid);
 
@@ -378,7 +395,10 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     const patchRes = await request(app.getHttpServer())
       .patch(`/api/v1/patients/${pid}`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ note: 'Contract verified' });
+      .send(assertConsumerRequest('updatePatient', {
+        note: 'Contract verified',
+        reason: 'Contract update reason',
+      }));
     expect(patchRes.status).toBe(200);
     expect(patchRes.body.data.note).toBe('Contract verified');
 
@@ -386,7 +406,12 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     const createContact = await request(app.getHttpServer())
       .post(`/api/v1/patients/${pid}/contacts`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ contactType: 'PHONE', contactValue: '0977000111', isPrimary: true });
+      .send(assertConsumerRequest('createPatientContact', {
+        contactType: 'PHONE',
+        contactValue: '0977000111',
+        isPrimary: true,
+        reason: 'Contract contact create',
+      }));
     expect(createContact.status).toBe(201);
     const contactId = createContact.body.data.contactId as string;
 
@@ -399,7 +424,10 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     const updateContact = await request(app.getHttpServer())
       .patch(`/api/v1/patients/${pid}/contacts/${contactId}`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ isVerified: true });
+      .send(assertConsumerRequest('updatePatientContact', {
+        isVerified: true,
+        reason: 'Contract contact update',
+      }));
     expect(updateContact.status).toBe(200);
 
     const deleteContact = await request(app.getHttpServer())
@@ -411,7 +439,15 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     const createAddress = await request(app.getHttpServer())
       .post(`/api/v1/patients/${pid}/addresses`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ addressType: 'HOME', addressLine: '1 Contract Street', province: 'TP. Hồ Chí Minh', isPrimary: true });
+      .send(assertConsumerRequest('createPatientAddress', {
+        addressType: 'HOME',
+        addressLine: '1 Contract Street',
+        province: null,
+        ward: null,
+        district: null,
+        isPrimary: true,
+        reason: 'Contract address create',
+      }));
     expect(createAddress.status).toBe(201);
     const addressId = createAddress.body.data.addressId as string;
 
@@ -424,7 +460,11 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     const updateAddress = await request(app.getHttpServer())
       .patch(`/api/v1/patients/${pid}/addresses/${addressId}`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ district: 'Quận 1' });
+      .send(assertConsumerRequest('updatePatientAddress', {
+        district: 'Quận 1',
+        ward: null,
+        reason: 'Contract address update',
+      }));
     expect(updateAddress.status).toBe(200);
 
     const deleteAddress = await request(app.getHttpServer())
@@ -436,7 +476,13 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     const createEmergency = await request(app.getHttpServer())
       .post(`/api/v1/patients/${pid}/emergency-contacts`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ fullName: 'Emergency One', relationship: 'SPOUSE', phone: '0977000222' });
+      .send(assertConsumerRequest('createEmergencyContact', {
+        fullName: 'Emergency One',
+        relationship: null,
+        phone: '0977000222',
+        note: null,
+        reason: 'Contract emergency create',
+      }));
     expect(createEmergency.status).toBe(201);
     const emergencyId = createEmergency.body.data.emergencyContactId as string;
 
@@ -449,7 +495,11 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     const updateEmergency = await request(app.getHttpServer())
       .patch(`/api/v1/patients/${pid}/emergency-contacts/${emergencyId}`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ relationship: 'PARENT' });
+      .send(assertConsumerRequest('updateEmergencyContact', {
+        relationship: 'PARENT',
+        note: null,
+        reason: 'Contract emergency update',
+      }));
     expect(updateEmergency.status).toBe(200);
 
     const deleteEmergency = await request(app.getHttpServer())
@@ -464,6 +514,54 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     expect(listAudit.status).toBe(200);
     expect(listAudit.body.data.length).toBeGreaterThanOrEqual(1);
     expect(listAudit.body.meta).toBeDefined();
+
+    expect(listAudit.body.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ actionCode: 'UPDATE', reason: 'Contract update reason' }),
+      expect.objectContaining({ beforeData: null }),
+      expect.objectContaining({ afterData: null }),
+    ]));
+
+    const responses = [
+      ['listPatients', listRes],
+      ['createPatient', createRes],
+      ['getMyPatientProfile', meRes],
+      ['getPatient', getRes],
+      ['updatePatient', patchRes],
+      ['createPatientContact', createContact],
+      ['listPatientContacts', listContacts],
+      ['updatePatientContact', updateContact],
+      ['deletePatientContact', deleteContact],
+      ['createPatientAddress', createAddress],
+      ['listPatientAddresses', listAddresses],
+      ['updatePatientAddress', updateAddress],
+      ['deletePatientAddress', deleteAddress],
+      ['createEmergencyContact', createEmergency],
+      ['listEmergencyContacts', listEmergency],
+      ['updateEmergencyContact', updateEmergency],
+      ['deleteEmergencyContact', deleteEmergency],
+      ['listPatientProfileAudit', listAudit],
+    ] as const;
+    expect(responses.map(([id]) => id).sort()).toEqual(
+      consumerOperationIds.filter((id) => id !== 'getPatientCountStatistics').sort(),
+    );
+    for (const [id, response] of responses) assertConsumerResponse(id, response);
+
+    expect(() => assertConsumerRequest('createPatientContact', {
+      patientId: pid, contactType: 'PHONE', contactValue: '0977000333',
+    })).toThrow(/additional properties/);
+    expect(() => assertConsumerRequest('updatePatient', {
+      note: 'Invalid reason', reason: 'x'.repeat(501),
+    })).toThrow(/500/);
+    const invalidReason = await request(app.getHttpServer())
+      .patch(`/api/v1/patients/${pid}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ note: 'Invalid reason', reason: 'x'.repeat(501) });
+    expect(invalidReason.status).toBe(422);
+    assertConsumerResponse('updatePatient', invalidReason);
+    expect(invalidReason.body.errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'reason', message: expect.any(String), reason: expect.any(String) }),
+    ]));
+    expect(consumerOperation('getPatientCountStatistics').description).toMatch(/deferred/i);
 
     // 19. getPatientCountStatistics (F098 OUT) remains deferred (404 problem+json)
     const statsRes = await request(app.getHttpServer())

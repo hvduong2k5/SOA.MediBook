@@ -24003,10 +24003,6 @@ components:
       type: object
       additionalProperties: false
       properties:
-        patientId:
-          type: string
-          format: uuid
-          description: Trường tương ứng cột `patient_id`.
         addressType:
           type: string
           enum:
@@ -24019,15 +24015,15 @@ components:
           maxLength: 255
           description: Trường tương ứng cột `address_line`.
         ward:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Trường tương ứng cột `ward`.
         district:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Trường tương ứng cột `district`.
         province:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Trường tương ứng cột `province`.
         country:
@@ -24037,17 +24033,16 @@ components:
         isPrimary:
           type: boolean
           description: Trường tương ứng cột `is_primary`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
       required:
-        - patientId
         - addressLine
     CreatePatientContactsRequest:
       type: object
       additionalProperties: false
       properties:
-        patientId:
-          type: string
-          format: uuid
-          description: Trường tương ứng cột `patient_id`.
         contactType:
           type: string
           enum:
@@ -24064,24 +24059,23 @@ components:
         isVerified:
           type: boolean
           description: Trường tương ứng cột `is_verified`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
       required:
-        - patientId
         - contactType
         - contactValue
     CreatePatientEmergencyContactsRequest:
       type: object
       additionalProperties: false
       properties:
-        patientId:
-          type: string
-          format: uuid
-          description: Trường tương ứng cột `patient_id`.
         fullName:
           type: string
           maxLength: 200
           description: Trường tương ứng cột `full_name`.
         relationship:
-          type: string
+          type: [string, 'null']
           maxLength: 80
           description: Trường tương ứng cột `relationship`.
         phone:
@@ -24089,10 +24083,13 @@ components:
           maxLength: 30
           description: Trường tương ứng cột `phone`.
         note:
-          type: string
+          type: [string, 'null']
           description: Trường tương ứng cột `note`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
       required:
-        - patientId
         - fullName
         - phone
     CreatePatientsRequest:
@@ -24102,9 +24099,9 @@ components:
         patientCode:
           type: string
           maxLength: 40
-          description: Trường tương ứng cột `patient_code`.
+          description: Mã bệnh nhân tùy chọn. Service sinh mã unique khi không truyền hoặc truyền chuỗi rỗng.
         userId:
-          type: string
+          type: [string, 'null']
           format: uuid
           description: External reference to Identity & Access Service; nullable for walk-in patients.
         firstName:
@@ -24112,7 +24109,7 @@ components:
           maxLength: 100
           description: Trường tương ứng cột `first_name`.
         middleName:
-          type: string
+          type: [string, 'null']
           maxLength: 100
           description: Trường tương ứng cột `middle_name`.
         lastName:
@@ -24120,7 +24117,7 @@ components:
           maxLength: 100
           description: Trường tương ứng cột `last_name`.
         dateOfBirth:
-          type: string
+          type: [string, 'null']
           format: date
           description: Trường tương ứng cột `date_of_birth`.
         gender:
@@ -24139,10 +24136,13 @@ components:
             - PENDING_VERIFICATION
           description: Trường tương ứng cột `profile_status`.
         note:
-          type: string
+          type: [string, 'null']
           description: Trường tương ứng cột `note`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
       required:
-        - patientCode
         - firstName
         - lastName
     EmergencyContact:
@@ -24229,10 +24229,6 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
-        patientId:
-          type: string
-          format: uuid
-          description: Trường tương ứng cột `patient_id`.
         addressType:
           type: string
           enum:
@@ -24245,15 +24241,15 @@ components:
           maxLength: 255
           description: Trường tương ứng cột `address_line`.
         ward:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Trường tương ứng cột `ward`.
         district:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Trường tương ứng cột `district`.
         province:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Trường tương ứng cột `province`.
         country:
@@ -24263,21 +24259,15 @@ components:
         isPrimary:
           type: boolean
           description: Trường tương ứng cột `is_primary`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
     PatchPatientContactsRequest:
       type: object
       additionalProperties: false
       minProperties: 1
       properties:
-        patientId:
-          type: string
-          format: uuid
-          description: Trường tương ứng cột `patient_id`.
-        contactType:
-          type: string
-          enum:
-            - PHONE
-            - EMAIL
-          description: Trường tương ứng cột `contact_type`.
         contactValue:
           type: string
           maxLength: 255
@@ -24288,21 +24278,21 @@ components:
         isVerified:
           type: boolean
           description: Trường tương ứng cột `is_verified`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
     PatchPatientEmergencyContactsRequest:
       type: object
       additionalProperties: false
       minProperties: 1
       properties:
-        patientId:
-          type: string
-          format: uuid
-          description: Trường tương ứng cột `patient_id`.
         fullName:
           type: string
           maxLength: 200
           description: Trường tương ứng cột `full_name`.
         relationship:
-          type: string
+          type: [string, 'null']
           maxLength: 80
           description: Trường tương ứng cột `relationship`.
         phone:
@@ -24310,8 +24300,12 @@ components:
           maxLength: 30
           description: Trường tương ứng cột `phone`.
         note:
-          type: string
+          type: [string, 'null']
           description: Trường tương ứng cột `note`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
     PatchPatientsRequest:
       type: object
       additionalProperties: false
@@ -24322,7 +24316,7 @@ components:
           maxLength: 40
           description: Trường tương ứng cột `patient_code`.
         userId:
-          type: string
+          type: [string, 'null']
           format: uuid
           description: External reference to Identity & Access Service; nullable for walk-in patients.
         firstName:
@@ -24330,7 +24324,7 @@ components:
           maxLength: 100
           description: Trường tương ứng cột `first_name`.
         middleName:
-          type: string
+          type: [string, 'null']
           maxLength: 100
           description: Trường tương ứng cột `middle_name`.
         lastName:
@@ -24338,7 +24332,7 @@ components:
           maxLength: 100
           description: Trường tương ứng cột `last_name`.
         dateOfBirth:
-          type: string
+          type: [string, 'null']
           format: date
           description: Trường tương ứng cột `date_of_birth`.
         gender:
@@ -24357,8 +24351,12 @@ components:
             - PENDING_VERIFICATION
           description: Trường tương ứng cột `profile_status`.
         note:
-          type: string
+          type: [string, 'null']
           description: Trường tương ứng cột `note`.
+        reason:
+          type: string
+          maxLength: 500
+          description: Lý do thay đổi do caller cung cấp để ghi audit; bỏ trống thì service dùng lý do mặc định.
     Patient:
       $ref: '#/components/schemas/Patients'
     PatientAddress:
@@ -24387,15 +24385,15 @@ components:
           maxLength: 255
           description: Ánh xạ từ cột PostgreSQL `address_line`.
         ward:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Ánh xạ từ cột PostgreSQL `ward`.
         district:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Ánh xạ từ cột PostgreSQL `district`.
         province:
-          type: string
+          type: [string, 'null']
           maxLength: 120
           description: Ánh xạ từ cột PostgreSQL `province`.
         country:
@@ -24507,7 +24505,7 @@ components:
           maxLength: 200
           description: Ánh xạ từ cột PostgreSQL `full_name`.
         relationship:
-          type: string
+          type: [string, 'null']
           maxLength: 80
           description: Ánh xạ từ cột PostgreSQL `relationship`.
         phone:
@@ -24515,7 +24513,7 @@ components:
           maxLength: 30
           description: Ánh xạ từ cột PostgreSQL `phone`.
         note:
-          type: string
+          type: [string, 'null']
           description: Ánh xạ từ cột PostgreSQL `note`.
         createdAt:
           type: string
@@ -24551,7 +24549,7 @@ components:
           format: uuid
           description: Ánh xạ từ cột PostgreSQL `patient_id`. FK nội bộ tới `patients.patient_id`.
         actorUserId:
-          type: string
+          type: [string, 'null']
           format: uuid
           description: External IAM identifier.
         actionCode:
@@ -24559,15 +24557,15 @@ components:
           maxLength: 80
           description: Ánh xạ từ cột PostgreSQL `action_code`.
         beforeData:
-          type: object
+          type: [object, 'null']
           additionalProperties: true
           description: Ánh xạ từ cột PostgreSQL `before_data`.
         afterData:
-          type: object
+          type: [object, 'null']
           additionalProperties: true
           description: Ánh xạ từ cột PostgreSQL `after_data`.
         reason:
-          type: string
+          type: [string, 'null']
           description: Ánh xạ từ cột PostgreSQL `reason`.
         occurredAt:
           type: string
@@ -24601,7 +24599,7 @@ components:
           maxLength: 40
           description: Ánh xạ từ cột PostgreSQL `patient_code`.
         userId:
-          type: string
+          type: [string, 'null']
           format: uuid
           description: External reference to Identity & Access Service; nullable for walk-in patients.
         firstName:
@@ -24609,7 +24607,7 @@ components:
           maxLength: 100
           description: Ánh xạ từ cột PostgreSQL `first_name`.
         middleName:
-          type: string
+          type: [string, 'null']
           maxLength: 100
           description: Ánh xạ từ cột PostgreSQL `middle_name`.
         lastName:
@@ -24617,7 +24615,7 @@ components:
           maxLength: 100
           description: Ánh xạ từ cột PostgreSQL `last_name`.
         dateOfBirth:
-          type: string
+          type: [string, 'null']
           format: date
           description: Ánh xạ từ cột PostgreSQL `date_of_birth`.
         gender:
@@ -24636,14 +24634,14 @@ components:
             - PENDING_VERIFICATION
           description: Ánh xạ từ cột PostgreSQL `profile_status`.
         note:
-          type: string
+          type: [string, 'null']
           description: Ánh xạ từ cột PostgreSQL `note`.
         createdByUserId:
-          type: string
+          type: [string, 'null']
           format: uuid
           description: External IAM identifier.
         updatedByUserId:
-          type: string
+          type: [string, 'null']
           format: uuid
           description: External IAM identifier.
         createdAt:
