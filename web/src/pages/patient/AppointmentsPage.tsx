@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { appointmentsApi } from '@/api/endpoints/appointments';
-import { notificationsApi } from '@/api/endpoints/notifications';
 import type { Appointment, AppointmentStatus } from '@/api/types';
 import {
   Alert,
@@ -28,7 +27,7 @@ import {
   type DataTableColumn,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
-import { getNavItemsForRole } from '@/features/auth/roles';
+import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { usePageMeta } from '@/lib/seo';
 import './PatientPages.css';
@@ -41,6 +40,7 @@ const STATUS_META: Record<AppointmentStatus, { label: string; tone: BadgeTone }>
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
   CANCELLED: { label: 'Đã hủy', tone: 'danger' },
   NO_SHOW: { label: 'Vắng mặt (NO_SHOW)', tone: 'neutral' },
+  EXPIRED: { label: 'Quá hạn check-in', tone: 'neutral' },
 };
 
 function mapAppointmentActionError(err: unknown): string {
@@ -124,15 +124,10 @@ export function AppointmentsPage() {
     queryFn: () =>
       appointmentsApi.getSlotAvailability({
         doctorId: rescheduleTarget!.doctorId,
-        date: rescheduleDate,
+        fromDate: rescheduleDate,
+        toDate: rescheduleDate,
       }),
     enabled: Boolean(rescheduleTarget && rescheduleDate),
-  });
-
-  const notificationsQuery = useQuery({
-    queryKey: ['notifications', 'me'],
-    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 10 }),
-    enabled: Boolean(user),
   });
 
   const rescheduleMutation = useMutation({
@@ -142,10 +137,7 @@ export function AppointmentsPage() {
         throw new Error('Missing slot');
       }
       return appointmentsApi.rescheduleAppointment(rescheduleTarget.id, {
-        slotId: slot.slotId,
-        scheduledDate: slot.date,
-        startTime: slot.startTime,
-        endTime: slot.endTime,
+        newSlotId: slot.slotId,
         reason: rescheduleReason.trim() || undefined,
       });
     },
@@ -184,8 +176,6 @@ export function AppointmentsPage() {
 
   const navItems = getNavItemsForRole(user, location.pathname);
   const isPatient = user.roles.includes('PATIENT');
-  const unreadCount = (notificationsQuery.data?.items ?? []).filter((n) => !n.isRead).length;
-
   const handleLogout = async () => {
     await logout();
     navigate('/login', { replace: true });
@@ -221,7 +211,8 @@ export function AppointmentsPage() {
     {
       key: 'time',
       header: 'Ngày & Giờ',
-      render: (row) => `${row.scheduledDate} · ${row.startTime} – ${row.endTime}`,
+      render: (row) =>
+        `${row.scheduledDate} · ${row.startTime}${row.endTime ? ` – ${row.endTime}` : ''}`,
     },
     {
       key: 'doctor',
@@ -264,19 +255,8 @@ export function AppointmentsPage() {
     },
   ];
 
-  const headerActions = (
-    <div className="patient-header-actions">
-      {isPatient && (
-        <StatusBadge
-          label={`Thông báo (${unreadCount})`}
-          tone={unreadCount > 0 ? 'warning' : 'neutral'}
-        />
-      )}
-      <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
-    </div>
+  const realtimeBadge = (
+    <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
   );
 
   const isForbiddenError =
@@ -456,8 +436,11 @@ export function AppointmentsPage() {
                     <div className="patient-modal-details__row">
                       <span>Thời gian</span>
                       <strong>
-                        {detailQuery.data.data.scheduledDate} · {detailQuery.data.data.startTime} –{' '}
-                        {detailQuery.data.data.endTime}
+                        {detailQuery.data.data.scheduledDate} ·{' '}
+                        {detailQuery.data.data.startTime}
+                        {detailQuery.data.data.endTime
+                          ? ` – ${detailQuery.data.data.endTime}`
+                          : ''}
                       </strong>
                     </div>
                     <div className="patient-modal-details__row">
@@ -620,14 +603,26 @@ export function AppointmentsPage() {
 
   if (isPatient) {
     return (
-      <PatientShell navItems={navItems} headerRight={headerActions}>
+      <PatientShell
+        navItems={navItems}
+        user={user}
+        onLogout={handleLogout}
+        headerRight={<div className="patient-header-actions">{realtimeBadge}</div>}
+      >
         {content}
       </PatientShell>
     );
   }
 
   return (
-    <StaffShell roleLabel={user.roles.join(', ')} navItems={navItems} topbarRight={headerActions}>
+    <StaffShell
+      roleLabel={getStaffRoleLabel(user)}
+      pageTitle="Danh sách lịch hẹn"
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      topbarRight={realtimeBadge}
+    >
       {content}
     </StaffShell>
   );

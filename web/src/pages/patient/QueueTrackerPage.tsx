@@ -3,7 +3,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { queueApi } from '@/api/endpoints/queue';
-import { notificationsApi } from '@/api/endpoints/notifications';
 import type { QueueTicketStatus } from '@/api/types';
 import {
   Alert,
@@ -32,7 +31,9 @@ const STATUS_LABEL: Record<QueueTicketStatus, { label: string; tone: BadgeTone }
   CALLED: { label: 'Đã gọi số', tone: 'warning' },
   IN_PROGRESS: { label: 'Đang khám', tone: 'success' },
   COMPLETED: { label: 'Hoàn tất', tone: 'success' },
+  LATE: { label: 'Đến trễ', tone: 'warning' },
   NO_SHOW: { label: 'Vắng mặt', tone: 'danger' },
+  TRANSFERRED: { label: 'Chuyển tuyến', tone: 'neutral' },
   CANCELLED: { label: 'Đã hủy', tone: 'neutral' },
 };
 
@@ -72,12 +73,6 @@ export function QueueTrackerPage() {
     enabled: Boolean(activeTicketFromList?.queueTicketId),
   });
 
-  const notificationsQuery = useQuery({
-    queryKey: ['notifications', 'me'],
-    queryFn: () => notificationsApi.listMyNotifications({ page: 1, pageSize: 10 }),
-    enabled: Boolean(user),
-  });
-
   const ticket = detailQuery.data?.data ?? activeTicketFromList;
 
   // Notify via Toast + Badge when ticket transitions to CALLED without auto-navigating
@@ -100,7 +95,6 @@ export function QueueTrackerPage() {
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, location.pathname);
-  const unreadCount = (notificationsQuery.data?.items ?? []).filter((n) => !n.isRead).length;
 
   const handleLogout = async () => {
     await logout();
@@ -117,14 +111,7 @@ export function QueueTrackerPage() {
 
   const headerRight = (
     <div className="patient-header-actions">
-      <StatusBadge
-        label={`Thông báo (${unreadCount})`}
-        tone={unreadCount > 0 ? 'warning' : 'neutral'}
-      />
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
@@ -143,7 +130,13 @@ export function QueueTrackerPage() {
   const currentIdx = ticket ? TIMELINE_STEPS.findIndex((s) => s.status === ticket.status) : -1;
 
   return (
-    <PatientShell navItems={navItems} headerRight={headerRight} banner={banner}>
+    <PatientShell
+      navItems={navItems}
+      user={user}
+      onLogout={handleLogout}
+      headerRight={headerRight}
+      banner={banner}
+    >
       <PageHeader
         title="Theo dõi số thứ tự"
         subtitle="Vị trí và thời gian chờ được đồng bộ trực tiếp từ hệ thống hàng đợi"

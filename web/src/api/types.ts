@@ -82,6 +82,29 @@ export interface Doctor {
   status: 'ACTIVE' | 'INACTIVE';
 }
 
+export interface Room {
+  roomId: string;
+  branchId: string;
+  roomCode: string;
+  roomName: string;
+  floorLabel?: string;
+  roomType?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export type DoctorOperationalState = 'AVAILABLE' | 'BUSY' | 'ON_BREAK' | 'OFFLINE';
+
+export interface DoctorOperationalStatus {
+  doctorId: string;
+  branchId?: string | null;
+  roomId?: string | null;
+  state: DoctorOperationalState;
+  currentQueueTicketId?: string | null;
+  note?: string | null;
+  updatedByUserId?: string | null;
+  updatedAt: string;
+}
+
 export interface MedicalService {
   id: string;
   code: string;
@@ -104,6 +127,197 @@ export interface ProviderAvailabilitySlot {
   availableSlots: number;
   totalSlots: number;
   status: 'OPEN' | 'FULL' | 'CLOSED';
+}
+
+export interface DoctorSpecialty {
+  doctorId: string;
+  specialtyId: string;
+  isPrimary: boolean;
+}
+
+/**
+ * Contract DTOs from `api-contract/api-contract.yaml` (Provider `Hospital resources`).
+ * The UI keeps its own view models above; map DTOs at the API layer.
+ */
+export interface HospitalDto {
+  hospitalId?: string;
+  hospitalCode: string;
+  hospitalName: string;
+  phone?: string;
+  email?: string;
+  website?: string;
+  description?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface BranchDto {
+  branchId?: string;
+  hospitalId: string;
+  branchCode: string;
+  branchName: string;
+  addressLine?: string;
+  ward?: string;
+  district?: string;
+  province?: string;
+  country: string;
+  phone?: string;
+  openingHours: Record<string, unknown>;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SpecialtyDto {
+  specialtyId?: string;
+  specialtyCode: string;
+  specialtyName: string;
+  description?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DoctorDto {
+  doctorId?: string;
+  userId?: string;
+  doctorCode: string;
+  licenseNumber?: string;
+  firstName: string;
+  lastName: string;
+  displayName?: string;
+  academicTitle?: string;
+  qualification?: string;
+  biography?: string;
+  avatarUrl?: string;
+  workStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface DoctorSpecialtyDto {
+  doctorId: string;
+  specialtyId: string;
+  isPrimary: boolean;
+  createdAt?: string;
+}
+
+export interface MedicalServiceDto {
+  medicalServiceId?: string;
+  serviceCode: string;
+  specialtyId?: string;
+  serviceName: string;
+  serviceType: string;
+  description?: string;
+  defaultDurationMinutes?: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RoomDto {
+  roomId?: string;
+  branchId: string;
+  roomCode: string;
+  roomName: string;
+  floorLabel?: string;
+  roomType?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type DoctorScheduleStatus = 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+export type DoctorLeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface DoctorSchedule {
+  scheduleId: string;
+  doctorId: string;
+  specialtyId?: string;
+  branchId: string;
+  roomId?: string;
+  shiftId?: string;
+  startsAt: string; // ISO date-time UTC
+  endsAt: string; // ISO date-time UTC
+  status: DoctorScheduleStatus;
+  publishedAt?: string;
+}
+
+export interface DoctorLeave {
+  leaveId: string;
+  doctorId: string;
+  startsAt: string;
+  endsAt: string;
+  reason?: string;
+  status: DoctorLeaveStatus;
+  requestedByUserId?: string;
+  reviewedByUserId?: string;
+  reviewedAt?: string;
+}
+
+export interface CreateDoctorScheduleRequest {
+  doctorId: string;
+  specialtyId: string;
+  branchId: string;
+  roomId?: string;
+  shiftId?: string;
+  startsAt: string;
+  endsAt: string;
+  status?: DoctorScheduleStatus;
+}
+
+export interface PatchDoctorScheduleRequest {
+  doctorId?: string;
+  specialtyId?: string;
+  branchId?: string;
+  roomId?: string;
+  shiftId?: string;
+  startsAt?: string;
+  endsAt?: string;
+  status?: DoctorScheduleStatus;
+}
+
+export interface CreateDoctorLeaveRequest {
+  doctorId: string;
+  startsAt: string;
+  endsAt: string;
+  reason?: string;
+  status?: 'PENDING';
+}
+
+export interface PatchDoctorLeaveRequest {
+  doctorId?: string;
+  startsAt?: string;
+  endsAt?: string;
+  reason?: string;
+  status?: DoctorLeaveStatus;
+}
+
+export interface LeaveDecisionRequest {
+  decision: 'APPROVED' | 'REJECTED';
+  reason?: string;
+}
+
+export interface WorkShift {
+  shiftId: string;
+  branchId: string;
+  shiftCode: string;
+  shiftName: string;
+  startsAtTime: string;
+  endsAtTime: string;
+  slotDurationMinutes?: number;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt?: string;
+}
+
+export interface Holiday {
+  holidayId: string;
+  branchId?: string | null;
+  holidayDate: string;
+  name: string;
+  description?: string;
+  status: 'ACTIVE' | 'INACTIVE';
 }
 
 export interface PatientProfile {
@@ -193,23 +407,79 @@ export type AppointmentStatus =
   | 'IN_PROGRESS'
   | 'COMPLETED'
   | 'CANCELLED'
-  | 'NO_SHOW';
+  | 'NO_SHOW'
+  | 'EXPIRED';
 
+/**
+ * UI view model derived from the contract `Appointment`.
+ * `scheduledDate`/`startTime`/`endTime` are display helpers, not wire fields.
+ * Name fields are optional demo enrichment (the contract returns ids only).
+ */
 export interface Appointment {
   id: string;
+  appointmentCode?: string;
   patientId: string;
   patientName?: string;
   doctorId: string;
   doctorName?: string;
+  specialtyId?: string | null;
   specialtyName?: string;
   branchId: string;
   branchName?: string;
+  roomId?: string | null;
   roomName?: string;
-  scheduledDate: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
+  slotId?: string;
+  scheduledAt?: string; // ISO 8601
+  scheduledDate: string; // YYYY-MM-DD (ICT)
+  startTime: string; // HH:mm (ICT)
+  endTime?: string; // HH:mm (ICT) — not part of the contract
+  source?: 'ONLINE' | 'RECEPTION';
   reason?: string;
   status: AppointmentStatus;
+  queueTicketId?: string | null;
+}
+
+/** Contract `Appointment` DTO. */
+export interface AppointmentDto {
+  appointmentId: string;
+  appointmentCode: string;
+  patientId: string;
+  doctorId: string;
+  branchId: string;
+  roomId?: string | null;
+  specialtyId?: string | null;
+  slotId: string;
+  source: 'ONLINE' | 'RECEPTION';
+  status: AppointmentStatus;
+  scheduledAt: string;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
+  queueTicketId?: string | null;
+  createdByUserId?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  /** Demo/mock enrichment only; the contract does not return these. */
+  patientName?: string;
+  doctorName?: string;
+  specialtyName?: string;
+  branchName?: string;
+  roomName?: string;
+  endTime?: string;
+  reason?: string;
+}
+
+/** Contract `AppointmentHistory` DTO. */
+export interface AppointmentHistoryDto {
+  historyId: string;
+  appointmentId: string;
+  actionCode: string;
+  fromStatus?: string | null;
+  toStatus: string;
+  reason?: string | null;
+  actorUserId?: string | null;
+  occurredAt: string;
 }
 
 export interface AppointmentHistoryEntry {
@@ -224,10 +494,7 @@ export interface AppointmentHistoryEntry {
 }
 
 export interface RescheduleAppointmentRequest {
-  slotId: string;
-  scheduledDate: string;
-  startTime: string;
-  endTime: string;
+  newSlotId: string;
   reason?: string;
 }
 
@@ -235,34 +502,166 @@ export interface CancelAppointmentRequest {
   reason: string;
 }
 
+export type QueueTicketSource = 'APPOINTMENT' | 'WALK_IN';
+
 export type QueueTicketStatus =
   | 'WAITING'
   | 'CALLED'
   | 'IN_PROGRESS'
   | 'COMPLETED'
+  | 'LATE'
   | 'NO_SHOW'
+  | 'TRANSFERRED'
   | 'CANCELLED';
 
 export interface QueueTicket {
   queueTicketId: string;
+  appointmentId?: string | null;
   patientId: string;
+  doctorId?: string;
+  branchId?: string;
+  source?: QueueTicketSource;
   ticketCode: string;
   ticketNumber: number;
   priorityScore?: number;
+  roomId?: string | null;
   roomName?: string;
   doctorName?: string;
   status: QueueTicketStatus;
   position: number | null;
   estimatedWaitMinutes: number | null;
   checkedInAt: string;
+  calledAt?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
 }
 
+export interface CallNextQueueTicketRequest {
+  roomId?: string;
+}
+
+export interface SetDoctorOperationalStatusRequest {
+  state: DoctorOperationalState;
+  roomId?: string;
+  note?: string;
+}
+
+export interface QueueTicketEvent {
+  queueEventId: string;
+  queueTicketId: string;
+  eventType: string;
+  fromStatus?: QueueTicketStatus;
+  toStatus?: QueueTicketStatus;
+  actorUserId?: string;
+  reason?: string;
+  occurredAt: string;
+}
+
+export interface QueueAssignment {
+  assignmentId: string;
+  doctorId: string;
+  roomId?: string;
+  assignedByUserId?: string;
+  assignedAt: string;
+  unassignedAt?: string;
+  reason?: string;
+}
+
+export interface DispatchQueueTicketRequest {
+  doctorId: string;
+  roomId?: string;
+}
+
+export interface TransferQueueTicketRequest {
+  toDoctorId: string;
+  toRoomId?: string;
+  reason: string;
+}
+
+export interface ReprioritizeQueueTicketRequest {
+  priorityScore: number;
+  reason: string;
+}
+
+export type CheckInMethod = 'ONLINE' | 'RECEPTION' | 'SELF_SERVICE';
+export type ArrivalType = 'ON_TIME' | 'LATE_WITHIN_GRACE';
+
+export interface CheckIn {
+  checkInId: string;
+  appointmentId: string;
+  patientId: string;
+  checkedInAt: string;
+  checkInMethod: CheckInMethod;
+  arrivalType: ArrivalType;
+  queueTicket: QueueTicket;
+  createdAt?: string;
+}
+
+export interface CheckInRequest {
+  appointmentId: string;
+  checkInMethod?: CheckInMethod;
+}
+
+export interface ReasonRequest {
+  reason?: string;
+}
+
+export interface CreateWalkInRequest {
+  patientId: string;
+  branchId: string;
+  specialtyId?: string;
+  requestedDoctorId?: string;
+  reason?: string;
+}
+
+export interface WalkInTicket {
+  walkInTicketId: string;
+  patientId: string;
+  branchId: string;
+  specialtyId?: string | null;
+  requestedDoctorId?: string | null;
+  reason?: string | null;
+  queueTicket: QueueTicket;
+}
+
+/** Contract DTO for `Notification` in api-contract.yaml. */
+export interface NotificationDto {
+  notificationId: string;
+  notificationType: string;
+  title: string;
+  body: string;
+  deepLink: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface PagedNotificationsEnvelope {
+  data: {
+    items: NotificationDto[];
+    page: number;
+    pageSize: number;
+    total: number;
+  };
+  requestId: string;
+}
+
+export interface NotificationEnvelope {
+  data: NotificationDto;
+  requestId: string;
+}
+
+export interface MarkAllReadEnvelope {
+  data: { updatedCount: number };
+  requestId: string;
+}
+
+/** UI view model: flattened from the contract DTO for existing components. */
 export interface AppNotification {
   id: string;
-  recipientUserId: string;
+  type: string;
   title: string;
   message: string;
-  type: string;
+  deepLink: string | null;
   isRead: boolean;
   createdAt: string;
 }
@@ -289,14 +688,93 @@ export interface UpdateNotificationPreferencesRequest {
 
 export interface PublishedEncounter {
   id: string;
+  encounterCode?: string;
   patientId: string;
+  patientName?: string;
+  doctorId?: string;
   doctorName: string;
+  branchId?: string;
   specialtyName?: string;
+  appointmentId?: string | null;
+  queueTicketId?: string | null;
+  ticketCode?: string;
   visitDate: string; // YYYY-MM-DD
+  chiefComplaint?: string;
   summary?: string;
   diagnosis?: string;
-  status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS';
+  status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS' | 'COMPLETED';
   publishedAt: string;
+}
+
+export interface CreateEncounterRequest {
+  patientId: string;
+  doctorId?: string;
+  branchId?: string;
+  appointmentId?: string;
+  queueTicketId?: string;
+  chiefComplaint?: string;
+  summary?: string;
+}
+
+export interface UpdateEncounterRequest {
+  chiefComplaint?: string;
+  summary?: string;
+  diagnosis?: string;
+}
+
+export interface EncounterSymptom {
+  symptomId: string;
+  encounterId: string;
+  symptomName: string;
+  durationText?: string;
+  severity?: 'MILD' | 'MODERATE' | 'SEVERE';
+  description?: string;
+  recordedAt: string;
+}
+
+export interface CreateEncounterSymptomRequest {
+  symptomName: string;
+  durationText?: string;
+  severity?: 'MILD' | 'MODERATE' | 'SEVERE';
+  description?: string;
+}
+
+export type UpdateEncounterSymptomRequest = Partial<CreateEncounterSymptomRequest>;
+
+export interface EncounterFinding {
+  findingId: string;
+  encounterId: string;
+  findingArea: string;
+  findingSummary: string;
+  vitalSigns?: string;
+  recordedAt: string;
+}
+
+export interface CreateEncounterFindingRequest {
+  findingArea: string;
+  findingSummary: string;
+  vitalSigns?: string;
+}
+
+export type UpdateEncounterFindingRequest = Partial<CreateEncounterFindingRequest>;
+
+export interface EncounterNote {
+  noteId: string;
+  encounterId: string;
+  noteType: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  content: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CreateEncounterNoteRequest {
+  noteType?: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  content: string;
+}
+
+export interface UpdateEncounterNoteRequest {
+  noteType?: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  content?: string;
 }
 
 export interface EncounterDiagnosis {
@@ -309,6 +787,28 @@ export interface EncounterDiagnosis {
   diagnosedAt: string;
 }
 
+export interface CreateEncounterDiagnosisRequest {
+  diagnosisCode?: string;
+  diagnosisName: string;
+  diagnosisKind: 'PRIMARY' | 'SECONDARY';
+  notes?: string;
+}
+
+export type UpdateEncounterDiagnosisRequest = Partial<CreateEncounterDiagnosisRequest>;
+
+export interface TestCatalogItem {
+  testCatalogId: string;
+  testCode: string;
+  testName: string;
+  category: string;
+  unit?: string;
+  referenceRange?: string;
+  estimatedMinutes?: number;
+  priceAmount: number;
+  currency?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
 export interface TestOrder {
   testOrderId: string;
   encounterId: string;
@@ -319,13 +819,34 @@ export interface TestOrder {
   completedAt?: string;
 }
 
+export interface CreateTestOrderRequest {
+  clinicalIndication?: string;
+}
+
+export interface UpdateTestOrderRequest {
+  status?: 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  clinicalIndication?: string;
+}
+
 export interface TestOrderItem {
   testOrderItemId: string;
   testOrderId: string;
+  testCatalogId?: string;
   testCodeSnapshot?: string;
   testNameSnapshot: string;
+  unitSnapshot?: string;
+  referenceRangeSnapshot?: string;
+  priceSnapshot?: number;
   status: 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
   createdAt?: string;
+}
+
+export interface CreateTestOrderItemRequest {
+  testCatalogId: string;
+}
+
+export interface ChangeTestOrderItemStatusRequest {
+  status: 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 }
 
 export interface TestResult {
@@ -345,6 +866,47 @@ export interface TestResult {
   sourceSystem: string;
 }
 
+export interface CreateTestResultRequest {
+  resultStatus?: 'PENDING' | 'PRELIMINARY';
+  resultSummary?: string;
+  resultData: {
+    value?: string | number;
+    unit?: string;
+    referenceRange?: string;
+    flag?: 'NORMAL' | 'HIGH' | 'LOW';
+  };
+}
+
+export interface UpdateTestResultRequest {
+  resultSummary?: string;
+  resultData?: {
+    value?: string | number;
+    unit?: string;
+    referenceRange?: string;
+    flag?: 'NORMAL' | 'HIGH' | 'LOW';
+  };
+}
+
+export interface VerifyTestResultRequest {
+  confirm: boolean;
+}
+
+export interface DiagnosticFile {
+  fileId: string;
+  testResultId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  fileUrl?: string;
+  uploadedAt: string;
+}
+
+export interface CreateDiagnosticFileRequest {
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+}
+
 export interface Prescription {
   prescriptionId: string;
   encounterId: string;
@@ -352,6 +914,14 @@ export interface Prescription {
   status: 'DRAFT' | 'ISSUED' | 'CANCELLED';
   instructions?: string;
   issuedAt?: string;
+}
+
+export interface CreatePrescriptionRequest {
+  instructions?: string;
+}
+
+export interface UpdatePrescriptionRequest {
+  instructions?: string;
 }
 
 export interface PrescriptionItem {
@@ -368,42 +938,135 @@ export interface PrescriptionItem {
   usageInstruction?: string;
 }
 
+export interface CreatePrescriptionItemRequest {
+  medicationCode?: string;
+  medicationName: string;
+  strength?: string;
+  dosage?: string;
+  route?: string;
+  frequency?: string;
+  durationDays?: number;
+  quantity?: number;
+  usageInstruction?: string;
+}
+
+export type UpdatePrescriptionItemRequest = Partial<CreatePrescriptionItemRequest>;
+
 export interface FollowUpRecommendation {
   followUpId: string;
   encounterId: string;
   recommendedDate?: string;
   recommendedAfterDays?: number;
+  specialtyId?: string;
+  specialtyName?: string;
   instructions?: string;
   createdAt?: string;
+}
+
+export interface CreateFollowUpRequest {
+  recommendedDate?: string;
+  recommendedAfterDays?: number;
+  specialtyId?: string;
+  specialtyName?: string;
+  instructions?: string;
+}
+
+export type UpdateFollowUpRequest = Partial<CreateFollowUpRequest>;
+
+export interface MedicalRecordVersion {
+  versionId: string;
+  encounterId: string;
+  versionNumber: number;
+  status: 'PUBLISHED';
+  summarySnapshot?: string;
+  diagnosisSnapshot?: string;
+  publishedByUserId?: string;
+  publishedByName?: string;
+  publishedAt: string;
+}
+
+export interface ClinicalAuditLog {
+  auditId: string;
+  encounterId: string;
+  action: 'COMPLETE' | 'PUBLISH' | 'UPDATE';
+  actorUserId: string;
+  actorName: string;
+  actorRole: string;
+  occurredAt: string;
+  detail?: string;
+}
+
+export interface EncounterChecklistItem {
+  key: string;
+  label: string;
+  description: string;
+  passed: boolean;
+}
+
+export interface EncounterSummary {
+  encounter: PublishedEncounter;
+  symptomsCount: number;
+  findingsCount: number;
+  diagnosesCount: number;
+  notesCount: number;
+  prescriptionsCount: number;
+  testOrdersCount: number;
+  primaryDiagnosis?: string;
+  nextVersionNumber: number;
+  canComplete: boolean;
+  canPublish: boolean;
+  checklist: EncounterChecklistItem[];
 }
 
 export interface SlotAvailabilityItem {
   slotId: string;
   doctorId: string;
   branchId: string;
-  date: string; // YYYY-MM-DD
-  startTime: string; // HH:mm
-  endTime: string; // HH:mm
+  roomId?: string | null;
+  date: string; // YYYY-MM-DD (ICT)
+  startTime: string; // HH:mm (ICT)
+  endTime: string; // HH:mm (ICT)
   remaining: number;
   status: 'AVAILABLE' | 'HELD' | 'BOOKED' | 'UNAVAILABLE';
   priceVnd?: number;
 }
 
+/** Contract `AvailableSlot` DTO. */
+export interface AvailableSlotDto {
+  slotId: string;
+  roomId?: string | null;
+  startsAt: string;
+  endsAt: string;
+  remainingCapacity: number;
+}
+
+/** Contract `SlotAvailability` DTO (grouped by date/branch/doctor/specialty). */
+export interface SlotAvailabilityDto {
+  date: string;
+  branchId: string;
+  doctorId: string;
+  specialtyId?: string | null;
+  slots: AvailableSlotDto[];
+}
+
 export interface SlotReservation {
   reservationId: string;
   slotId: string;
-  doctorId: string;
-  date: string;
-  startTime: string;
-  endTime: string;
+  patientId: string;
+  status: 'HELD' | 'CONVERTED' | 'EXPIRED' | 'RELEASED';
+  reservedAt?: string;
   expiresAt: string; // ISO timestamp
-  status: 'HELD' | 'CONVERTED' | 'EXPIRED';
+  appointmentId?: string | null;
+  // Trường hiển thị phụ do mock trả kèm để UI không phải join lại slot.
+  doctorId?: string;
+  date?: string;
+  startTime?: string;
+  endTime?: string;
 }
 
 export interface CreateSlotReservationRequest {
   slotId: string;
-  doctorId: string;
-  date: string;
+  patientId: string;
 }
 
 export interface ConvertSlotReservationRequest {
@@ -411,11 +1074,208 @@ export interface ConvertSlotReservationRequest {
 }
 
 export interface CreateAppointmentRequest {
+  slotId: string;
+  patientId: string;
+  reservationId?: string;
+  source?: 'ONLINE' | 'RECEPTION';
+  note?: string;
+}
+
+export type IamUserStatus = 'PENDING' | 'ACTIVE' | 'LOCKED' | 'DISABLED';
+export type IamDataScope = 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL';
+
+export interface IamUserRecord {
+  userId: string;
+  username: string;
+  email: string;
+  fullName: string;
+  phone?: string | null;
+  roles: UserRole[];
+  dataScope: IamDataScope;
+  permissions: string[];
+  status: IamUserStatus;
+  lastLoginAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IamUserSession {
+  sessionId: string;
+  userId: string;
+  clientLabel: string;
+  ipMasked: string;
+  createdAt: string;
+  lastActiveAt: string;
+  status: 'ACTIVE' | 'REVOKED';
+}
+
+export interface IdentityAuditLog {
+  id: string;
+  occurredAt: string;
+  actorUserId: string;
+  actorEmail: string;
+  targetUserId?: string;
+  targetEmail?: string;
+  action: 'SET_USER_STATUS' | 'REVOKE_SESSION' | 'LOGIN_SUCCESS';
+  detail: string;
+}
+
+export interface DoctorAssignment {
+  id: string;
   doctorId: string;
   branchId: string;
-  specialtyId?: string;
-  scheduledDate: string;
-  startTime: string;
-  endTime: string;
-  reason?: string;
+  roomId: string;
+  specialtyId: string;
+  shiftLabel?: string;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface ServicePrice {
+  id: string;
+  medicalServiceId: string;
+  version: number;
+  priceVnd: number;
+  effectiveFrom: string;
+  effectiveTo?: string | null;
+  status: 'ACTIVE' | 'ARCHIVED';
+  createdAt: string;
+}
+
+export interface BookingPolicy {
+  policyId: string;
+  policyName: string;
+  policyType: string;
+  maxAdvanceBookingDays: number;
+  maxAdvanceCheckinDays: number;
+  minAdvanceBookingDays: number;
+  cancellationWindowMinutes: number;
+  noShowThresholdMinutes: number;
+  allowOnlineCancellation: boolean;
+  allowOnlineReschedule: boolean;
+  defaultSlotDurationMinutes: number;
+  defaultSlotCapacity: number;
+  reservationHoldMinutes?: number;
+  version?: number;
+  updatedAt?: string;
+}
+
+export interface UpdateBookingPolicyRequest {
+  maxAdvanceBookingDays: number;
+  maxAdvanceCheckinDays: number;
+  minAdvanceBookingDays: number;
+  cancellationWindowMinutes: number;
+  noShowThresholdMinutes: number;
+  allowOnlineCancellation: boolean;
+  allowOnlineReschedule: boolean;
+  defaultSlotDurationMinutes: number;
+  defaultSlotCapacity: number;
+  reservationHoldMinutes?: number;
+}
+
+export interface QueuePolicy {
+  policyId: string;
+  onTimePriorityScore: number;
+  latePriorityScore: number;
+  walkInPriorityScore: number;
+  gracePeriodMinutes: number;
+  averageConsultationMinutes: number;
+  priorityStrategy?: string;
+  version?: number;
+  updatedAt?: string;
+}
+
+export interface UpdateQueuePolicyRequest {
+  onTimePriorityScore: number;
+  latePriorityScore: number;
+  walkInPriorityScore: number;
+  gracePeriodMinutes: number;
+  averageConsultationMinutes: number;
+  priorityStrategy?: string;
+}
+
+export type NotificationChannelType = 'EMAIL' | 'SMS' | 'IN_APP';
+
+export interface NotificationChannelConfig {
+  notificationChannelId: string;
+  channelType: NotificationChannelType;
+  name: string;
+  providerLabel: string;
+  enabled: boolean;
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface NotificationTemplateConfig {
+  notificationTemplateId: string;
+  code: string;
+  name: string;
+  channelType: NotificationChannelType;
+  bodyTemplate: string;
+  variables: string[];
+  status: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface ReminderJob {
+  reminderJobId: string;
+  jobCode: string;
+  jobType: string;
+  notificationId: string;
+  scheduledAt: string;
+  status: 'SCHEDULED' | 'SENT' | 'RETRY' | 'CANCELLED';
+  channelType: NotificationChannelType;
+  targetLabel: string;
+}
+
+export interface ReminderAttempt {
+  attemptId: string;
+  reminderJobId: string;
+  attemptNumber: number;
+  status: 'SUCCESS' | 'FAILED' | 'RETRYING';
+  attemptedAt: string;
+  errorMessage?: string;
+}
+
+export interface NotificationDeliveryLog {
+  deliveryLogId: string;
+  notificationId: string;
+  channelType: NotificationChannelType;
+  attemptCount: number;
+  status: 'DELIVERED' | 'FAILED' | 'RETRYING';
+  errorMessage?: string;
+  lastAttemptAt: string;
+}
+
+export interface NotificationAuditLog {
+  id: string;
+  occurredAt: string;
+  actorUserId: string;
+  actorEmail: string;
+  action: string;
+  channelType?: string;
+  templateCode?: string;
+  detail: string;
+}
+
+export interface ServiceAuditLogEntry {
+  id: string;
+  occurredAt: string;
+  service: 'PROVIDER' | 'PATIENT' | 'SCHEDULING';
+  actorUserId: string;
+  actorLabel: string;
+  action: string;
+  branchId?: string | null;
+  resourceId?: string;
+  result: 'SUCCESS' | 'DENIED';
+  detail: string;
+}
+
+export interface ScheduleAffectedAppointment {
+  affectedId: string;
+  appointmentId: string;
+  scheduleId: string;
+  branchId: string;
+  doctorId: string;
+  changeType: 'CANCELLED' | 'LEAVE_APPROVED' | 'UPDATED';
+  scheduledAt: string;
+  detectedAt: string;
+  resolvedAt: string | null;
 }

@@ -1,4 +1,5 @@
-import { Component, type ReactNode } from 'react';
+import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { reportClientError } from '@/lib/telemetry';
 
 interface Props {
   children: ReactNode;
@@ -15,23 +16,23 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true };
   }
 
+  override componentDidCatch(error: Error, info: ErrorInfo): void {
+    reportClientError(error, {
+      boundary: 'root',
+      hasComponentStack: Boolean(info.componentStack),
+    });
+  }
+
   override render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <main style={{ padding: 'var(--space-8)', maxWidth: 640, margin: '0 auto' }}>
+        <main className="error-boundary-card" role="alert">
           <h1>Đã xảy ra lỗi giao diện</h1>
           <p>Vui lòng tải lại trang hoặc thử lại sau.</p>
           <button
             type="button"
+            className="error-boundary-btn"
             onClick={() => window.location.reload()}
-            style={{
-              padding: '8px 16px',
-              borderRadius: 'var(--radius-control)',
-              border: '1px solid var(--color-border)',
-              background: 'var(--color-primary)',
-              color: '#fff',
-              cursor: 'pointer',
-            }}
           >
             Tải lại trang
           </button>

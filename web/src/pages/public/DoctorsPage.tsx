@@ -1,18 +1,55 @@
+import { useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { catalogApi } from '@/api/endpoints/catalog';
 import {
+  Button,
   EmptyState,
   ErrorState,
   FormField,
   Input,
-  PageHeader,
+  Pagination,
   Select,
   Skeleton,
-  StatusBadge,
 } from '@/components';
 import { usePageMeta } from '@/lib/seo';
 import { PublicLayout } from '@/pages/public/PublicLayout';
+
+const PAGE_SIZE = 6;
+
+const TITLE_TOKENS = new Set([
+  'BS.',
+  'BS',
+  'ThS.',
+  'ThS',
+  'TS.',
+  'TS',
+  'GS.',
+  'GS',
+  'PGS.',
+  'PGS',
+  'CKI',
+  'CKII',
+  'BSCKI',
+  'BSCKII',
+]);
+
+function initialsOf(fullName: string): string {
+  const words = fullName
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word && !TITLE_TOKENS.has(word));
+
+  if (words.length === 0) return 'BS';
+  if (words.length === 1) {
+    const only = words[0] ?? '';
+    return only.slice(0, 2).toUpperCase() || 'BS';
+  }
+
+  const last = words[words.length - 1] ?? '';
+  const before = words[words.length - 2] ?? last;
+  return `${before.charAt(0)}${last.charAt(0)}`.toUpperCase();
+}
 
 export function DoctorsPage() {
   usePageMeta(
@@ -24,6 +61,8 @@ export function DoctorsPage() {
   const keyword = searchParams.get('keyword') ?? '';
   const specialtyId = searchParams.get('specialtyId') ?? '';
   const branchId = searchParams.get('branchId') ?? '';
+  const requestedPage = Math.max(1, Number(searchParams.get('page') ?? 1) || 1);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   const specialtiesQuery = useQuery({
     queryKey: ['catalog', 'specialties', 'filter'],
@@ -54,7 +93,13 @@ export function DoctorsPage() {
     } else {
       next.delete(key);
     }
+    if (key !== 'page') next.delete('page');
     setSearchParams(next, { replace: true });
+  };
+
+  const clearFilters = () => {
+    setSearchParams(new URLSearchParams(), { replace: true });
+    searchRef.current?.focus();
   };
 
   const specialties = (specialtiesQuery.data?.items ?? []).filter((s) => s.status === 'ACTIVE');
@@ -64,53 +109,105 @@ export function DoctorsPage() {
   const specialtyNameMap = new Map(specialties.map((s) => [s.id, s.name]));
   const branchNameMap = new Map(branches.map((b) => [b.id, b.name]));
 
+  const totalPages = Math.max(1, Math.ceil(activeDoctors.length / PAGE_SIZE));
+  const currentPage = Math.min(requestedPage, totalPages);
+  const pageDoctors = activeDoctors.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
   return (
     <PublicLayout>
-      <PageHeader
-        title="Đội ngũ bác sĩ"
-        subtitle="Lọc theo chuyên khoa, cơ sở phòng khám hoặc tên bác sĩ"
-      />
+      <nav className="public-breadcrumb" aria-label="Đường dẫn">
+        <Link to="/">Trang chủ</Link>
+        <span aria-hidden="true">›</span>
+        <span aria-current="page">Bác sĩ</span>
+      </nav>
 
-      <div className="public-filters">
-        <div className="public-filters__field">
-          <FormField id="doctor-keyword" label="Tìm theo tên bác sĩ">
-            <Input
-              id="doctor-keyword"
-              placeholder="Ví dụ: Nguyễn Minh An..."
-              value={keyword}
-              onChange={(e) => updateParam('keyword', e.target.value)}
-            />
-          </FormField>
+      <section className="public-page-hero" aria-labelledby="doctors-title">
+        <div className="public-page-hero__content">
+          <span className="public-page-hero__badge">Mạng lưới bác sĩ MediBook</span>
+          <h1 id="doctors-title" className="public-page-hero__title">
+            Đội ngũ bác sĩ
+          </h1>
+          <p className="public-page-hero__subtitle">
+            Lọc theo chuyên khoa, cơ sở phòng khám hoặc tên bác sĩ để chọn đúng người đồng hành
+            cùng bạn.
+          </p>
+        </div>
+        <div className="public-page-hero__trust">
+          <span className="public-page-hero__trust-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <path d="M12 3 5 6v6c0 4.5 3 7.7 7 9 4-1.3 7-4.5 7-9V6l-7-3Z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+          </span>
+          <span>Bác sĩ được xác thực chứng chỉ hành nghề và đang công tác tại MediBook</span>
+        </div>
+      </section>
+
+      <form className="public-filter-card" role="search" onSubmit={(e) => e.preventDefault()}>
+        <div className="public-filter-card__row">
+          <div className="public-search-field">
+            <span className="public-search-field__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="m16 16 4 4" />
+              </svg>
+            </span>
+            <FormField id="doctor-keyword" label="Tìm theo tên bác sĩ">
+              <Input
+                id="doctor-keyword"
+                ref={searchRef}
+                className="public-search-field__input"
+                placeholder="Ví dụ: Nguyễn Minh An..."
+                value={keyword}
+                onChange={(e) => updateParam('keyword', e.target.value)}
+              />
+            </FormField>
+          </div>
+
+          <div className="public-filter-select">
+            <FormField id="doctor-specialty" label="Chuyên khoa">
+              <Select
+                id="doctor-specialty"
+                value={specialtyId}
+                onChange={(e) => updateParam('specialtyId', e.target.value)}
+                options={specialties.map((s) => ({ value: s.id, label: s.name }))}
+                placeholder="Tất cả chuyên khoa"
+              />
+            </FormField>
+          </div>
+
+          <div className="public-filter-select">
+            <FormField id="doctor-branch" label="Cơ sở">
+              <Select
+                id="doctor-branch"
+                value={branchId}
+                onChange={(e) => updateParam('branchId', e.target.value)}
+                options={branches.map((b) => ({ value: b.id, label: b.name }))}
+                placeholder="Tất cả cơ sở"
+              />
+            </FormField>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            className="public-filter-card__reset"
+            onClick={clearFilters}
+          >
+            <span aria-hidden="true">↺</span> Xóa bộ lọc
+          </Button>
         </div>
 
-        <div className="public-filters__field">
-          <FormField id="doctor-specialty" label="Chuyên khoa">
-            <Select
-              id="doctor-specialty"
-              value={specialtyId}
-              onChange={(e) => updateParam('specialtyId', e.target.value)}
-              options={[
-                { value: '', label: 'Tất cả chuyên khoa' },
-                ...specialties.map((s) => ({ value: s.id, label: s.name })),
-              ]}
-            />
-          </FormField>
+        <div className="public-results-row">
+          <span className="public-results-row__count">
+            <span aria-hidden="true">≡</span> Hiển thị {pageDoctors.length} bác sĩ phù hợp
+          </span>
+          <span className="public-status-pill">
+            <i aria-hidden="true" />
+            Trạng thái: <strong>Đang công tác (ACTIVE)</strong>
+          </span>
         </div>
-
-        <div className="public-filters__field">
-          <FormField id="doctor-branch" label="Cơ sở">
-            <Select
-              id="doctor-branch"
-              value={branchId}
-              onChange={(e) => updateParam('branchId', e.target.value)}
-              options={[
-                { value: '', label: 'Tất cả cơ sở' },
-                ...branches.map((b) => ({ value: b.id, label: b.name })),
-              ]}
-            />
-          </FormField>
-        </div>
-      </div>
+      </form>
 
       {doctorsQuery.isLoading && <Skeleton height="160px" />}
 
@@ -128,41 +225,110 @@ export function DoctorsPage() {
         />
       )}
 
-      {doctorsQuery.isSuccess && activeDoctors.length > 0 && (
-        <div className="public-grid">
-          {activeDoctors.map((doc) => {
-            const specLabels = doc.specialtyIds
-              .map((id) => specialtyNameMap.get(id))
-              .filter(Boolean)
-              .join(', ');
-            const branchLabels = doc.branchIds
-              .map((id) => branchNameMap.get(id))
-              .filter(Boolean)
-              .join(', ');
+      {doctorsQuery.isSuccess && pageDoctors.length > 0 && (
+        <>
+          <div className="doctor-grid">
+            {pageDoctors.map((doc) => {
+              const specLinks = doc.specialtyIds
+                .map((id) => ({ id, name: specialtyNameMap.get(id) }))
+                .filter((item): item is { id: string; name: string } => Boolean(item.name));
+              const branchLabels = doc.branchIds
+                .map((id) => branchNameMap.get(id))
+                .filter(Boolean) as string[];
+              const isAvailable = doc.operationalStatus === 'AVAILABLE';
 
-            return (
-              <article key={doc.id} className="public-card">
-                <div className="public-card__body">
-                  <span className="public-card__code">{doc.title ?? 'Bác sĩ'}</span>
-                  <h2 className="public-card__title">{doc.fullName}</h2>
-                  {specLabels && <p className="public-card__meta">Chuyên khoa: {specLabels}</p>}
-                  {branchLabels && <p className="public-card__meta">Cơ sở: {branchLabels}</p>}
-                  <p className="public-card__desc">{doc.bio}</p>
-                </div>
-                <div className="public-card__actions">
-                  <StatusBadge
-                    label={doc.operationalStatus === 'AVAILABLE' ? 'Sẵn sàng' : 'Đang khám'}
-                    tone={doc.operationalStatus === 'AVAILABLE' ? 'success' : 'warning'}
-                  />
-                  <Link to={`/doctors/${doc.id}`} className="public-section__link">
-                    Xem lịch khám →
-                  </Link>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+              return (
+                <article key={doc.id} className="doctor-card">
+                  <div className="doctor-card__head">
+                    <span className="doctor-card__avatar" aria-hidden="true">
+                      {initialsOf(doc.fullName)}
+                    </span>
+                    <div className="doctor-card__heading-text">
+                      <span
+                        className={`doctor-card__status ${isAvailable ? '' : 'doctor-card__status--muted'}`.trim()}
+                      >
+                        <i aria-hidden="true" />
+                        {isAvailable ? 'Đang công tác' : 'Đang tiếp bệnh nhân'}
+                      </span>
+                      <h2 className="doctor-card__name">{doc.fullName}</h2>
+                      {doc.title && <p className="doctor-card__title">{doc.title}</p>}
+                    </div>
+                  </div>
+
+                  {specLinks.length > 0 && (
+                    <div className="doctor-card__tags">
+                      {specLinks.map((item) => (
+                        <Link
+                          key={item.id}
+                          to={`/doctors?specialtyId=${encodeURIComponent(item.id)}`}
+                          className="doctor-card__tag"
+                        >
+                          {item.name}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="doctor-card__bio">
+                    {doc.bio ?? 'Bác sĩ đang cập nhật giới thiệu chuyên môn.'}
+                  </p>
+
+                  <p className="doctor-card__meta">
+                    {[
+                      doc.experienceYears ? `${doc.experienceYears} năm kinh nghiệm` : null,
+                      branchLabels.length > 0 ? branchLabels.join(', ') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' • ') || 'Lịch khám cập nhật trực tuyến'}
+                  </p>
+
+                  <div className="doctor-card__actions">
+                    <Link to={`/doctors/${doc.id}`} className="doctor-card__profile">
+                      Xem hồ sơ
+                    </Link>
+                    <Link to={`/doctors/${doc.id}`} className="specialty-card__link specialty-card__link--primary">
+                      Xem lịch / Đặt lịch <span aria-hidden="true">→</span>
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <Pagination
+            page={currentPage}
+            pageSize={PAGE_SIZE}
+            total={activeDoctors.length}
+            onPageChange={(next) => updateParam('page', String(next))}
+            itemLabel="bác sĩ"
+            ariaLabel="Phân trang bác sĩ"
+          />
+        </>
       )}
+
+      <section className="public-support-banner" aria-label="Hỗ trợ chọn bác sĩ">
+        <span className="public-support-banner__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <path d="M4 12a8 8 0 1 1 8 8H8l-4 3v-5.5A7.7 7.7 0 0 1 4 12Z" />
+            <path d="M12 8v4M12 15h.01" />
+          </svg>
+        </span>
+        <div className="public-support-banner__text">
+          <strong>Chưa biết nên chọn bác sĩ nào?</strong>
+          <p>
+            Đội ngũ điều phối y tế hỗ trợ 24/7, giúp bạn chọn đúng bác sĩ theo triệu chứng và
+            chuyên khoa phù hợp.
+          </p>
+        </div>
+        <div className="public-support-banner__actions">
+          <a className="public-support-banner__phone" href="tel:19006868">
+            <span aria-hidden="true">☎</span> 1900 6868
+          </a>
+          <Link to="/patient/book" className="public-support-banner__cta">
+            Tư vấn trực tuyến
+          </Link>
+        </div>
+      </section>
     </PublicLayout>
   );
 }

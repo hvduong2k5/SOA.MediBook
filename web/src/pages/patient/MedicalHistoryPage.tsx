@@ -14,7 +14,6 @@ import type {
   TestResult,
 } from '@/api/types';
 import {
-  Button,
   EmptyState,
   ErrorState,
   PageHeader,
@@ -81,9 +80,6 @@ export function MedicalHistoryPage() {
   const headerRight = (
     <div className="patient-header-actions">
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
-      <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
-        Đăng xuất
-      </Button>
     </div>
   );
 
@@ -191,7 +187,7 @@ export function MedicalHistoryPage() {
   };
 
   return (
-    <PatientShell navItems={navItems} headerRight={headerRight}>
+    <PatientShell navItems={navItems} user={user} onLogout={handleLogout} headerRight={headerRight}>
       <PageHeader
         title="Lịch sử khám & kết quả"
         subtitle="Chỉ hiển thị hồ sơ đã được bác sĩ công bố"

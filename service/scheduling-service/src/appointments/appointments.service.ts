@@ -150,6 +150,7 @@ export class AppointmentsService {
         throw err;
       }
       await this.writeHistory(client, appointmentId, 'RESCHEDULED', row.status, row.status, dto.reason, principal.userId);
+      await this.resolveAffected(client, appointmentId);
       await this.outbox.enqueue(client, {
         aggregateType: 'APPOINTMENT',
         aggregateId: appointmentId,
@@ -184,6 +185,7 @@ export class AppointmentsService {
         [appointmentId, reason ?? null],
       );
       await this.writeHistory(client, appointmentId, 'CANCELLED', row.status, 'CANCELLED', reason, principal.userId);
+      await this.resolveAffected(client, appointmentId);
       await client.query(
         `INSERT INTO appointment_cancellation_logs (appointment_id, cancelled_by_user_id, cancellation_reason)
          VALUES ($1, $2, $3)`,
@@ -296,6 +298,14 @@ export class AppointmentsService {
       );
     }
     return { row, access };
+  }
+
+  /** The desk acted on the appointment: its open schedule-affected rows (#120) are resolved. */
+  private async resolveAffected(client: PoolClient, appointmentId: string): Promise<void> {
+    await client.query(
+      `UPDATE schedule_affected_appointments SET resolved_at = now() WHERE appointment_id = $1 AND resolved_at IS NULL`,
+      [appointmentId],
+    );
   }
 
   private async writeHistory(

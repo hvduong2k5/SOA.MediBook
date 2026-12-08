@@ -98,6 +98,8 @@ For fast local integration checks, set `REMINDER_OFFSETS=3s,2s` (largest offset 
 - Hoàn thiện `components.messages`/`components.schemas` cho hai event Clinical còn thiếu; các schema còn lại dựa trên payload examples đã công bố. Consumer Service/Scheduling Service chưa có service-token contract đã chốt; cấu hình token/endpoint thật khi các service công bố cách xác thực.
 - `queue.ticket.completed.v1` chưa thể gửi riêng cho Receptionist: payload hiện không có `receptionistUserId`/recipient list và chưa có API tra recipient theo branch. Event được dedupe và đánh dấu `IGNORED` thay vì đoán người nhận. Broker integration/retry/reorder tests chưa chạy trong bước này.
 
+Scheduling events may omit `specialtyId` when none is assigned and `roomId` when no room is assigned. Reminder validates only fields required by the event contract; publishers omit unknown optional identifiers instead of sending `null`.
+
 ## SSE realtime
 
 - `GET /api/v1/realtime/stream` xác thực Bearer JWT ở Reminder Service; token phải có `exp`. Stream không nhận query parameters, không hỗ trợ replay `Last-Event-ID`, gửi `retry: 5000` và heartbeat `: ping` mỗi 25 giây.

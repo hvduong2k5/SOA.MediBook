@@ -809,7 +809,7 @@ components:
     AppointmentConfirmed:
       name: AppointmentConfirmed
       title: scheduling.appointment.confirmed.v1
-      summary: Lịch hẹn chuyển sang CONFIRMED (nếu cơ sở áp dụng bước xác nhận riêng).
+      summary: '[Deferred cùng F039] Lịch hẹn chuyển sang CONFIRMED (không phát trong demo vì F039 OUT).'
       contentType: application/json
       headers:
         type: object
@@ -964,7 +964,7 @@ components:
               appointmentId: 00000000-0000-4000-8000-000000000010
               patientId: 00000000-0000-4000-8000-000000000010
               expiredAt: '2026-11-21T09:00:00Z'
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: GRACE_PERIOD_EXCEEDED
     PatientCheckedIn:
       name: PatientCheckedIn
       title: queue.patient.checked-in.v1
@@ -1210,7 +1210,7 @@ components:
               toDoctorId: 00000000-0000-4000-8000-000000000010
               dispatchedAt: '2026-11-21T09:00:00Z'
               actorUserId: 00000000-0000-4000-8000-000000000010
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: DISPATCH
     QueueTicketReordered:
       name: QueueTicketReordered
       title: queue.ticket.reordered.v1
@@ -1251,7 +1251,7 @@ components:
               branchId: 00000000-0000-4000-8000-000000000010
               previousPosition: 5
               newPosition: 2
-              reasonCode: SCHEDULE_UPDATED
+              reasonCode: REPRIORITIZE
               actorUserId: 00000000-0000-4000-8000-000000000010
               changedAt: '2026-11-21T09:00:00Z'
     DoctorOperationalStatusChanged:
@@ -1289,8 +1289,10 @@ components:
             aggregateVersion: 1
             data:
               doctorId: 00000000-0000-4000-8000-000000000010
-              branchId: 00000000-0000-4000-8000-000000000010
-              currentStatus: AVAILABLE
+              branchId: 00000000-0000-4000-8000-000000000011
+              roomId: 00000000-0000-4000-8000-000000000012
+              previousStatus: BUSY
+              status: AVAILABLE
               changedAt: '2026-11-21T09:00:00Z'
     MedicalEncounterPublished:
       name: MedicalEncounterPublished
@@ -1570,14 +1572,16 @@ components:
           type: string
           description: ID bác sĩ
           format: uuid
+        # Optional when the appointment has no specialty assignment.
         specialtyId:
           type: string
-          description: ID chuyên khoa
+          description: ID chuyên khoa (tùy chọn nếu slot không gắn chuyên khoa)
           format: uuid
         branchId:
           type: string
           description: ID cơ sở
           format: uuid
+        # Optional when the appointment has no room assignment; publishers omit unknown values.
         roomId:
           type: string
           description: ID phòng; null nếu chưa phân phòng
@@ -1609,7 +1613,6 @@ components:
       - appointmentId
       - patientId
       - doctorId
-      - specialtyId
       - branchId
       - startsAt
       - endsAt
@@ -1962,14 +1965,16 @@ components:
           type: string
           description: ID bác sĩ
           format: uuid
+        # Optional for walk-ins without a specialty assignment.
         specialtyId:
           type: string
-          description: ID chuyên khoa
+          description: ID chuyên khoa (tùy chọn nếu slot không gắn chuyên khoa)
           format: uuid
         branchId:
           type: string
           description: Cơ sở
           format: uuid
+        # Optional when no room has been assigned.
         roomId:
           type: string
           description: Phòng; có thể null
@@ -1989,7 +1994,6 @@ components:
       - queueTicketId
       - patientId
       - doctorId
-      - specialtyId
       - branchId
       - ticketNumber
       - queueDate
@@ -2038,9 +2042,10 @@ components:
           type: string
           description: Cơ sở
           format: uuid
+        # Optional when no room has been assigned.
         roomId:
           type: string
-          description: Phòng khám
+          description: Phòng khám (tùy chọn; vắng mặt nếu slot/ticket chưa gán phòng)
           format: uuid
         ticketNumber:
           type: string
@@ -2057,7 +2062,6 @@ components:
       - patientId
       - doctorId
       - branchId
-      - roomId
       - ticketNumber
       - calledAt
       - callSequence
@@ -2109,9 +2113,10 @@ components:
           type: string
           description: Cơ sở
           format: uuid
+        # Optional when no room has been assigned.
         roomId:
           type: string
-          description: Phòng
+          description: Phòng (tùy chọn; vắng mặt nếu slot/ticket chưa gán phòng)
           format: uuid
         startedAt:
           type: string
@@ -2122,7 +2127,6 @@ components:
       - patientId
       - doctorId
       - branchId
-      - roomId
       - startedAt
     QueueTicketStartedEvent:
       allOf:
@@ -2252,7 +2256,7 @@ components:
           format: uuid
         reasonCode:
           type: string
-          description: Mã lý do
+          description: Mã lý do (ví dụ DISPATCH, TRANSFER)
       required:
       - queueTicketId
       - patientId
@@ -2307,13 +2311,13 @@ components:
           format: uuid
         previousPosition:
           type: integer
-          description: Vị trí trước
+          description: Vị trí trước (tùy chọn; vắng mặt nếu ticket chưa ở hàng chờ, ví dụ ticket CALLED bị đánh dấu trễ)
         newPosition:
           type: integer
           description: Vị trí sau
         reasonCode:
           type: string
-          description: Mã lý do
+          description: Mã lý do (ví dụ REPRIORITIZE, LATE_ARRIVAL)
         actorUserId:
           type: string
           description: Người thao tác
@@ -2327,7 +2331,6 @@ components:
       - patientId
       - doctorId
       - branchId
-      - previousPosition
       - newPosition
       - reasonCode
       - actorUserId
@@ -2366,36 +2369,43 @@ components:
           format: uuid
         branchId:
           type: string
-          description: Cơ sở
+          description: Cơ sở (tùy chọn; vắng mặt nếu trạng thái chưa gắn cơ sở)
+          format: uuid
+        roomId:
+          type: string
+          description: Phòng bác sĩ đang làm việc (tùy chọn; vắng mặt nếu chưa gán phòng)
           format: uuid
         previousStatus:
           type: string
-          description: AVAILABLE/BUSY/ON_BREAK/OFFLINE
+          description: Trạng thái trước (tùy chọn; vắng mặt ở lần ghi trạng thái đầu tiên)
           enum:
           - AVAILABLE
           - BUSY
           - ON_BREAK
           - OFFLINE
-        currentStatus:
+        status:
           type: string
-          description: AVAILABLE/BUSY/ON_BREAK/OFFLINE
+          description: Trạng thái hiện tại AVAILABLE/BUSY/ON_BREAK/OFFLINE
           enum:
           - AVAILABLE
           - BUSY
           - ON_BREAK
           - OFFLINE
+        currentQueueTicketId:
+          type: string
+          description: Lượt bác sĩ đang giữ (CALLED/IN_PROGRESS) (tùy chọn; vắng mặt nếu không giữ lượt nào)
+          format: uuid
         changedAt:
           type: string
           description: Thời điểm đổi
           format: date-time
         changedByUserId:
           type: string
-          description: Người thao tác; null với worker
+          description: Người thao tác (tùy chọn)
           format: uuid
       required:
       - doctorId
-      - branchId
-      - currentStatus
+      - status
       - changedAt
     DoctorOperationalStatusChangedEvent:
       allOf:

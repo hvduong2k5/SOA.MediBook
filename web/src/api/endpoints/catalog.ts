@@ -1,25 +1,51 @@
 import { apiClient } from '@/api/client';
-import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import {
+  mapCatalogPage,
+  toBranch,
+  toDoctor,
+  toDoctorSpecialty,
+  toHospital,
+  toMedicalService,
+  toRoom,
+  toSpecialty,
+} from '@/api/catalogMappers';
+import { applyPageParams } from '@/api/pagination';
+import type { PageParams } from '@/api/pagination';
+import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
   Branch,
+  BranchDto,
   Doctor,
+  DoctorDto,
+  DoctorSchedule,
+  DoctorSpecialty,
+  DoctorSpecialtyDto,
   Hospital,
+  HospitalDto,
   MedicalService,
-  ProviderAvailabilitySlot,
+  MedicalServiceDto,
+  Room,
+  RoomDto,
   Specialty,
+  SpecialtyDto,
 } from '@/api/types';
 
 export interface PaginationParams {
+  /** UI page, 1-based. */
   page?: number;
   pageSize?: number;
 }
 
-function toQuery(params?: Record<string, string | number | undefined>): string {
-  if (!params) return '';
+type QueryValue = string | number | undefined;
+
+function toQuery(extra?: Record<string, QueryValue>, pageParams?: PageParams): string {
   const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== '') {
-      search.set(key, String(value));
+  applyPageParams(search, pageParams);
+  if (extra) {
+    for (const [key, value] of Object.entries(extra)) {
+      if (value !== undefined && value !== '') {
+        search.set(key, String(value));
+      }
     }
   }
   const qs = search.toString();
@@ -27,96 +53,116 @@ function toQuery(params?: Record<string, string | number | undefined>): string {
 }
 
 export const catalogApi = {
-  listHospitals(params?: PaginationParams): Promise<PaginatedResponse<Hospital>> {
-    return apiClient.get<PaginatedResponse<Hospital>>(
-      `/api/v1/provider/hospitals${toQuery({ page: params?.page, pageSize: params?.pageSize })}`,
+  async listHospitals(params?: PaginationParams): Promise<PaginatedResponse<Hospital>> {
+    const res = await apiClient.get<PaginatedData<HospitalDto>>(
+      `/api/v1/provider/hospitals${toQuery(undefined, params)}`,
       { skipAuth: true },
     );
+    return mapCatalogPage(res, toHospital);
   },
 
-  listBranches(
+  async listBranches(
     params?: PaginationParams & { hospitalId?: string },
   ): Promise<PaginatedResponse<Branch>> {
-    return apiClient.get<PaginatedResponse<Branch>>(
-      `/api/v1/provider/branches${toQuery({
-        page: params?.page,
-        pageSize: params?.pageSize,
-        hospitalId: params?.hospitalId,
-      })}`,
+    const res = await apiClient.get<PaginatedData<BranchDto>>(
+      `/api/v1/provider/branches${toQuery({ hospitalId: params?.hospitalId }, params)}`,
       { skipAuth: true },
     );
+    return mapCatalogPage(res, toBranch);
   },
 
-  listSpecialties(
+  async listSpecialties(
     params?: PaginationParams & { keyword?: string },
   ): Promise<PaginatedResponse<Specialty>> {
-    return apiClient.get<PaginatedResponse<Specialty>>(
-      `/api/v1/provider/specialties${toQuery({
-        page: params?.page,
-        pageSize: params?.pageSize,
-        keyword: params?.keyword,
-      })}`,
+    const res = await apiClient.get<PaginatedData<SpecialtyDto>>(
+      `/api/v1/provider/specialties${toQuery({ keyword: params?.keyword }, params)}`,
       { skipAuth: true },
     );
+    return mapCatalogPage(res, toSpecialty);
   },
 
-  getSpecialty(specialtyId: string): Promise<DataEnvelope<Specialty>> {
-    return apiClient.get<DataEnvelope<Specialty>>(
+  async getSpecialty(specialtyId: string): Promise<DataEnvelope<Specialty>> {
+    const res = await apiClient.get<DataEnvelope<SpecialtyDto>>(
       `/api/v1/provider/specialties/${encodeURIComponent(specialtyId)}`,
       { skipAuth: true },
     );
+    return { ...res, data: toSpecialty(res.data) };
   },
 
-  listDoctors(
+  async listDoctors(
     params?: PaginationParams & { branchId?: string; specialtyId?: string; keyword?: string },
   ): Promise<PaginatedResponse<Doctor>> {
-    return apiClient.get<PaginatedResponse<Doctor>>(
-      `/api/v1/provider/doctors${toQuery({
-        page: params?.page,
-        pageSize: params?.pageSize,
-        branchId: params?.branchId,
-        specialtyId: params?.specialtyId,
-        keyword: params?.keyword,
-      })}`,
+    const res = await apiClient.get<PaginatedData<DoctorDto>>(
+      `/api/v1/provider/doctors${toQuery(
+        {
+          branchId: params?.branchId,
+          specialtyId: params?.specialtyId,
+          keyword: params?.keyword,
+        },
+        params,
+      )}`,
       { skipAuth: true },
     );
+    return mapCatalogPage(res, toDoctor);
   },
 
-  getDoctor(doctorId: string): Promise<DataEnvelope<Doctor>> {
-    return apiClient.get<DataEnvelope<Doctor>>(
+  async getDoctor(doctorId: string): Promise<DataEnvelope<Doctor>> {
+    const res = await apiClient.get<DataEnvelope<DoctorDto>>(
       `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}`,
       { skipAuth: true },
     );
+    return { ...res, data: toDoctor(res.data) };
   },
 
-  listMedicalServices(
+  // Contract chỉ khai báo path param doctorId (không có page/size) cho operation này.
+  async listDoctorSpecialties(doctorId: string): Promise<PaginatedResponse<DoctorSpecialty>> {
+    const res = await apiClient.get<PaginatedData<DoctorSpecialtyDto>>(
+      `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}/specialties`,
+      { skipAuth: true },
+    );
+    return mapCatalogPage(res, toDoctorSpecialty);
+  },
+
+  // Mock/public schedule endpoint is still UI-shaped (items/page/pageSize/total);
+  // aligning it to the contract envelope is tracked with the scheduling work (#129).
+  listDoctorSchedules(params: {
+    doctorId: string;
+    branchId?: string;
+    from?: string;
+    to?: string;
+    status?: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+  }): Promise<PaginatedResponse<DoctorSchedule>> {
+    return apiClient.get<PaginatedResponse<DoctorSchedule>>(
+      `/api/v1/provider/doctor-schedules${toQuery({
+        doctorId: params.doctorId,
+        branchId: params.branchId,
+        from: params.from,
+        to: params.to,
+        status: params.status,
+        size: 100,
+      })}`,
+      { skipAuth: true },
+    );
+  },
+
+  async listMedicalServices(
     params?: PaginationParams & { specialtyId?: string; keyword?: string },
   ): Promise<PaginatedResponse<MedicalService>> {
-    return apiClient.get<PaginatedResponse<MedicalService>>(
-      `/api/v1/provider/medical-services${toQuery({
-        page: params?.page,
-        pageSize: params?.pageSize,
-        specialtyId: params?.specialtyId,
-        keyword: params?.keyword,
-      })}`,
+    const res = await apiClient.get<PaginatedData<MedicalServiceDto>>(
+      `/api/v1/provider/medical-services${toQuery(
+        { specialtyId: params?.specialtyId, keyword: params?.keyword },
+        params,
+      )}`,
       { skipAuth: true },
     );
+    return mapCatalogPage(res, toMedicalService);
   },
 
-  getProviderAvailability(params?: {
-    doctorId?: string;
-    branchId?: string;
-    fromDate?: string;
-    toDate?: string;
-  }): Promise<PaginatedResponse<ProviderAvailabilitySlot>> {
-    return apiClient.get<PaginatedResponse<ProviderAvailabilitySlot>>(
-      `/api/v1/provider/resources/availability${toQuery({
-        doctorId: params?.doctorId,
-        branchId: params?.branchId,
-        fromDate: params?.fromDate,
-        toDate: params?.toDate,
-      })}`,
+  async listRooms(params?: { branchId?: string }): Promise<PaginatedResponse<Room>> {
+    const res = await apiClient.get<PaginatedData<RoomDto>>(
+      `/api/v1/provider/rooms${toQuery({ branchId: params?.branchId }, { pageSize: 100 })}`,
       { skipAuth: true },
     );
+    return mapCatalogPage(res, toRoom);
   },
 };

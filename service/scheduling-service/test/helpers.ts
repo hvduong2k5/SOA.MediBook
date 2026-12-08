@@ -53,9 +53,15 @@ export interface Claims {
   roles?: string[];
 }
 
+/** The HS256 secret tests sign with; the suite runs with jwt.verification "hs256" (jwks-auth.e2e-spec covers "jwks"). */
+export function signingKey(config: AppConfig): string {
+  if (config.jwt.verification !== 'hs256') throw new Error('Tests need jwt.verification = "hs256" (JWT_VERIFICATION).');
+  return config.jwt.signingKey;
+}
+
 export function bearer(config: AppConfig, claims: Claims): string {
   const { sub = randomUUID(), ...rest } = claims;
-  const token = jwt.sign({ sub, ...rest }, config.jwt.signingKey, {
+  const token = jwt.sign({ sub, ...rest }, signingKey(config), {
     algorithm: 'HS256',
     issuer: config.jwt.issuer,
     audience: config.jwt.audience,

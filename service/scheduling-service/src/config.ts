@@ -8,7 +8,7 @@ import { join } from 'path';
 export interface AppConfig {
   port: number;
   databaseUrl: string;
-  jwt: { issuer: string; audience: string; signingKey: string };
+  jwt: JwtConfig;
   rateLimit: { max: number; windowMs: number };
   pagination: { defaultSize: number; maxSize: number };
   timezone: string; // IANA zone of the clinic; groups slot availability by local date.
@@ -17,12 +17,23 @@ export interface AppConfig {
   events: EventsConfig;
 }
 
+/**
+ * Bearer token verification (#206). `hs256`: shared secret JWT_SIGNING_KEY (dev and tests).
+ * `jwks`: RS256/ES256 keys of Identity, fetched by `kid` from jwksUrl and cached; an unknown kid refetches the set
+ * at most once per jwksRefreshIntervalMs.
+ */
+export type JwtConfig = { issuer: string; audience: string } & (
+  | { verification: 'hs256'; signingKey: string }
+  | { verification: 'jwks'; jwksUrl: string; jwksTimeoutMs: number; jwksRefreshIntervalMs: number }
+);
+
 /** RabbitMQ topic exchange, transactional outbox publisher and the DoctorScheduleChanged consumer (#32). */
 export interface EventsConfig {
   rabbitmqUrl: string;
   exchange: string;
   producer: string;
   reconnectDelayMs: number; // Wait before the consumer reconnects after the broker goes away.
+  connectTimeoutMs: number; // Socket timeout of the consumer's RabbitMQ connect (TCP and AMQP handshake).
   outbox: {
     enabled: boolean;
     pollIntervalMs: number;
@@ -59,6 +70,7 @@ const FILE_KEYS: FileKey[] = [
   { path: 'port', env: 'PORT', kind: 'int' },
   { path: 'jwt.issuer', env: 'JWT_ISSUER', kind: 'string' },
   { path: 'jwt.audience', env: 'JWT_AUDIENCE', kind: 'string' },
+  { path: 'jwt.verification', env: 'JWT_VERIFICATION', kind: 'string' },
   { path: 'rateLimit.max', env: 'RATE_LIMIT_MAX', kind: 'int' },
   { path: 'rateLimit.windowMs', env: 'RATE_LIMIT_WINDOW_MS', kind: 'int' },
   { path: 'pagination.defaultSize', env: 'PAGINATION_DEFAULT_SIZE', kind: 'int' },
@@ -71,6 +83,7 @@ const FILE_KEYS: FileKey[] = [
   { path: 'events.exchange', env: 'EVENTS_EXCHANGE', kind: 'string' },
   { path: 'events.producer', env: 'EVENTS_PRODUCER', kind: 'string' },
   { path: 'events.reconnectDelayMs', env: 'EVENTS_RECONNECT_DELAY_MS', kind: 'int' },
+  { path: 'events.connectTimeoutMs', env: 'EVENTS_CONNECT_TIMEOUT_MS', kind: 'int' },
   { path: 'events.outbox.enabled', env: 'OUTBOX_ENABLED', kind: 'bool' },
   { path: 'events.outbox.pollIntervalMs', env: 'OUTBOX_POLL_INTERVAL_MS', kind: 'int' },
   { path: 'events.outbox.batchSize', env: 'OUTBOX_BATCH_SIZE', kind: 'int' },
@@ -84,6 +97,15 @@ const FILE_KEYS: FileKey[] = [
   { path: 'events.scheduleConsumer.retryDelaysMs', env: 'SCHEDULE_CONSUMER_RETRY_DELAYS_MS', kind: 'intList' },
   { path: 'events.scheduleConsumer.prefetch', env: 'SCHEDULE_CONSUMER_PREFETCH', kind: 'int' },
 ];
+
+/** Read only when jwt.verification is "jwks". */
+const JWKS_KEYS: FileKey[] = [
+  { path: 'jwt.jwksUrl', env: 'JWT_JWKS_URL', kind: 'string' },
+  { path: 'jwt.jwksTimeoutMs', env: 'JWT_JWKS_TIMEOUT_MS', kind: 'int' },
+  { path: 'jwt.jwksRefreshIntervalMs', env: 'JWT_JWKS_REFRESH_INTERVAL_MS', kind: 'int' },
+];
+
+const VERIFICATION_MODES = ['hs256', 'jwks'];
 
 const SECRET_KEYS: SecretKey[] = [
   { env: 'SCHEDULING_DB_URL' },
@@ -148,22 +170,36 @@ export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResu
   const problems: string[] = [];
   const values: Record<string, Value> = {};
 
-  for (const key of FILE_KEYS) {
+  const readFileKey = (key: FileKey): void => {
     const fromEnv = env[key.env];
     const raw = fromEnv !== undefined && fromEnv !== '' ? fromEnv : lookup(file, key.path);
     if (raw === undefined || raw === null || raw === '') {
       problems.push(`Missing config key "${key.path}": add it to config.json (or set ${key.env}).`);
-      continue;
+      return;
     }
     const value = coerce(raw, key.kind);
     if (value === undefined) {
       problems.push(`Invalid config key "${key.path}": expected ${KIND_TEXT[key.kind]}.`);
-      continue;
+      return;
     }
     values[key.path] = value;
+  };
+  FILE_KEYS.forEach(readFileKey);
+
+  const verification = values['jwt.verification'];
+  if (typeof verification === 'string' && !VERIFICATION_MODES.includes(verification)) {
+    problems.push('Invalid config key "jwt.verification": expected "hs256" or "jwks".');
+  }
+  if (verification === 'jwks') {
+    JWKS_KEYS.forEach(readFileKey);
+    const url = values['jwt.jwksUrl'];
+    if (typeof url === 'string' && !/^https?:\/\/[^/\s]+/.test(url)) {
+      problems.push(`Invalid config key "jwt.jwksUrl": "${url}" is not an http(s) URL.`);
+    }
   }
 
   for (const key of SECRET_KEYS) {
+    if (key.env === 'JWT_SIGNING_KEY' && verification === 'jwks') continue; // jwks mode verifies with public keys
     const raw = env[key.env];
     if (raw === undefined || raw.trim() === '') {
       problems.push(`Missing secret "${key.env}": add it to .env (see .env.example).`);
@@ -193,7 +229,14 @@ export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResu
       jwt: {
         issuer: values['jwt.issuer'] as string,
         audience: values['jwt.audience'] as string,
-        signingKey: values['JWT_SIGNING_KEY'] as string,
+        ...(verification === 'jwks'
+          ? {
+              verification,
+              jwksUrl: values['jwt.jwksUrl'] as string,
+              jwksTimeoutMs: values['jwt.jwksTimeoutMs'] as number,
+              jwksRefreshIntervalMs: values['jwt.jwksRefreshIntervalMs'] as number,
+            }
+          : { verification: 'hs256', signingKey: values['JWT_SIGNING_KEY'] as string }),
       },
       rateLimit: {
         max: values['rateLimit.max'] as number,
@@ -218,6 +261,7 @@ export function resolveConfig(file: unknown, env: NodeJS.ProcessEnv): ConfigResu
         exchange: values['events.exchange'] as string,
         producer: values['events.producer'] as string,
         reconnectDelayMs: values['events.reconnectDelayMs'] as number,
+        connectTimeoutMs: values['events.connectTimeoutMs'] as number,
         outbox: {
           enabled: values['events.outbox.enabled'] as boolean,
           pollIntervalMs: values['events.outbox.pollIntervalMs'] as number,
