@@ -20,6 +20,7 @@ INSERT INTO permissions(permission_code, permission_name) VALUES
     ('appointment.read.self', 'Appointment Read Self'),
     ('appointment.update.self', 'Appointment Update Self'),
     ('audit.identity.read', 'Audit Identity Read'),
+    ('booking_policy.manage', 'Booking Policy Manage'),
     ('catalog.manage', 'Catalog Manage'),
     ('channel.manage', 'Channel Manage'),
     ('clinical.audit.read', 'Clinical Audit Read'),
@@ -78,7 +79,8 @@ INSERT INTO permissions(permission_code, permission_name) VALUES
     ('role.manage', 'Role Manage'),
     ('scheduling.audit.read', 'Scheduling Audit Read'),
     ('slot.manage', 'Slot Manage'),
-    ('template.manage', 'Template Manage')
+    ('template.manage', 'Template Manage'),
+    ('test_catalog.manage', 'Test Catalog Manage')
 ON CONFLICT (permission_code) DO UPDATE SET permission_name=EXCLUDED.permission_name;
 
 -- Explicit business grants keep each built-in role within its intended data scope.
@@ -157,6 +159,7 @@ WITH grants(role_code, permission_code) AS (VALUES
     ('ADMIN', 'appointment.read.self'),
     ('ADMIN', 'appointment.update.self'),
     ('ADMIN', 'audit.identity.read'),
+    ('ADMIN', 'booking_policy.manage'),
     ('ADMIN', 'catalog.manage'),
     ('ADMIN', 'channel.manage'),
     ('ADMIN', 'clinical.audit.read'),
@@ -215,7 +218,8 @@ WITH grants(role_code, permission_code) AS (VALUES
     ('ADMIN', 'role.manage'),
     ('ADMIN', 'scheduling.audit.read'),
     ('ADMIN', 'slot.manage'),
-    ('ADMIN', 'template.manage')
+    ('ADMIN', 'template.manage'),
+    ('ADMIN', 'test_catalog.manage')
 )
 INSERT INTO role_permissions(role_id, permission_id)
 SELECT r.role_id, p.permission_id

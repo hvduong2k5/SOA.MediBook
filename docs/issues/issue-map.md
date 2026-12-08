@@ -38,7 +38,7 @@ Với `api-gateway`: `Setup` (chọn công nghệ) → `Routing` → `AuthN` →
 | 5 | [#5 [identity][DB] Hoàn thiện identity_db: scope grant, session, audit, idempotency](https://github.com/hvduong2k5/SOA.MediBook/issues/5) | — |
 | 6 | [#6 [identity][API] Auth core: register, login, refresh, logout, me, đổi mật khẩu](https://github.com/hvduong2k5/SOA.MediBook/issues/6) | — |
 | 7 | [#7 [identity][API][DEFERRED] Admin RBAC: users, roles, permissions, sessions, audit (F007/F008 OUT)](https://github.com/hvduong2k5/SOA.MediBook/issues/7) | `deferred` |
-| 8 | [#8 [identity][Integration+Test] Registration saga, JWKS với Gateway, scope claim, contract test](https://github.com/hvduong2k5/SOA.MediBook/issues/8) | — |
+| 8 | [#8 [identity][Integration+Test] Registration saga, JWKS với Gateway, grant claim, contract test](https://github.com/hvduong2k5/SOA.MediBook/issues/8) | — |
 
 ### [#9](https://github.com/hvduong2k5/SOA.MediBook/issues/9) — [Service] Consumer Service — hồ sơ hành chính bệnh nhân & liên hệ
 

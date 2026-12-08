@@ -10,6 +10,7 @@ export interface Principal {
   userId: string;
   roles: string[];
   permissions: string[];
+  grants?: Array<{ permission: string; scope: 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL'; branchIds?: string[]; doctorIds?: string[] }>;
   dataScopes?: string[];
   /** SELF scope: the patient linked to this account (claim `patientId`). */
   patientId?: string;
@@ -28,7 +29,7 @@ export interface AuthenticatedRequest {
 
 /**
  * Verifies the Bearer JWT issued by Identity & Access Service and attaches `req.principal`.
- * JWKS mode accepts only RS256/ES256 keys published under the token's `kid`; HS256 is
+ * JWKS mode accepts only RS256 keys published under the token's `kid`; HS256 is
  * available only when explicitly selected by configuration (dev and tests).
  */
 @Injectable()
@@ -57,20 +58,19 @@ export class JwtAuthGuard implements CanActivate {
       throw new ProblemException(HttpStatus.UNAUTHORIZED, 'INVALID_TOKEN_SUBJECT', 'Token thiếu định danh người dùng.');
     }
 
+    const grants = parseGrants(payload.grants);
+    const doctorIds = [...new Set(grants.flatMap((grant) => grant.doctorIds ?? []))];
     req.principal = {
       userId: payload.sub,
       roles: Array.isArray(payload.roles) ? payload.roles.map(String) : [],
-      permissions: stringClaimArray(payload.permissions ?? payload.perms),
-      dataScopes: stringClaimArray(payload.dataScopes ?? payload.scopes),
+      grants,
+      permissions: [...new Set(grants.map((grant) => grant.permission))],
+      dataScopes: [...new Set(grants.map((grant) => grant.scope))],
       patientId:
         typeof payload.patientId === 'string' && UUID_PATTERN.test(payload.patientId) ? payload.patientId : undefined,
-      doctorId:
-        typeof payload.doctorId === 'string' && UUID_PATTERN.test(payload.doctorId) ? payload.doctorId : undefined,
-      doctorIds: stringClaimArray(payload.doctorIds ?? (typeof payload.doctorId === 'string' ? [payload.doctorId] : []))
-        .filter((doctorId) => UUID_PATTERN.test(doctorId)),
-      branchIds: Array.isArray(payload.branchIds)
-        ? payload.branchIds.filter((branchId): branchId is string => typeof branchId === 'string' && UUID_PATTERN.test(branchId))
-        : [],
+      doctorId: doctorIds.length === 1 ? doctorIds[0] : undefined,
+      doctorIds,
+      branchIds: [...new Set(grants.flatMap((grant) => grant.branchIds ?? []))],
     };
     return true;
   }
@@ -111,6 +111,11 @@ function invalidToken(): ProblemException {
   return new ProblemException(HttpStatus.UNAUTHORIZED, 'INVALID_OR_EXPIRED_TOKEN', 'Token không hợp lệ hoặc đã hết hạn.');
 }
 
-function stringClaimArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+function parseGrants(value: unknown): NonNullable<Principal['grants']> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is Record<string, unknown> => typeof entry === 'object' && entry !== null)
+    .filter((grant) => typeof grant.permission === 'string' && ['SELF', 'ASSIGNED', 'BRANCH', 'GLOBAL'].includes(String(grant.scope)))
+    .map((grant) => ({ permission: grant.permission as string, scope: grant.scope as 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL',
+      doctorIds: Array.isArray(grant.doctorIds) ? grant.doctorIds.filter((id): id is string => typeof id === 'string' && UUID_PATTERN.test(id)) : [],
+      branchIds: Array.isArray(grant.branchIds) ? grant.branchIds.filter((id): id is string => typeof id === 'string' && UUID_PATTERN.test(id)) : [] }));
 }

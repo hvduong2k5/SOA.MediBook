@@ -42,7 +42,6 @@ Xem contract tag `Consumers` và ma trận mục 6.
 
 | Event | Publish / Subscribe | Mô tả |
 | --- | --- | --- |
-| `identity.user.registered` | Subscribe | Tạo hồ sơ rỗng, idempotent theo `userId` |
 | `consumer.profile.created` | Publish | Hồ sơ mới được tạo |
 | `consumer.profile.updated` | Publish | Reminder/scheduling có thể cập nhật cache |
 | `consumer.dependent.added` | Publish | Người phụ thuộc mới |
@@ -50,7 +49,7 @@ Xem contract tag `Consumers` và ma trận mục 6.
 ## 6. Phụ thuộc
 
 - Database riêng.
-- `identity-service` qua event (không đọc DB).
+- Identity Service invokes the protected patient-registration endpoint synchronously as part of the registration saga.
 - `reminder-service` đọc `ContactPreference` qua API/cache khi gửi thông báo.
 
 ## 7. Bảo mật & dữ liệu

@@ -12,34 +12,33 @@ export class JwtKeyService {
   async issueAccessToken(input: {
     userId: string;
     sessionId: string;
+    patientId?: string;
     roles: string[];
     permissions: string[];
     dataScopes: string[];
     branchIds: string[];
     grants: Array<{ permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>;
-    patientId?: string;
   }): Promise<string> {
-    if (input.roles.includes('PATIENT') && input.dataScopes.includes('SELF') && !input.patientId) {
+    if (input.grants.some((grant) => grant.scope === 'SELF') && !input.patientId) {
       throw new ServiceUnavailableException({ code: 'PATIENT_IDENTITY_UNAVAILABLE', message: 'Patient profile mapping is required to issue a SELF-scoped token.' });
     }
     const kid = this.config.get<string>('JWT_KEY_ID');
     const issuer = this.config.get<string>('JWT_ISSUER');
     const audience = this.config.get<string>('JWT_AUDIENCE');
     if (!kid || !issuer || !audience) throw this.configurationError();
+    const doctorIds = [...new Set(input.grants.flatMap((grant) => grant.doctorIds ?? []))];
     const claims = {
       sid: input.sessionId,
       tokenUse: 'access',
-      patientId: input.roles.includes('PATIENT') && input.dataScopes.includes('SELF') ? input.patientId : undefined,
-      doctorIds: [...new Set(input.grants.flatMap((grant) => grant.doctorIds ?? []))],
-      doctorId: input.grants.flatMap((grant) => grant.doctorIds ?? []).length === 1
-        ? input.grants.flatMap((grant) => grant.doctorIds ?? [])[0]
-        : undefined,
+      patientId: input.grants.some((grant) => grant.scope === 'SELF') ? input.patientId : undefined,
+      doctorIds,
+      doctorId: doctorIds.length === 1 ? doctorIds[0] : undefined,
       roles: input.roles,
-      perms: input.permissions,
-      permissions: input.permissions,
-      scopes: input.dataScopes,
-      dataScopes: input.dataScopes,
-      branchIds: input.branchIds,
+      perms: [...new Set(input.grants.map((grant) => grant.permission))],
+      permissions: [...new Set(input.grants.map((grant) => grant.permission))],
+      scopes: [...new Set(input.grants.map((grant) => grant.scope))],
+      dataScopes: [...new Set(input.grants.map((grant) => grant.scope))],
+      branchIds: [...new Set(input.grants.flatMap((grant) => grant.branchIds ?? []))],
       grants: input.grants,
     };
     return new SignJWT(claims)

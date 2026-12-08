@@ -5,7 +5,7 @@ import { ProblemException } from './problem-details';
 
 export interface JwksKey {
   key: KeyObject;
-  alg: 'RS256' | 'ES256'; // The only algorithm a token signed under this kid may use.
+  alg: 'RS256'; // Identity contract is RS256-only.
 }
 
 /**
@@ -60,8 +60,7 @@ export class JwksKeysService {
   }
 }
 
-/** RS256 for RSA keys, ES256 for P-256 keys; an explicit `alg` must agree. Anything else is not accepted. */
+/** Accept only RSA signing keys explicitly published for RS256. */
 function signingAlg(jwk: JsonWebKey & { alg?: unknown }): JwksKey['alg'] | undefined {
-  const fromType = jwk.kty === 'RSA' ? 'RS256' : jwk.kty === 'EC' && jwk.crv === 'P-256' ? 'ES256' : undefined;
-  return jwk.alg === undefined || jwk.alg === fromType ? fromType : undefined;
+  return jwk.kty === 'RSA' && (jwk.alg === undefined || jwk.alg === 'RS256') ? 'RS256' : undefined;
 }

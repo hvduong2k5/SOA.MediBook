@@ -5,6 +5,7 @@ export interface Principal {
   permissions: string[];
   dataScopes: string[];
   branchIds: string[];
+  grants: Array<{ permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>;
   expiresAt: number;
 }
 

@@ -184,7 +184,7 @@ export class EncountersService {
     const page = query.page ?? 0;
     const size = query.size ?? query.pageSize ?? 20;
     const perms = new Set(principal.permissions);
-    const isGlobal = perms.has('clinical.audit.read') || principal.roles.includes('ADMIN');
+    const isGlobal = (principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL');
 
     const conditions: string[] = [];
     const params: unknown[] = [];

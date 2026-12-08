@@ -80,7 +80,7 @@ export async function loadAndAuthorizeEncounter(
   const perms = new Set(principal.permissions);
 
   if (mode === 'READ') {
-    if (perms.has('clinical.audit.read') || principal.roles.includes('ADMIN')) {
+    if ((principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL')) {
       return enc;
     }
 

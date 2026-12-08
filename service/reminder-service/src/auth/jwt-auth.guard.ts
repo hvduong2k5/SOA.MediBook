@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { Request } from 'express';
 import type { Principal } from './auth.types';
 
-type Claims = { sub?: unknown; permissions?: unknown; perms?: unknown; dataScopes?: unknown; scopes?: unknown; scope?: unknown; patientId?: unknown; doctorId?: unknown; branchIds?: unknown; exp?: unknown };
+type Claims = { sub?: unknown; grants?: unknown; patientId?: unknown; doctorId?: unknown; exp?: unknown };
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -39,18 +39,18 @@ export class JwtAuthGuard implements CanActivate {
       const key = hmacKey
         ? hmacKey
         : this.getJwks(jwksUrl!);
-      const algorithms = hmacKey ? ['HS256'] : ['RS256', 'ES256'];
+      const algorithms = hmacKey ? ['HS256'] : ['RS256'];
       const { payload } = await jwtVerify(token, key, { issuer, audience, algorithms });
       const claims = payload as Claims;
       const userId = typeof claims.sub === 'string' ? claims.sub : '';
       if (!isUuid(userId) || typeof claims.exp !== 'number') throw new Error('sub or exp claim missing or invalid');
-      const permissions = stringArray(claims.permissions ?? claims.perms);
-      const dataScopes = Array.isArray(claims.dataScopes ?? claims.scopes) ? stringArray(claims.dataScopes ?? claims.scopes)
-        : typeof claims.scope === 'string' ? claims.scope.split(/\s+/).filter(Boolean) : [];
+      const grants = parseGrants(claims.grants);
+      const permissions = [...new Set(grants.map((grant) => grant.permission))];
+      const dataScopes = [...new Set(grants.map((grant) => grant.scope))];
       request.user = {
         userId, permissions, dataScopes,
         patientId: optionalUuid(claims.patientId), doctorId: optionalUuid(claims.doctorId),
-        branchIds: uuidArray(claims.branchIds), expiresAt: claims.exp * 1000,
+        branchIds: [...new Set(grants.flatMap((grant) => grant.branchIds ?? []))], grants, expiresAt: claims.exp * 1000,
       };
       return true;
     } catch {
@@ -64,8 +64,12 @@ export class JwtAuthGuard implements CanActivate {
   }
 }
 
-function stringArray(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
+function parseGrants(value: unknown): NonNullable<Principal['grants']> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+    .filter((item) => typeof item.permission === 'string' && ['SELF', 'ASSIGNED', 'BRANCH', 'GLOBAL'].includes(String(item.scope)))
+    .map((item) => ({ permission: item.permission as string, scope: item.scope as string,
+      branchIds: uuidArray(item.branchIds), doctorIds: uuidArray(item.doctorIds) }));
 }
 
 function isUuid(value: string): boolean {

@@ -15,6 +15,7 @@ export interface ClinicalPrincipal {
   isService: boolean;
   roles: string[];
   permissions: string[];
+  grants?: Array<{ permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>;
 }
 
 export interface AuthenticatedRequest {
@@ -87,7 +88,8 @@ export class JwtAuthGuard implements CanActivate {
         principalKey,
         isService,
         roles: Array.isArray(payload.roles) ? payload.roles.map(String) : [],
-        permissions: Array.isArray(payload.permissions) ? payload.permissions.map(String) : [],
+        grants: parseGrants(payload.grants),
+        permissions: [...new Set(parseGrants(payload.grants).map((grant) => grant.permission))],
       };
       return true;
     } catch (err) {
@@ -99,4 +101,13 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
   }
+}
+
+function parseGrants(value: unknown): NonNullable<ClinicalPrincipal['grants']> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
+    .filter((item) => typeof item.permission === 'string' && ['SELF', 'ASSIGNED', 'BRANCH', 'GLOBAL'].includes(String(item.scope)))
+    .map((item) => ({ permission: item.permission as string, scope: item.scope as string,
+      branchIds: Array.isArray(item.branchIds) ? item.branchIds.filter((id): id is string => typeof id === 'string') : [],
+      doctorIds: Array.isArray(item.doctorIds) ? item.doctorIds.filter((id): id is string => typeof id === 'string') : [] }));
 }

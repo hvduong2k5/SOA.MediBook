@@ -226,14 +226,22 @@ export class AuthService {
     return { data: {}, message: 'Signed out.', requestId: context.correlationId };
   }
 
-  async currentAccount(userId: string, context: RequestContext) {
-    const result = await this.db.query<UserRecord>(
-      `SELECT user_id, username, email, phone, status, last_login_at, created_at, updated_at
-       FROM users WHERE user_id=$1`, [userId],
+  async currentAccount(principal: Principal, context: RequestContext) {
+    const result = await this.db.query<UserRecord & { email_verified_at: Date | null; phone_verified_at: Date | null; password_changed_at: Date }>(
+      `SELECT user_id, username, email, phone, status, email_verified_at, phone_verified_at,
+              last_login_at, password_changed_at, created_at, updated_at
+       FROM users WHERE user_id=$1`, [principal.userId],
     );
     const account = result.rows[0];
     if (!account) throw new UnauthorizedException({ code: 'UNAUTHENTICATED', message: 'Account is not available.' });
-    return { data: this.safeUser(account), requestId: context.correlationId };
+    const grants = await this.db.connect();
+    let currentGrants: Grants;
+    let patientId: string | undefined;
+    try {
+      currentGrants = await this.loadGrants(grants, principal.userId);
+      patientId = await this.resolvePatientId(grants, principal.userId, currentGrants);
+    } finally { grants.release(); }
+    return { data: { ...this.safeUser(account), patientId: patientId ?? null, currentSessionId: principal.sessionId, roles: currentGrants.roles, grants: currentGrants.scopedGrants }, requestId: context.correlationId };
   }
 
   async changePassword(principal: Principal, body: ChangePasswordRequest, context: RequestContext) {
@@ -433,10 +441,13 @@ export class AuthService {
     return argon2.verify(await this.dummyPasswordHash, password).catch(() => false);
   }
 
-  private safeUser(account: UserRecord) {
+  private safeUser(account: UserRecord & { email_verified_at: Date | null; phone_verified_at: Date | null; password_changed_at: Date }) {
     return {
       userId: account.user_id, username: account.username, email: account.email, phone: account.phone,
-      status: account.status, lastLoginAt: account.last_login_at?.toISOString() ?? null,
+      status: account.status, emailVerifiedAt: account.email_verified_at?.toISOString() ?? null,
+      phoneVerifiedAt: account.phone_verified_at?.toISOString() ?? null,
+      lastLoginAt: account.last_login_at?.toISOString() ?? null,
+      passwordChangedAt: account.password_changed_at.toISOString(),
       createdAt: account.created_at.toISOString(), updatedAt: account.updated_at.toISOString(),
     };
   }
@@ -525,6 +536,10 @@ interface IdempotencyRecord {
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === '23505';
+}
+
+function isUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 function durationMs(value: string): number {
