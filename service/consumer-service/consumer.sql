@@ -3,6 +3,7 @@
 -- Owns administrative patient profiles. user_id is an external IAM identifier; no cross-database FK.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
 DO $$ BEGIN
     CREATE TYPE patient_gender AS ENUM ('MALE', 'FEMALE', 'OTHER', 'UNKNOWN');
@@ -48,6 +49,12 @@ CREATE TABLE IF NOT EXISTS patients (
 CREATE INDEX IF NOT EXISTS ix_patients_name ON patients (lower(last_name), lower(first_name));
 CREATE INDEX IF NOT EXISTS ix_patients_first_name_lower ON patients (lower(first_name));
 CREATE INDEX IF NOT EXISTS ix_patients_code_lower ON patients (lower(patient_code));
+CREATE INDEX IF NOT EXISTS ix_patients_code_trgm ON patients USING gin (patient_code gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_patients_first_name_trgm ON patients USING gin (first_name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_patients_last_name_trgm ON patients USING gin (last_name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_patients_middle_name_trgm ON patients USING gin ((COALESCE(middle_name, '')) gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS ix_patients_full_name_trgm
+    ON patients USING gin ((last_name || ' ' || COALESCE(middle_name || ' ', '') || first_name) gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS ix_patients_created_at ON patients (created_at DESC);
 
 CREATE TABLE IF NOT EXISTS patient_contacts (
@@ -65,6 +72,7 @@ CREATE TABLE IF NOT EXISTS patient_contacts (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_patient_primary_contact_type
     ON patient_contacts (patient_id, contact_type) WHERE is_primary;
 CREATE INDEX IF NOT EXISTS ix_patient_contacts_value ON patient_contacts (contact_type, lower(contact_value));
+CREATE INDEX IF NOT EXISTS ix_patient_contacts_value_trgm ON patient_contacts USING gin (contact_value gin_trgm_ops);
 
 CREATE TABLE IF NOT EXISTS patient_addresses (
     address_id       UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -149,7 +157,7 @@ CREATE TABLE IF NOT EXISTS idempotency_records (
     idempotency_record_id   UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     principal_key           VARCHAR(200) NOT NULL, -- e.g. user:<uuid> or service:<client-id>
     operation_scope         VARCHAR(180) NOT NULL, -- e.g. createPatient or POST:/api/v1/patients
-    idempotency_key         VARCHAR(120) NOT NULL,
+    idempotency_key         VARCHAR(128) NOT NULL, -- Contract IdempotencyKey: minLength 8, maxLength 128.
     request_hash            CHAR(64) NOT NULL,     -- SHA-256 hex digest of canonical request payload
     state                   VARCHAR(16) NOT NULL DEFAULT 'IN_PROGRESS' CHECK (state IN ('IN_PROGRESS', 'COMPLETED')),
     response_status         SMALLINT,
@@ -168,5 +176,18 @@ CREATE TABLE IF NOT EXISTS idempotency_records (
     ),
     CONSTRAINT ck_idempotency_expiry CHECK (expires_at > created_at)
 );
+-- Idempotent upgrade for databases created when idempotency_key was VARCHAR(120).
+DO $$ BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'idempotency_records'
+          AND column_name = 'idempotency_key'
+          AND character_maximum_length < 128
+    ) THEN
+        ALTER TABLE idempotency_records ALTER COLUMN idempotency_key TYPE VARCHAR(128);
+    END IF;
+END $$;
 CREATE INDEX IF NOT EXISTS ix_idempotency_expires_at
     ON idempotency_records (expires_at);

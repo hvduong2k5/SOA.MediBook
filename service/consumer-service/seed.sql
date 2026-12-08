@@ -38,7 +38,7 @@ INSERT INTO patients (
     'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
     'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01'
 )
-ON CONFLICT (patient_code) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO patient_contacts (
     contact_id, patient_id, contact_type, contact_value, is_primary, is_verified
@@ -62,7 +62,7 @@ INSERT INTO patient_emergency_contacts (
 ) VALUES
 ('44444444-4444-4444-8444-444444444401', '11111111-1111-4111-8111-111111111101', 'Nguyễn Thị Hoa', 'MOTHER', '0911000001', 'Liên hệ khẩn cấp mẫu'),
 ('44444444-4444-4444-8444-444444444403', '11111111-1111-4111-8111-111111111103', 'Lê Văn Hùng', 'FATHER', '0913000003', 'Biết tiền sử dị ứng penicillin')
-ON CONFLICT (emergency_contact_id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 INSERT INTO patient_profile_audit (
     patient_id, actor_user_id, action_code, before_data, after_data, reason
