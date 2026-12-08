@@ -387,12 +387,12 @@ test("catalog, doctor, assignment, shift CRUD cover their contract operations", 
     if (ops.some((op) => op.operationId === "change" + singular + "Status")) {
       await call(
         "change" + singular + "Status",
-        { status: "INACTIVE" },
+        { status: "INACTIVE", reason: "Integration status change" },
         { params },
       );
       await call(
         "change" + singular + "Status",
-        { status: "ACTIVE" },
+        { status: "ACTIVE", reason: "Integration status restoration" },
         { params },
       );
     }
@@ -437,6 +437,29 @@ test("catalog, doctor, assignment, shift CRUD cover their contract operations", 
   await call("deleteHoliday", undefined, {
     params: { holidayId: ids.holidayId },
   });
+});
+
+test("catalog mutations reject missing reasons, active room dependencies and stale edits", async () => {
+  const params = { branchId: ids.branchId };
+  for (const operation of ["changeBranchStatus", "updateBranch"]) {
+    await call(operation, { status: "INACTIVE" }, { params, status: 422 });
+    await call(operation, { status: "INACTIVE", reason: "   " }, { params, status: 422 });
+    const conflict = await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params, status: 409 });
+    assert.equal(conflict.error.code, "ACTIVE_ROOM_DEPENDENCY");
+  }
+  const roomParams = { roomId: ids.roomId };
+  const { data: before } = await call("getRoom", undefined, { params: roomParams });
+  const headers = { "X-Expected-Updated-At": before.updatedAt };
+  await call("changeRoomStatus", { status: "INACTIVE", reason: "Room maintenance" }, { params: roomParams, headers });
+  const stale = await call("updateRoom", { roomName: "Stale edit" }, { params: roomParams, headers, status: 409 });
+  assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  const { rows: [audit] } = await pool.query(`SELECT actor_user_id, reason, before_data, after_data
+    FROM provider_audit_logs WHERE entity_id=$1 ORDER BY audit_id DESC LIMIT 1`, [ids.roomId]);
+  assert.equal(audit.actor_user_id, userId);
+  assert.equal(audit.reason, "Room maintenance");
+  assert.equal(audit.before_data.status, "ACTIVE");
+  assert.equal(audit.after_data.status, "INACTIVE");
+  await call("changeRoomStatus", { status: "ACTIVE", reason: "Maintenance complete" }, { params: roomParams });
 });
 
 test("doctor assignments reject overlapping creates and updates", async () => {
@@ -725,11 +748,20 @@ test("schedule lifecycle, overlaps, approved leave splitting, availability and a
   await call("getDoctorSchedule", undefined, {
     params: { doctorScheduleId: id },
   });
+  const versionHeader = { "X-Expected-Schedule-Version": String(created.data.scheduleVersion) };
   await call(
     "updateDoctorSchedule",
     { endsAt: "2030-02-01T04:00:00Z" },
-    { params: { doctorScheduleId: id }, token: selfToken },
+    { params: { doctorScheduleId: id }, token: selfToken, headers: versionHeader },
   );
+  const stale = await call("publishDoctorSchedule", undefined, {
+    params: { scheduleId: id }, token: selfToken, headers: versionHeader, status: 409,
+  });
+  assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  await call("cancelDoctorSchedule", {}, { params: { scheduleId: id }, token: selfToken, status: 422 });
+  await call("updateDoctorSchedule", { status: "CANCELLED" }, {
+    params: { doctorScheduleId: id }, token: selfToken, status: 422,
+  });
   await call("publishDoctorSchedule", undefined, {
     params: { scheduleId: id },
     token: selfToken,

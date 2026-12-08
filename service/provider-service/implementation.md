@@ -55,3 +55,9 @@ Adapter IAM có timeout 2 giây cho mỗi lần gọi, tối đa 2 lần thử. 
 - Gộp dev, giữ kiểm tra migration khoảng hiệu lực cùng credentials và TTL 48 giờ.
 - npm run check:contract và npm test thành công: 29 test, không bỏ qua, PostgreSQL 17 và RabbitMQ thật.
 
+
+## Kiểm tra khi xử lý conflict PR #144 (08/12/2026)
+
+- Gộp nhánh base PR #146 đã cập nhật dev, giữ cả test mutation contract và khoảng hiệu lực.
+- npm run check:contract và npm test thành công: 30 test, không bỏ qua, PostgreSQL 17 và RabbitMQ thật.
+
