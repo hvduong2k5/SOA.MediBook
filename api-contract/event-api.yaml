@@ -1572,6 +1572,7 @@ components:
           type: string
           description: ID bác sĩ
           format: uuid
+        # Optional when the appointment has no specialty assignment.
         specialtyId:
           type: string
           description: ID chuyên khoa (tùy chọn nếu slot không gắn chuyên khoa)
@@ -1580,6 +1581,7 @@ components:
           type: string
           description: ID cơ sở
           format: uuid
+        # Optional when the appointment has no room assignment; publishers omit unknown values.
         roomId:
           type: string
           description: ID phòng; null nếu chưa phân phòng
@@ -1963,6 +1965,7 @@ components:
           type: string
           description: ID bác sĩ
           format: uuid
+        # Optional for walk-ins without a specialty assignment.
         specialtyId:
           type: string
           description: ID chuyên khoa (tùy chọn nếu slot không gắn chuyên khoa)
@@ -1971,6 +1974,7 @@ components:
           type: string
           description: Cơ sở
           format: uuid
+        # Optional when no room has been assigned.
         roomId:
           type: string
           description: Phòng; có thể null
@@ -2038,6 +2042,7 @@ components:
           type: string
           description: Cơ sở
           format: uuid
+        # Optional when no room has been assigned.
         roomId:
           type: string
           description: Phòng khám (tùy chọn; vắng mặt nếu slot/ticket chưa gán phòng)
@@ -2108,6 +2113,7 @@ components:
           type: string
           description: Cơ sở
           format: uuid
+        # Optional when no room has been assigned.
         roomId:
           type: string
           description: Phòng (tùy chọn; vắng mặt nếu slot/ticket chưa gán phòng)
