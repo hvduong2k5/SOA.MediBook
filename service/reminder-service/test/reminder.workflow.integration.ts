@@ -9,9 +9,12 @@ import { AppModule } from '../src/app.module';
 import { ReminderEventHandler } from '../src/reminder-events/reminder-event.handler';
 import { ReminderWorker } from '../src/reminder-events/reminder.worker';
 import { DomainEvent } from '../src/reminder-events/domain-event';
+import { startInternalAccountStub } from './internal-account-stub';
 
 const patientId = randomUUID();
+const patientAccountId = randomUUID();
 const doctorId = randomUUID();
+const doctorAccountId = randomUUID();
 const branchId = randomUUID();
 let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
 let dataSource: DataSource;
@@ -19,6 +22,7 @@ let handler: ReminderEventHandler;
 let worker: ReminderWorker;
 const eventIds: string[] = [];
 const aggregateIds: string[] = [];
+let accountStub: Awaited<ReturnType<typeof startInternalAccountStub>> | undefined;
 
 function domainEvent(aggregateId: string, aggregateVersion: number, eventType: string, data: Record<string, unknown>): DomainEvent {
   if (!aggregateIds.includes(aggregateId)) aggregateIds.push(aggregateId);
@@ -42,6 +46,11 @@ before(async () => {
   process.env.REMINDER_RABBITMQ_ENABLED = 'false';
   process.env.REMINDER_WORKER_ENABLED = 'false';
   process.env.REMINDER_OFFSETS = '3s,2s';
+  accountStub = await startInternalAccountStub({ [patientId]: patientAccountId, [doctorId]: doctorAccountId });
+  process.env.REMINDER_CONSUMER_API_URL = accountStub.baseUrl;
+  process.env.REMINDER_CONSUMER_API_TOKEN = 'integration-consumer-token';
+  process.env.REMINDER_PROVIDER_API_URL = accountStub.baseUrl;
+  process.env.REMINDER_PROVIDER_API_TOKEN = 'integration-provider-token';
   app = await NestFactory.create(AppModule, { logger: false });
   await app.init();
   dataSource = app.get(DataSource);
@@ -64,6 +73,7 @@ after(async () => {
     });
   }
   await app?.close();
+  if (accountStub) await new Promise<void>((resolve, reject) => accountStub!.server.close((error) => error ? reject(error) : resolve()));
 });
 
 test('appointment event is deduplicated and due jobs create one in-app delivery per reminder', async () => {
@@ -93,7 +103,7 @@ test('appointment event is deduplicated and due jobs create one in-app delivery 
   await (worker as unknown as { tick(): Promise<void> }).tick();
 
   const notifications = await dataSource.query(
-    'SELECT notification_type FROM notifications WHERE source_event_id = $1 ORDER BY notification_type', [event.eventId],
+    'SELECT recipient_user_id, notification_type FROM notifications WHERE source_event_id = $1 ORDER BY notification_type', [event.eventId],
   );
   const jobState = await dataSource.query('SELECT status, attempt_count, last_error, locked_by FROM reminder_jobs WHERE source_event_id = $1', [event.eventId]);
   const workerAttempts = await dataSource.query(
@@ -101,6 +111,7 @@ test('appointment event is deduplicated and due jobs create one in-app delivery 
      JOIN reminder_jobs AS job ON job.reminder_job_id = attempt.reminder_job_id WHERE job.source_event_id = $1`, [event.eventId],
   );
   assert.equal(notifications.length, 3, `one confirmation plus one notification for each due reminder; jobs=${JSON.stringify(jobState)} attempts=${JSON.stringify(workerAttempts)}`);
+  assert.ok(notifications.every((row: { recipient_user_id: string }) => row.recipient_user_id === patientAccountId));
   const deliveries = await dataSource.query(
     `SELECT log.status, channel.channel_code FROM notification_delivery_logs AS log
      JOIN notifications AS notification ON notification.notification_id = log.notification_id
@@ -161,7 +172,7 @@ test('check-in, call-next, and encounter-published notifications use their contr
   const doctorNotice = await handler.handle(checkedIn);
   assert.equal(doctorNotice.notifications.length, 1);
   const doctorRows = await dataSource.query('SELECT recipient_user_id, notification_type FROM notifications WHERE source_event_id = $1', [checkedIn.eventId]);
-  assert.equal(doctorRows[0].recipient_user_id, doctorId);
+  assert.equal(doctorRows[0].recipient_user_id, doctorAccountId);
   assert.equal(doctorRows[0].notification_type, 'PATIENT_CHECKED_IN');
 
   const called = domainEvent(queueTicketId, 2, 'queue.ticket.called.v1', {
@@ -170,7 +181,7 @@ test('check-in, call-next, and encounter-published notifications use their contr
   });
   await handler.handle(called);
   const patientNotice = await dataSource.query('SELECT recipient_user_id, notification_type FROM notifications WHERE source_event_id = $1', [called.eventId]);
-  assert.equal(patientNotice[0].recipient_user_id, patientId);
+  assert.equal(patientNotice[0].recipient_user_id, patientAccountId);
   assert.equal(patientNotice[0].notification_type, 'QUEUE_TICKET_CALLED');
 
   const encounterId = randomUUID();
@@ -179,6 +190,6 @@ test('check-in, call-next, and encounter-published notifications use their contr
   });
   await handler.handle(published);
   const recordNotice = await dataSource.query('SELECT recipient_user_id, notification_type FROM notifications WHERE source_event_id = $1', [published.eventId]);
-  assert.equal(recordNotice[0].recipient_user_id, patientId);
+  assert.equal(recordNotice[0].recipient_user_id, patientAccountId);
   assert.equal(recordNotice[0].notification_type, 'MEDICAL_RECORD_PUBLISHED');
 });
