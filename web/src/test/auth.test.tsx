@@ -42,10 +42,10 @@ function renderAt(initialPath: string) {
         ),
       },
       {
-        path: '/reception/queue',
+        path: '/reception/queue-board',
         element: (
           <RouteGuard roles={['RECEPTIONIST']}>
-            <RoleLandingPage shell="staff" title="Bảng điều phối quầy tiếp nhận" subtitle="Reception" />
+            <RoleLandingPage shell="staff" title="Bảng hàng đợi & điều phối" subtitle="Reception" />
           </RouteGuard>
         ),
       },
@@ -72,7 +72,7 @@ describe('Auth flow (#53)', () => {
   it.each([
     ['patient.demo@medibook.local', 'Dashboard bệnh nhân'],
     ['doctor.demo@medibook.local', 'Bảng hàng đợi bác sĩ'],
-    ['reception.demo@medibook.local', 'Bảng điều phối quầy tiếp nhận'],
+    ['reception.demo@medibook.local', 'Bảng hàng đợi & điều phối'],
     ['admin.demo@medibook.local', 'Quản lý cơ sở & danh mục nguồn lực'],
   ])('logs in %s and redirects to role landing (%s)', async (email, heading) => {
     const user = userEvent.setup();
@@ -146,7 +146,8 @@ describe('Auth flow (#53)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Dashboard bệnh nhân' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Đăng xuất' }));
+    await user.click(screen.getByRole('button', { name: 'Tài khoản bệnh nhân' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Đăng xuất' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
     });

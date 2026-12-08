@@ -6,6 +6,7 @@ export interface NavItem {
   href: string;
   active?: boolean;
   icon?: ReactNode;
+  disabled?: boolean;
 }
 
 export interface BreadcrumbItem {

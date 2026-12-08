@@ -2579,6 +2579,144 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/affected-appointments:
+    get:
+      operationId: listScheduleAffectedAppointments
+      summary: Liệt kê lịch hẹn bị ảnh hưởng khi bác sĩ đổi hoặc huỷ ca
+      description: 'Khi lịch bác sĩ bị huỷ, nghỉ phép được duyệt hoặc thu hẹp khung giờ (`provider.doctor.schedule.changed.v1`), Scheduling huỷ slot OPEN tương lai nhưng **không** huỷ lịch hẹn PENDING/CONFIRMED chưa check-in trên các slot đó; mỗi lịch hẹn như vậy được ghi một dòng ở đây để quầy (Receptionist, BRANCH) liên hệ bệnh nhân đổi lịch hoặc huỷ (demo-scope rule 5, event-matrix §9.2). Huỷ hoặc đổi lịch hẹn qua `cancelAppointment`/`rescheduleAppointment` tự đánh dấu các dòng của lịch hẹn đó là đã xử lý. `resolved=false` chỉ lấy dòng chưa xử lý. `fromDate`/`toDate` lọc theo ngày khám (`scheduledAt`) theo múi giờ của phòng khám; `toDate` trước `fromDate` trả 422. `sort` nhận `detectedAt,desc` (mặc định) hoặc `detectedAt,asc`. Token không có claim `branchIds` (trừ Admin) hoặc lọc `branchId` ngoài phạm vi trả 403. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - appointment.read.all
+      x-data-scope: BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[], meta.totalElements=0
+      parameters:
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+        - in: query
+          name: doctorId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo bác sĩ
+        - in: query
+          name: resolved
+          required: false
+          schema:
+            type: boolean
+          description: '`false`: chỉ dòng chưa xử lý; `true`: chỉ dòng đã xử lý; bỏ trống: tất cả'
+        - in: query
+          name: fromDate
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Từ ngày khám (theo múi giờ phòng khám)
+        - in: query
+          name: toDate
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Đến ngày khám (theo múi giờ phòng khám)
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/Size'
+        - $ref: '#/components/parameters/Sort'
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                  - meta
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ScheduleAffectedAppointment'
+                  meta:
+                    $ref: '#/components/schemas/PageMeta'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/affected-appointments/{affectedId}/resolve:
+    post:
+      operationId: resolveScheduleAffectedAppointment
+      summary: Đánh dấu lịch hẹn bị ảnh hưởng đã được xử lý
+      description: 'Quầy đánh dấu đã xử lý sau khi liên hệ bệnh nhân (ví dụ bệnh nhân giữ nguyên giờ với bác sĩ khác ngoài hệ thống hoặc tự đến sau). Không đổi trạng thái lịch hẹn. Idempotent: gọi lại trên dòng đã xử lý trả 200 với `resolvedAt` cũ, không trả 409. Dòng thuộc cơ sở ngoài phạm vi trả 404. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - appointment.manage
+      x-data-scope: BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 404 affected appointment not found
+      parameters:
+        - in: path
+          name: affectedId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ScheduleAffectedAppointment'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/check-ins:
     get:
       operationId: listCheckIns
@@ -4355,6 +4493,75 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/statistics/queues/wait-times:
+    get:
+      operationId: getQueueWaitTimeStatistics
+      summary: Thống kê thời gian chờ hàng đợi
+      description: '**Deferred (OUT, F103)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Tính trên queue ticket có ngày hoạt động của cơ sở (`queueDate`) trong khoảng `fromDate`–`toDate`: thời gian chờ = `called_at` − `checked_in_at` (chỉ ticket đã được gọi), thời gian khám = `completed_at` − `started_at` (chỉ ticket đã hoàn tất).'
+      tags:
+        - Scheduling
+      x-owner-service: Scheduling & Queue Service
+      x-required-permissions:
+        - queue.statistics.read
+      x-data-scope: BRANCH/GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data.ticketsSampled=0, các chỉ số thời gian = null
+      x-deferred: true
+      x-demo-scope: OUT
+      x-demo-feature: F103
+      parameters:
+        - in: query
+          name: fromDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Từ ngày
+        - in: query
+          name: toDate
+          required: true
+          schema:
+            type: string
+            format: date
+          description: Đến ngày
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo cơ sở; với route có data scope, giá trị phải nằm trong phạm vi của principal
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: '#/components/schemas/QueueWaitTimeStatistic'
+                  requestId:
+                    type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':
@@ -7093,7 +7300,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực trùng với phân công cùng bác sĩ, chi nhánh và phòng, hoặc idempotency conflict. Hai phân công cùng bỏ trống phòng vẫn xung đột khi chồng lấn. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -7284,7 +7491,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực trùng với phân công cùng bác sĩ, chi nhánh và phòng, hoặc cập nhật làm ảnh hưởng lịch đã công bố. Hai phân công cùng bỏ trống phòng vẫn xung đột khi chồng lấn. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -8009,7 +8216,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực chồng lấn với giá của cùng dịch vụ, kể cả khi khác tiền tệ, hoặc idempotency conflict. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -8185,7 +8392,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Khoảng hiệu lực chồng lấn với giá của cùng dịch vụ, kể cả khi khác tiền tệ. Ngày kết thúc được tính trong khoảng, bỏ trống nghĩa là vô thời hạn.
           content:
             application/json:
               schema:
@@ -8266,7 +8473,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProviderErrorEnvelope'
         '409':
-          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          description: Chỉ được xóa giá có ngày bắt đầu sau ngày hiện tại theo Asia/Ho_Chi_Minh. Giá đã bắt đầu hiệu lực trả 409.
           content:
             application/json:
               schema:
@@ -17674,6 +17881,57 @@ components:
         occurredAt:
           type: string
           format: date-time
+    ScheduleAffectedAppointment:
+      type: object
+      description: Lịch hẹn còn hiệu lực nằm trên slot đã bị huỷ do bác sĩ đổi hoặc huỷ ca; mỗi lịch hẹn có tối đa một dòng cho mỗi lịch bác sĩ.
+      required:
+        - affectedId
+        - appointmentId
+        - scheduleId
+        - branchId
+        - doctorId
+        - changeType
+        - scheduledAt
+        - detectedAt
+        - resolvedAt
+      properties:
+        affectedId:
+          type: string
+          format: uuid
+        appointmentId:
+          type: string
+          format: uuid
+        scheduleId:
+          type: string
+          format: uuid
+          description: '`scheduleId` của lịch bác sĩ trong event `provider.doctor.schedule.changed.v1`'
+        branchId:
+          type: string
+          format: uuid
+        doctorId:
+          type: string
+          format: uuid
+        changeType:
+          type: string
+          enum:
+            - PUBLISHED
+            - UPDATED
+            - CANCELLED
+            - LEAVE_APPROVED
+          description: '`changeType` của event đã đóng slot (PUBLISHED/UPDATED khi khung giờ bị thu hẹp)'
+        scheduledAt:
+          type: string
+          format: date-time
+          description: Giờ khám hiện tại của lịch hẹn
+        detectedAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: Null khi quầy chưa xử lý
     QueueTicket:
       type: object
       description: |-
@@ -18189,6 +18447,52 @@ components:
           type:
             - number
             - 'null'
+    QueueWaitTimeStatistic:
+      type: object
+      required:
+        - fromDate
+        - toDate
+        - ticketsSampled
+        - averageWaitMinutes
+        - p50WaitMinutes
+        - p90WaitMinutes
+        - averageServiceMinutes
+      properties:
+        fromDate:
+          type: string
+          format: date
+        toDate:
+          type: string
+          format: date
+        branchId:
+          type:
+            - string
+            - 'null'
+          format: uuid
+        ticketsSampled:
+          type: integer
+          minimum: 0
+          description: Số ticket đã được gọi (có `called_at`) trong khoảng, dùng để tính thời gian chờ.
+        averageWaitMinutes:
+          type:
+            - number
+            - 'null'
+          description: Thời gian chờ trung bình (phút); null khi ticketsSampled = 0.
+        p50WaitMinutes:
+          type:
+            - number
+            - 'null'
+          description: Trung vị thời gian chờ (phút); null khi ticketsSampled = 0.
+        p90WaitMinutes:
+          type:
+            - number
+            - 'null'
+          description: Phân vị 90 của thời gian chờ (phút); null khi ticketsSampled = 0.
+        averageServiceMinutes:
+          type:
+            - number
+            - 'null'
+          description: Thời gian khám trung bình (phút) trên ticket đã hoàn tất; null khi chưa có ticket hoàn tất.
     NoShowStatistic:
       type: object
       required:
@@ -18821,6 +19125,22 @@ components:
       - roomName
       - status
       x-db-table: rooms
+    Credential:
+      type: object
+      additionalProperties: false
+      description: Chứng chỉ hành nghề lưu nội bộ tại Provider. Danh mục công khai không trả thông tin này.
+      required: [credentialId, doctorId, credentialType, credentialNumber, issuer, issuedAt, verificationStatus]
+      properties:
+        credentialId: { type: string, format: uuid }
+        doctorId: { type: string, format: uuid }
+        credentialType: { type: string, maxLength: 80 }
+        credentialNumber: { type: string, maxLength: 100 }
+        issuer: { type: string, maxLength: 200 }
+        issuedAt: { type: string, format: date }
+        expiresAt: { type: string, format: date }
+        verificationStatus: { type: string, enum: [PENDING, VERIFIED, REJECTED] }
+        verifiedByUserId: { type: string, format: uuid }
+        verifiedAt: { type: string, format: date-time }
     Doctors:
       type: object
       additionalProperties: false

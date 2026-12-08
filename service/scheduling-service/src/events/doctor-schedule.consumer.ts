@@ -17,6 +17,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
   private channel?: amqp.ConfirmChannel;
   private stopping = false;
   private reconnectTimer?: NodeJS.Timeout;
+  private starting?: Promise<void>; // The start in progress, awaited on shutdown.
 
   constructor(
     private readonly sync: ScheduleSyncService,
@@ -24,12 +25,13 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
-    if (this.config.events.scheduleConsumer.enabled) void this.startOrRetry();
+    if (this.config.events.scheduleConsumer.enabled) this.starting = this.startOrRetry();
   }
 
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
     clearTimeout(this.reconnectTimer);
+    await this.starting; // never rejects; a start that sees `stopping` closes its own connection
     const connection = this.connection;
     this.connection = undefined;
     this.channel = undefined;
@@ -39,7 +41,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
   /** Connects, declares the queues and starts consuming; rejects when the broker cannot be reached. */
   async start(): Promise<void> {
     const c = this.config.events.scheduleConsumer;
-    const connection = await amqp.connect(this.config.events.rabbitmqUrl);
+    const connection = await amqp.connect(this.config.events.rabbitmqUrl, { timeout: this.config.events.connectTimeoutMs });
     if (this.stopping) {
       // The app shut down while connecting: do not keep the process alive.
       await connection.close().catch(() => undefined);
@@ -53,6 +55,11 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
       await channel.assertQueue(c.retryQueue, { durable: true, deadLetterExchange: '', deadLetterRoutingKey: c.queue });
       await channel.assertQueue(c.deadLetterQueue, { durable: true });
       await channel.prefetch(c.prefetch);
+      if (this.stopping) {
+        // The app shut down while the channel was being set up: onModuleDestroy saw no connection to close.
+        await connection.close().catch(() => undefined);
+        return;
+      }
       connection.on('error', (err: Error) => this.logger.warn(`schedule consumer connection error: ${err.message}`));
       connection.on('close', () => this.onClosed(connection));
       channel.on('error', (err: Error) => this.logger.warn(`schedule consumer channel error: ${err.message}`));
@@ -72,6 +79,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
     try {
       await this.start();
     } catch (err) {
+      if (this.stopping) return; // Shutdown closed the connection mid-start: nothing to retry or report.
       this.logger.warn(`schedule consumer cannot connect (${(err as Error).message}); retrying`);
       this.scheduleReconnect();
     }
@@ -89,7 +97,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
 
   private scheduleReconnect(): void {
     if (this.stopping) return;
-    this.reconnectTimer = setTimeout(() => void this.startOrRetry(), this.config.events.reconnectDelayMs);
+    this.reconnectTimer = setTimeout(() => (this.starting = this.startOrRetry()), this.config.events.reconnectDelayMs);
   }
 
   private async onMessage(channel: amqp.ConfirmChannel, msg: amqp.ConsumeMessage): Promise<void> {

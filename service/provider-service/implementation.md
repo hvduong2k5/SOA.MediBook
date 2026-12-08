@@ -12,7 +12,7 @@ Triển khai trên nhánh `feat/provider-service-nestjs`, NestJS 12, TypeScript 
 | Hồ sơ cá nhân | GET/PATCH `/doctors/me`, sửa displayName, biography và avatarUrl. Test kiểm tra field ngoài DTO và user chưa liên kết. |
 | Danh mục | Bệnh viện, chi nhánh, chuyên khoa, phòng, bác sĩ, chuyên khoa bác sĩ, phân công, ca, dịch vụ, giá, ngày nghỉ và audit log có operation theo contract. |
 | Lịch và nghỉ | Kiểm tra assignment, branch/room/shift, nguồn lực active, ngày nghỉ, overlap và chuyển trạng thái. Duyệt nghỉ hủy lịch gốc và tạo tối đa hai lịch thay thế trong transaction. |
-| Idempotency | Replay theo principal/operation/key, hash payload chuẩn hóa, expiry 24 giờ. Test hai request đồng thời và payload khác. |
+| Idempotency | Replay theo principal/operation/key, hash payload chuẩn hóa, expiry 48 giờ. Migration gia hạn các bản ghi còn hiệu lực thêm 24 giờ. |
 | Outbox | Ghi cùng transaction, lease và publisher confirm, mandatory return, backoff. Test dùng RabbitMQ thật, gồm retry và duplicate. |
 
 ## Quyết định áp dụng
@@ -49,3 +49,15 @@ Các service khác hiện mới có schema/tài liệu trong repo. Những mục
 - `npm audit --omit=dev` trả 0 lỗ hổng tại thời điểm kiểm tra.
 
 Adapter IAM có timeout 2 giây cho mỗi lần gọi, tối đa 2 lần thử. Sau 3 lần lookup liên tiếp thất bại vì dependency, circuit mở 30 giây rồi cho phép thử lại. Lookup truyền correlation ID. Kiểm thử xác minh failure rollback và cùng idempotency key tạo được hồ sơ khi IAM fixture phục hồi.
+
+## Kiểm tra khi xử lý conflict PR #146 (08/12/2026)
+
+- Gộp dev, giữ kiểm tra migration khoảng hiệu lực cùng credentials và TTL 48 giờ.
+- npm run check:contract và npm test thành công: 29 test, không bỏ qua, PostgreSQL 17 và RabbitMQ thật.
+
+
+## Kiểm tra khi xử lý conflict PR #144 (08/12/2026)
+
+- Gộp nhánh base PR #146 đã cập nhật dev, giữ cả test mutation contract và khoảng hiệu lực.
+- npm run check:contract và npm test thành công: 30 test, không bỏ qua, PostgreSQL 17 và RabbitMQ thật.
+
