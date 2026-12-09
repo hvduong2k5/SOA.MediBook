@@ -23,7 +23,6 @@ type AuditServiceTab =
   | 'scheduling'
   | 'provider'
   | 'patient'
-  | 'identity'
   | 'clinical'
   | 'notification';
 
@@ -54,7 +53,6 @@ const ADMIN_TABS: Array<{ key: AuditServiceTab; label: string }> = [
   { key: 'scheduling', label: 'Scheduling' },
   { key: 'provider', label: 'Provider' },
   { key: 'patient', label: 'Patient' },
-  { key: 'identity', label: 'Identity' },
   { key: 'clinical', label: 'Clinical' },
   { key: 'notification', label: 'Notification' },
 ];
@@ -109,19 +107,6 @@ export function AdminAuditPage() {
         pageSize: 10,
       };
       switch (activeTab) {
-        case 'identity': {
-          const res = await adminAuditApi.listIdentityAuditLogs(filter);
-          const rows = res.data.items.map((item) => ({
-            id: item.id,
-            occurredAt: item.occurredAt,
-            service: 'Identity',
-            actor: item.actorEmail,
-            action: item.action,
-            detail: item.detail,
-            result: 'SUCCESS',
-          }));
-          return { items: rows, total: res.data.total };
-        }
         case 'provider': {
           const res = await adminAuditApi.listProviderAuditLogs(filter);
           return {

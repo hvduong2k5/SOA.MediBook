@@ -9,7 +9,7 @@
 - Hồ sơ người bệnh: họ tên, ngày sinh, giới tính, liên hệ, địa chỉ.
 - Người phụ thuộc (trẻ em, người thân) và mối quan hệ với chủ tài khoản.
 - Tuỳ chọn liên hệ/nhắc hẹn (kênh ưu tiên, giờ yên tĩnh).
-- Đồng bộ hồ sơ rỗng khi nhận event đăng ký từ `identity-service`.
+- Tạo hồ sơ người bệnh khi Identity Service gọi endpoint đăng ký nội bộ.
 
 ## 2. Không thuộc trách nhiệm
 
@@ -49,7 +49,7 @@ Xem contract tag `Consumers` và ma trận mục 6.
 ## 6. Phụ thuộc
 
 - Database riêng.
-- Identity Service invokes the protected patient-registration endpoint synchronously as part of the registration saga.
+- Identity Service gọi đồng bộ endpoint đăng ký bệnh nhân được bảo vệ trong registration saga.
 - `reminder-service` đọc `ContactPreference` qua API/cache khi gửi thông báo.
 
 ## 7. Bảo mật & dữ liệu
@@ -58,15 +58,15 @@ Xem contract tag `Consumers` và ma trận mục 6.
 - Không trả hồ sơ người khác qua endpoint `/me`.
 - Log phải mask email, số điện thoại, địa chỉ.
 
-## Identity registration integration
+## Tích hợp đăng ký với Identity
 
-`POST /api/v1/patients` accepts service-to-service requests from Identity only. It requires a shared bearer credential with at least 32 characters, an `Idempotency-Key`, and a correlation ID. The unique `patients.user_id` key makes retries safe; a retry with matching profile data returns the existing patient, while a conflicting profile returns `409`.
+`POST /api/v1/patients` chỉ nhận request service-to-service từ Identity. Request cần bearer credential dùng chung dài ít nhất 32 ký tự, `Idempotency-Key` và correlation ID. Ràng buộc duy nhất trên `patients.user_id` giúp retry an toàn: dữ liệu hồ sơ trùng khớp sẽ trả về bệnh nhân hiện có, còn dữ liệu xung đột trả về `409`.
 
-Profile creation writes `consumer.patient.profile.created.v1` to the local outbox in the same database transaction. The publisher confirms delivery to `clinic.events` and retries failed publishes. The event contains distinct `patientId` and Identity `userId` values.
+Tạo hồ sơ sẽ ghi `consumer.patient.profile.created.v1` vào outbox cục bộ trong cùng transaction cơ sở dữ liệu. Publisher xác nhận việc gửi tới `clinic.events` và thử lại khi gửi thất bại. Event chứa hai giá trị riêng biệt `patientId` và `userId` của Identity.
 
-`GET /api/v1/internal/patients/{patientId}/account` is a Reminder-only lookup. It requires `REMINDER_CONSUMER_SERVICE_TOKEN` and returns the linked account ID, or `userId: null` when the profile is not linked.
+`GET /api/v1/internal/patients/{patientId}/account` chỉ dành cho Reminder để tra cứu. Endpoint yêu cầu `REMINDER_CONSUMER_SERVICE_TOKEN` và trả về ID tài khoản được liên kết, hoặc `userId: null` nếu hồ sơ chưa được liên kết.
 
-`GET /api/v1/internal/patients/by-user/{userId}/account` is an Identity-only lookup. It requires `IDENTITY_CONSUMER_SERVICE_TOKEN` and returns the Consumer-owned `patientId` for the linked account. Identity uses this mapping when recovering a token for existing patient accounts.
+`GET /api/v1/internal/patients/by-user/{userId}/account` chỉ dành cho Identity để tra cứu. Endpoint yêu cầu `IDENTITY_CONSUMER_SERVICE_TOKEN` và trả về `patientId` do Consumer quản lý của tài khoản được liên kết. Identity dùng ánh xạ này khi cấp lại token cho tài khoản bệnh nhân hiện có.
 
 Configure `CONSUMER_DB_URL` and `IDENTITY_CONSUMER_SERVICE_TOKEN` from `.env.example`, apply `consumer.sql`, then run `npm install` and `npm run start:dev` in this directory.
 - Không dùng dữ liệu bệnh nhân thật trong mock/test.
@@ -95,4 +95,4 @@ Configure `CONSUMER_DB_URL` and `IDENTITY_CONSUMER_SERVICE_TOKEN` from `.env.exa
 - [ ] Chốt chính sách lưu PII (mask log, mã hoá cột nhạy cảm).
 - [ ] Chốt API nội bộ cho scheduling/reminder.
 - [ ] Xác định feature mới thuộc mức MUST / SHOULD / OUT theo demo-scope.md.
-- [x] Outbox migration and eventId deduplication are part of the Consumer database and publisher flow.
+- [x] Migration outbox và khử trùng lặp `eventId` thuộc luồng publisher và cơ sở dữ liệu Consumer.

@@ -499,7 +499,7 @@ export class EncounterRecordsService {
 
   async createDiagnosis(principal: ClinicalPrincipal, encounterId: string, dto: CreateDiagnosisDto) {
     return this.db.withTransaction(async (client) => {
-      const enc = await this.requireMutableEncounter(client, principal, encounterId);
+      const enc = await this.requireMutableEncounter(client, principal, encounterId, 'diagnosis.manage');
       const res = await client.query(
         `INSERT INTO diagnoses (encounter_id, diagnosis_code, diagnosis_name, diagnosis_kind, notes, diagnosed_by_user_id)
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
@@ -543,7 +543,7 @@ export class EncounterRecordsService {
   ) {
     assertUuid(diagnosisId, 'diagnosisId');
     return this.db.withTransaction(async (client) => {
-      const enc = await this.requireMutableEncounter(client, principal, encounterId);
+      const enc = await this.requireMutableEncounter(client, principal, encounterId, 'diagnosis.manage');
       const cur = await client.query(
         `SELECT * FROM diagnoses WHERE diagnosis_id = $1 AND encounter_id = $2 FOR UPDATE`,
         [diagnosisId, encounterId],
@@ -589,7 +589,7 @@ export class EncounterRecordsService {
   async deleteDiagnosis(principal: ClinicalPrincipal, encounterId: string, diagnosisId: string): Promise<void> {
     assertUuid(diagnosisId, 'diagnosisId');
     await this.db.withTransaction(async (client) => {
-      const enc = await this.requireMutableEncounter(client, principal, encounterId);
+      const enc = await this.requireMutableEncounter(client, principal, encounterId, 'diagnosis.manage');
       const res = await client.query(
         `DELETE FROM diagnoses WHERE diagnosis_id = $1 AND encounter_id = $2 RETURNING diagnosis_id`,
         [diagnosisId, encounterId],
@@ -614,8 +614,9 @@ export class EncounterRecordsService {
     client: PoolClient,
     principal: ClinicalPrincipal,
     encounterId: string,
+    requiredPermission = 'encounter.update.assigned',
   ): Promise<EncounterRow> {
-    const enc = await loadAndAuthorizeEncounter(client, principal, encounterId, 'WRITE', true);
+    const enc = await loadAndAuthorizeEncounter(client, principal, encounterId, 'WRITE', true, requiredPermission);
     if (enc.status === EncounterStatus.PUBLISHED) {
       throw new ProblemException(
         HttpStatus.CONFLICT,

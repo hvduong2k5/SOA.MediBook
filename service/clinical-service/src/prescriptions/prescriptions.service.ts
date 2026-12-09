@@ -9,7 +9,7 @@ import {
   EncounterRow,
   insertClinicalAudit,
   loadAndAuthorizeEncounter,
-  resolveDoctorId,
+  hasDoctorGrant,
 } from '../encounters/clinical-audit.helper';
 import { ClinicalPageQueryDto, EncounterStatus } from '../encounters/encounters.dto';
 import {
@@ -67,7 +67,7 @@ export class PrescriptionsService {
     dto: CreatePrescriptionDto,
   ) {
     return this.db.withTransaction(async (client) => {
-      const enc = await this.requireMutableEncounter(client, principal, encounterId);
+      const enc = await this.requireMutableEncounter(client, principal, encounterId, 'prescription.manage');
       const code =
         dto.prescriptionCode?.trim() ||
         `RX-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${randomBytes(3).toString('hex').toUpperCase()}`;
@@ -120,7 +120,7 @@ export class PrescriptionsService {
   ) {
     assertUuid(prescriptionId, 'prescriptionId');
     return this.db.withTransaction(async (client) => {
-      const enc = await this.requireMutableEncounter(client, principal, encounterId);
+      const enc = await this.requireMutableEncounter(client, principal, encounterId, 'prescription.manage');
       const cur = await client.query(
         `SELECT * FROM prescriptions WHERE prescription_id = $1 AND encounter_id = $2 FOR UPDATE`,
         [prescriptionId, encounterId],
@@ -196,7 +196,7 @@ export class PrescriptionsService {
         throw new ProblemException(HttpStatus.NOT_FOUND, 'PRESCRIPTION_NOT_FOUND', 'Không tìm thấy đơn thuốc.');
       }
       const rx = rxRes.rows[0];
-      const enc = await this.requireMutableEncounter(client, principal, rx.encounter_id);
+      const enc = await this.requireMutableEncounter(client, principal, rx.encounter_id, 'prescription.manage');
 
       if (rx.status === PrescriptionStatus.ISSUED) {
         throw new ProblemException(HttpStatus.CONFLICT, 'INVALID_STATE_TRANSITION', 'Đơn thuốc đã được phát hành trước đó.');
@@ -452,7 +452,7 @@ export class PrescriptionsService {
         throw new ProblemException(HttpStatus.CONFLICT, 'IDEMPOTENCY_IN_PROGRESS', 'Yêu cầu đang được xử lý.');
       }
 
-      const enc = await this.requireMutableEncounter(client, principal, encounterId);
+      const enc = await this.requireMutableEncounter(client, principal, encounterId, 'encounter.update.assigned');
 
       await client.query(
         `INSERT INTO idempotency_records (principal_key, operation_scope, idempotency_key, request_hash, state)
@@ -542,7 +542,7 @@ export class PrescriptionsService {
   ) {
     assertUuid(followUpId, 'followUpId');
     return this.db.withTransaction(async (client) => {
-      const enc = await this.requireMutableEncounter(client, principal, encounterId);
+      const enc = await this.requireMutableEncounter(client, principal, encounterId, 'encounter.update.assigned');
       const cur = await client.query(
         `SELECT * FROM follow_up_recommendations WHERE follow_up_id = $1 AND encounter_id = $2 FOR UPDATE`,
         [followUpId, encounterId],
@@ -584,7 +584,7 @@ export class PrescriptionsService {
   ): Promise<void> {
     assertUuid(followUpId, 'followUpId');
     await this.db.withTransaction(async (client) => {
-      const enc = await this.requireMutableEncounter(client, principal, encounterId);
+      const enc = await this.requireMutableEncounter(client, principal, encounterId, 'encounter.update.assigned');
       const res = await client.query(
         `DELETE FROM follow_up_recommendations WHERE follow_up_id = $1 AND encounter_id = $2 RETURNING follow_up_id`,
         [followUpId, encounterId],
@@ -717,8 +717,9 @@ export class PrescriptionsService {
     client: PoolClient,
     principal: ClinicalPrincipal,
     encounterId: string,
+    requiredPermission = 'prescription.manage',
   ): Promise<EncounterRow> {
-    const enc = await loadAndAuthorizeEncounter(client, principal, encounterId, 'WRITE', true);
+    const enc = await loadAndAuthorizeEncounter(client, principal, encounterId, 'WRITE', true, requiredPermission);
     if (enc.status === EncounterStatus.PUBLISHED) {
       throw new ProblemException(
         HttpStatus.CONFLICT,
@@ -766,8 +767,8 @@ export class PrescriptionsService {
       throw new ProblemException(HttpStatus.NOT_FOUND, 'ENCOUNTER_NOT_FOUND', 'Không tìm thấy encounter.');
     }
     const enc = res.rows[0];
-    const isGlobal = (principal.grants ?? []).some((grant) => grant.permission === 'prescription.manage' && grant.scope === 'GLOBAL');
-    const isAssigned = enc.doctor_id === resolveDoctorId(principal);
+    const isGlobal = (principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL');
+    const isAssigned = hasDoctorGrant(principal, 'prescription.manage', enc.doctor_id);
     if (!isGlobal && !isAssigned) {
       throw new ProblemException(
         HttpStatus.FORBIDDEN,

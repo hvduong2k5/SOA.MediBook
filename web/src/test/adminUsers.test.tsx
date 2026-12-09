@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { render, screen } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
 import { tokenStore } from '@/api/tokenStore';
@@ -38,62 +37,17 @@ function renderAdminUsersPage(email = 'admin.demo@medibook.local') {
   );
 }
 
-describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
-  it('hiển thị danh sách tài khoản IAM, nhãn Deferred F007/F008 và lọc theo từ khóa', async () => {
-    const user = userEvent.setup();
+describe('AdminUsersPage (deferred Identity administration)', () => {
+  it('shows the deferred notice without rendering account or session data', async () => {
     renderAdminUsersPage();
 
-    expect(
-      await screen.findByRole('heading', { name: 'Quản trị người dùng và phân quyền' }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/Deferred \(F007\/F008\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/tách biệt hoàn toàn với hồ sơ bệnh nhân\/bác sĩ/i)).toBeInTheDocument();
-
-    const tableSection = screen.getByLabelText('Danh sách tài khoản IAM');
-    expect(await within(tableSection).findByText('doctor01@clinic.vn')).toBeInTheDocument();
-    expect(within(tableSection).getByText('patient01@clinic.vn')).toBeInTheDocument();
-
-    await user.type(screen.getByLabelText('Tìm email / tên / user ID'), 'frontdesk');
-    await user.click(screen.getByRole('button', { name: 'Lọc' }));
-
-    expect(await within(tableSection).findByText('frontdesk@clinic.vn')).toBeInTheDocument();
-    expect(within(tableSection).queryByText('patient01@clinic.vn')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Người dùng và quyền' })).toBeInTheDocument();
+    expect(screen.getByText(/Các thao tác quản trị IAM chưa nằm trong phạm vi triển khai/)).toBeInTheDocument();
+    expect(screen.getByText(/Trang này không gửi yêu cầu tới Identity Service/)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
-  it('bật/tắt trạng thái user và thu hồi phiên đăng nhập có confirm + ghi nhận audit log', async () => {
-    const user = userEvent.setup();
-    renderAdminUsersPage();
-
-    const tableSection = await screen.findByLabelText('Danh sách tài khoản IAM');
-    const doctorEmail = await within(tableSection).findByText('doctor01@clinic.vn');
-    const doctorRow = doctorEmail.closest('tr')!;
-
-    await user.click(within(doctorRow).getByRole('button', { name: 'Vô hiệu hóa' }));
-    expect(await within(doctorRow).findByText('DISABLED')).toBeInTheDocument();
-
-    await user.click(within(doctorRow).getByRole('button', { name: 'Kích hoạt' }));
-    expect(await within(doctorRow).findByText('ACTIVE')).toBeInTheDocument();
-
-    const detailAside = screen.getByLabelText('Chi tiết tài khoản và phiên đăng nhập');
-    expect(await within(detailAside).findByText('SES-9001')).toBeInTheDocument();
-
-    const revokeButtons = within(detailAside).getAllByRole('button', {
-      name: 'Thu hồi phiên đăng nhập',
-    });
-    await user.click(revokeButtons[0]!);
-
-    const modal = await screen.findByRole('dialog');
-    expect(within(modal).getByText('Xác nhận thu hồi phiên đăng nhập')).toBeInTheDocument();
-    await user.click(within(modal).getByRole('button', { name: 'Xác nhận thu hồi' }));
-
-    expect(await screen.findByText(/Đã thu hồi phiên SES-9001/)).toBeInTheDocument();
-
-    const auditSection = screen.getByLabelText('Nhật ký kiểm toán IAM');
-    await user.selectOptions(screen.getByLabelText('Hành động'), 'REVOKE_SESSION');
-    expect(await within(auditSection).findByText(/Thu hồi phiên SES-9001/)).toBeInTheDocument();
-  });
-
-  it('chặn role không phải ADMIN truy cập /admin/users', async () => {
+  it('blocks users without the ADMIN role', async () => {
     renderAdminUsersPage('doctor.demo@medibook.local');
 
     expect(await screen.findByText(/Không có quyền truy cập/i)).toBeInTheDocument();

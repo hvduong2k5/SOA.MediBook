@@ -5,9 +5,10 @@ import { ProblemException } from '../common/problem-details';
 import { DatabaseService } from '../db/database.service';
 import {
   EncounterRow,
+  hasDoctorGrant,
+  hasGrant,
   insertClinicalAudit,
   loadAndAuthorizeEncounter,
-  resolveDoctorId,
   resolvePatientId,
 } from './clinical-audit.helper';
 import {
@@ -40,7 +41,9 @@ export class EncountersService {
       );
     }
 
-    if (!principal.isService && dto.doctorId !== resolveDoctorId(principal)) {
+    if (!principal.isService &&
+      !hasGrant(principal, 'encounter.create', 'GLOBAL') &&
+      !hasDoctorGrant(principal, 'encounter.create', dto.doctorId)) {
       throw new ProblemException(
         HttpStatus.FORBIDDEN,
         'DATA_SCOPE_FORBIDDEN',
@@ -183,15 +186,20 @@ export class EncountersService {
   async listEncounters(principal: ClinicalPrincipal, query: ListEncountersQueryDto) {
     const page = query.page ?? 0;
     const size = query.size ?? query.pageSize ?? 20;
-    const perms = new Set(principal.permissions);
-    const isGlobal = (principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL');
+    const isGlobal = hasGrant(principal, 'clinical.audit.read', 'GLOBAL');
+    const assignedDoctorIds = [...new Set((principal.grants ?? [])
+      .filter((grant) => grant.permission === 'encounter.read.assigned' && grant.scope === 'ASSIGNED')
+      .flatMap((grant) => grant.doctorIds ?? []))];
 
     const conditions: string[] = [];
     const params: unknown[] = [];
 
     if (!isGlobal) {
-      params.push(resolveDoctorId(principal));
-      conditions.push(`doctor_id = $${params.length}`);
+      if (!assignedDoctorIds.length) {
+        throw new ProblemException(HttpStatus.FORBIDDEN, 'DATA_SCOPE_FORBIDDEN', 'Không có phân công bác sĩ phù hợp.');
+      }
+      params.push(assignedDoctorIds);
+      conditions.push(`doctor_id = ANY($${params.length}::uuid[])`);
     } else if (query.doctorId) {
       params.push(query.doctorId);
       conditions.push(`doctor_id = $${params.length}`);
@@ -307,7 +315,7 @@ export class EncountersService {
     }
 
     return this.db.withTransaction(async (client) => {
-      const current = await loadAndAuthorizeEncounter(client, principal, encounterId, 'WRITE', true);
+      const current = await loadAndAuthorizeEncounter(client, principal, encounterId, 'WRITE', true, 'encounter.update.assigned');
 
       if (current.status === EncounterStatus.PUBLISHED) {
         throw new ProblemException(
@@ -372,7 +380,7 @@ export class EncountersService {
 
   async completeEncounter(principal: ClinicalPrincipal, encounterId: string) {
     return this.db.withTransaction(async (client) => {
-      const current = await loadAndAuthorizeEncounter(client, principal, encounterId, 'PUBLISH', true);
+      const current = await loadAndAuthorizeEncounter(client, principal, encounterId, 'PUBLISH', true, 'encounter.publish');
 
       if (current.status === EncounterStatus.PUBLISHED) {
         throw new ProblemException(
@@ -443,7 +451,7 @@ export class EncountersService {
     correlationId = 'unknown-correlation',
   ) {
     return this.db.withTransaction(async (client) => {
-      const current = await loadAndAuthorizeEncounter(client, principal, encounterId, 'PUBLISH', true);
+      const current = await loadAndAuthorizeEncounter(client, principal, encounterId, 'PUBLISH', true, 'encounter.publish');
 
       if (current.status !== EncounterStatus.COMPLETED && current.status !== EncounterStatus.READY_FOR_REVIEW) {
         throw new ProblemException(

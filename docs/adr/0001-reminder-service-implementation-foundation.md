@@ -42,7 +42,7 @@ Các mục dưới đây chưa được triển khai. Giữ mỗi group trong br
 - [x] Triển khai tám admin channel/template operations với permission, unique code, audit và template versioning.
 - [x] Áp dụng placeholder whitelist; không lưu secrets plaintext; kiểm thử lỗi theo từng issue.
 
-Group 2 local implementation note: JWT verification accepts Identity RS256 JWKS or local-only HS256. `iss`, `aud`, UUID `sub`, and `grants[]` are required; permission and scope compatibility views are derived from grants. Identity and Gateway now publish the shared RS256 claim contract. `PUT /notification-preferences/me` replaces all choices on active channels; globally disabled channels cannot be enabled by the request. `Idempotency-Key` for both create APIs is stored with the response in `idempotency_records`. Template placeholder allowlist: `appointmentDate`, `appointmentTime`, `clinicName`, `doctorDisplayName`, `patientDisplayName`, `deepLink`.
+Ghi chú triển khai Group 2 tại môi trường local: JWT được xác thực bằng Identity RS256 JWKS hoặc HS256 chỉ dành cho local. Bắt buộc có `iss`, `aud`, `sub` dạng UUID và `grants[]`; các trường tương thích về quyền và phạm vi được suy ra từ grants. Identity và Gateway cùng công bố hợp đồng claim RS256. `PUT /notification-preferences/me` thay thế toàn bộ lựa chọn trên các kênh đang hoạt động; request không thể bật kênh bị tắt toàn cục. `Idempotency-Key` của hai API tạo mới được lưu cùng response trong `idempotency_records`. Danh sách placeholder của template gồm: `appointmentDate`, `appointmentTime`, `clinicName`, `doctorDisplayName`, `patientDisplayName`, `deepLink`.
 
 ### Group 3 — Reminder Events (#47)
 

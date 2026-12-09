@@ -23,7 +23,7 @@
 | Entity | Mô tả | Ghi chú |
 | --- | --- | --- |
 | `User` | Tài khoản: email, phone, password hash, status | Không chứa hồ sơ y tế |
-| `user_patient_profiles` | Map `user_id` to Consumer-owned `patient_id` | Identity owns the link, Consumer owns the patient record |
+| `user_patient_profiles` | Liên kết `user_id` với `patient_id` do Consumer quản lý | Identity quản lý liên kết; Consumer quản lý hồ sơ bệnh nhân |
 | `Role` / `Permission` | Vai trò và quyền | `consumer`, `provider`, `staff`, `admin` |
 | `RefreshSession` | Refresh token hash, thời hạn, thiết bị | Xoay vòng, thu hồi được |
 | `VerificationToken` | Token xác minh email/SMS | Một lần, có TTL |
@@ -31,14 +31,14 @@
 
 ## 4. API ownership
 
-Public auth operations use `/api/v1/auth`; admin operations use `/api/v1/admin`. The Identity contract includes register, login, refresh, logout, current account, password change, account and role administration, permission listing, session administration, and identity audit search. Admin CRUD/RBAC, session administration, audit search, and reset-password operations are marked deferred for this demo sprint.
+Các API xác thực công khai dùng `/api/v1/auth`; API quản trị dùng `/api/v1/admin`. Hợp đồng Identity gồm đăng ký, đăng nhập, làm mới token, đăng xuất, xem tài khoản hiện tại, đổi mật khẩu, quản trị tài khoản và vai trò, tra cứu quyền, quản trị phiên đăng nhập và tìm kiếm nhật ký Identity. CRUD/RBAC quản trị, quản trị phiên đăng nhập, tìm kiếm audit và đặt lại mật khẩu được đánh dấu hoãn trong sprint demo này.
 
 - JWKS: `GET /.well-known/jwks.json` (public; `kid`-based keys with cache and rotation support).
 - Internal Gateway session check: `POST /api/v1/internal/auth/introspect` (requires bearer access token and service credential; keep private to the service network).
 
 ## 5. Event
 
-Identity does not publish domain events in this sprint. Patient registration uses REST orchestration with Consumer Service as documented in the registration saga ADR. The service has no outbox table or publisher yet.
+Identity chưa phát domain event trong sprint này. Đăng ký bệnh nhân được điều phối qua REST với Consumer Service theo ADR về registration saga. Service hiện chưa có bảng outbox hoặc publisher.
 
 ## 6. Phụ thuộc
 
@@ -76,8 +76,8 @@ Identity does not publish domain events in this sprint. Patient registration use
 - Contract: [`api-contract.yaml`](../../api-contract/api-contract.yaml), tag `Identity`.
 - Ma trận: [`matrix-api.md`](../../api-contract/matrix-api.md), mục 5.
 - Realtime: [`realtime-contract.md`](../../api-contract/realtime-contract.md), permission `realtime.auth` cho token refresh.
-- Registration consistency: [`0001-registration-saga.md`](../../docs/adr/0001-registration-saga.md); Identity calls Consumer Service synchronously with an idempotency key.
-- Event contract: Identity currently publishes no events; registration uses the REST saga documented above.
+- Tính nhất quán khi đăng ký: [`0001-registration-saga.md`](../../docs/adr/0001-registration-saga.md); Identity gọi Consumer Service đồng bộ kèm idempotency key.
+- Hợp đồng event: Identity hiện chưa phát event; đăng ký dùng REST saga đã nêu ở trên.
 - Phạm vi demo: [`demo-scope.md`](../../demo-scope.md), F002 Đăng nhập là MUST.
 
 ## Database bootstrap and migrations

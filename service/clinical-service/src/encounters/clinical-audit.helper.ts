@@ -46,12 +46,26 @@ export interface EncounterRow {
   updated_at: Date | string;
 }
 
-export function resolveDoctorId(principal: ClinicalPrincipal): string {
-  return principal.doctorId || principal.userId;
+export function resolvePatientId(principal: ClinicalPrincipal): string {
+  return principal.patientId ?? '';
 }
 
-export function resolvePatientId(principal: ClinicalPrincipal): string {
-  return principal.patientId || principal.userId;
+export function hasGrant(principal: ClinicalPrincipal, permission: string, scope: string): boolean {
+  return (principal.grants ?? []).some((grant) => grant.permission === permission && grant.scope === scope);
+}
+
+export function hasDoctorGrant(principal: ClinicalPrincipal, permission: string, doctorId: string): boolean {
+  return (principal.grants ?? []).some((grant) =>
+    grant.permission === permission && grant.scope === 'ASSIGNED' && grant.doctorIds?.includes(doctorId));
+}
+
+export function hasBranchGrant(principal: ClinicalPrincipal, permission: string, branchId: string | null): boolean {
+  return branchId !== null && (principal.grants ?? []).some((grant) =>
+    grant.permission === permission && grant.scope === 'BRANCH' && grant.branchIds?.includes(branchId));
+}
+
+export function hasPatientGrant(principal: ClinicalPrincipal, permission: string, patientId: string): boolean {
+  return patientId === resolvePatientId(principal) && hasGrant(principal, permission, 'SELF');
 }
 
 export async function loadAndAuthorizeEncounter(
@@ -60,6 +74,7 @@ export async function loadAndAuthorizeEncounter(
   encounterId: string,
   mode: 'READ' | 'WRITE' | 'PUBLISH',
   forUpdate = false,
+  requiredPermission?: string,
 ): Promise<EncounterRow> {
   assertUuid(encounterId, 'encounterId');
 
@@ -77,21 +92,17 @@ export async function loadAndAuthorizeEncounter(
   }
 
   const enc = res.rows[0];
-  const perms = new Set(principal.permissions);
-
   if (mode === 'READ') {
-    if ((principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL')) {
+    if (hasGrant(principal, 'clinical.audit.read', 'GLOBAL')) {
       return enc;
     }
 
-    const isAssignedDoctor =
-      perms.has('encounter.read.assigned') && enc.doctor_id === resolveDoctorId(principal);
+    const isAssignedDoctor = hasDoctorGrant(principal, 'encounter.read.assigned', enc.doctor_id);
     if (isAssignedDoctor) {
       return enc;
     }
 
-    const isSelfPatient =
-      perms.has('encounter.read.self') && enc.patient_id === resolvePatientId(principal);
+    const isSelfPatient = hasPatientGrant(principal, 'encounter.read.self', enc.patient_id);
     if (isSelfPatient) {
       if (enc.status !== 'PUBLISHED') {
         throw new ProblemException(
@@ -110,8 +121,12 @@ export async function loadAndAuthorizeEncounter(
     );
   }
 
-  // WRITE or PUBLISH: must be assigned doctor (or internal service)
-  if (!principal.isService && enc.doctor_id !== resolveDoctorId(principal)) {
+  // WRITE or PUBLISH: authorize only from the required permission's own grant.
+  const hasRequiredGrant = requiredPermission !== undefined && (
+    hasGrant(principal, requiredPermission, 'GLOBAL') ||
+    hasDoctorGrant(principal, requiredPermission, enc.doctor_id)
+  );
+  if (!principal.isService && !hasRequiredGrant) {
     throw new ProblemException(
       HttpStatus.FORBIDDEN,
       'DATA_SCOPE_FORBIDDEN',

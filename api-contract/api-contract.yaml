@@ -17646,6 +17646,8 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      x-token-claims-schema:
+        $ref: '#/components/schemas/ServiceTokenClaims'
       description: Service-to-service token; chỉ được cấp cho internal route.
   parameters:
     IdempotencyKey:

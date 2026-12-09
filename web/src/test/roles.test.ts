@@ -51,7 +51,6 @@ describe('getNavItemsForRole — nhân viên', () => {
       '/admin/policies',
       '/admin/notifications',
       '/admin/audit',
-      '/admin/users',
     ]);
   });
 });

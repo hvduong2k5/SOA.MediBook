@@ -39,7 +39,7 @@ function renderAdminAuditPage(email = 'admin.demo@medibook.local') {
 }
 
 describe('AdminAuditPage (#89 — F111 & OUT F098–F105/F112)', () => {
-  it('Admin xem GLOBAL audit qua 6 tab service, lọc action và không hiển thị KPI mock', async () => {
+  it('Admin xem GLOBAL audit qua 5 tab service, lọc action và không hiển thị KPI mock', async () => {
     const user = userEvent.setup();
     renderAdminAuditPage('admin.demo@medibook.local');
 
@@ -57,13 +57,12 @@ describe('AdminAuditPage (#89 — F111 & OUT F098–F105/F112)', () => {
     await user.click(screen.getByRole('tab', { name: 'Provider' }));
     expect(await within(auditPanel).findByText('PUBLISH_SCHEDULE')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Identity' }));
-    expect(await within(auditPanel).findByText('LOGIN_SUCCESS')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Identity' })).not.toBeInTheDocument();
 
     // Lọc theo hành động
-    await user.type(screen.getByLabelText('Hành động'), 'SET_USER_STATUS');
+    await user.type(screen.getByLabelText('Hành động'), 'PUBLISH_SCHEDULE');
     await user.click(screen.getByRole('button', { name: 'Áp dụng' }));
-    expect(await within(auditPanel).findByText('SET_USER_STATUS')).toBeInTheDocument();
+    expect(await within(auditPanel).findByText('PUBLISH_SCHEDULE')).toBeInTheDocument();
     expect(within(auditPanel).queryByText('LOGIN_SUCCESS')).not.toBeInTheDocument();
   });
 

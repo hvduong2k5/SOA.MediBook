@@ -7,10 +7,12 @@ import { DatabaseService } from '../db/database.service';
 import {
   assertUuid,
   EncounterRow,
+  hasBranchGrant,
+  hasDoctorGrant,
+  hasGrant,
+  hasPatientGrant,
   insertClinicalAudit,
   loadAndAuthorizeEncounter,
-  resolveDoctorId,
-  resolvePatientId,
 } from '../encounters/clinical-audit.helper';
 import { ClinicalPageQueryDto, EncounterStatus } from '../encounters/encounters.dto';
 import {
@@ -824,15 +826,7 @@ export class DiagnosticsService {
     principal: ClinicalPrincipal,
     encounterId: string,
   ): Promise<EncounterRow> {
-    const enc = await loadAndAuthorizeEncounter(client, principal, encounterId, 'WRITE', true);
-    if (enc.status === EncounterStatus.PUBLISHED) {
-      throw new ProblemException(
-        HttpStatus.CONFLICT,
-        'IMMUTABLE_AFTER_PUBLISH',
-        'Không được chỉnh sửa chỉ định khi encounter đã PUBLISHED.',
-      );
-    }
-    return enc;
+    return this.authorizeLabOrAssignedWrite(client, principal, encounterId);
   }
 
   private async authorizeLabOrAssignedWrite(
@@ -849,10 +843,7 @@ export class DiagnosticsService {
       throw new ProblemException(HttpStatus.NOT_FOUND, 'ENCOUNTER_NOT_FOUND', 'Không tìm thấy encounter.');
     }
     const enc = res.rows[0];
-    const isLab = principal.roles.includes('LAB_TECH') || principal.roles.includes('LAB');
-    const isAssignedDoc = enc.doctor_id === resolveDoctorId(principal);
-
-    if (!principal.isService && !isLab && !isAssignedDoc) {
+    if (!principal.isService && !this.canManageDiagnostics(principal, enc)) {
       throw new ProblemException(
         HttpStatus.FORBIDDEN,
         'DATA_SCOPE_FORBIDDEN',
@@ -883,18 +874,15 @@ export class DiagnosticsService {
       throw new ProblemException(HttpStatus.NOT_FOUND, 'ENCOUNTER_NOT_FOUND', 'Không tìm thấy encounter.');
     }
     const enc = res.rows[0];
-    const perms = new Set(principal.permissions);
-    const isLab = principal.roles.includes('LAB_TECH') || principal.roles.includes('LAB');
-
     if (
-      (principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL') ||
-      (perms.has('diagnostic.manage') && (isLab || enc.doctor_id === resolveDoctorId(principal))) ||
-      (perms.has('encounter.read.assigned') && enc.doctor_id === resolveDoctorId(principal))
+      hasGrant(principal, 'clinical.audit.read', 'GLOBAL') ||
+      this.canManageDiagnostics(principal, enc) ||
+      hasDoctorGrant(principal, 'encounter.read.assigned', enc.doctor_id)
     ) {
       return enc;
     }
 
-    if (perms.has('encounter.read.self') && enc.patient_id === resolvePatientId(principal)) {
+    if (hasPatientGrant(principal, 'encounter.read.self', enc.patient_id)) {
       if (enc.status !== EncounterStatus.PUBLISHED) {
         throw new ProblemException(
           HttpStatus.FORBIDDEN,
@@ -909,13 +897,17 @@ export class DiagnosticsService {
   }
 
   private isPatientOnly(principal: ClinicalPrincipal, enc: EncounterRow): boolean {
-    const perms = new Set(principal.permissions);
-    const isStaff =
-      perms.has('diagnostic.manage') ||
-      perms.has('encounter.read.assigned') ||
-      (principal.grants ?? []).some((grant) => grant.permission === 'clinical.audit.read' && grant.scope === 'GLOBAL') ||
-      (principal.grants ?? []).some((grant) => grant.scope === 'GLOBAL' && ['clinical.audit.read', 'diagnostic.manage'].includes(grant.permission));
-    return !isStaff && enc.patient_id === resolvePatientId(principal);
+    const hasStaffAccess =
+      hasGrant(principal, 'clinical.audit.read', 'GLOBAL') ||
+      this.canManageDiagnostics(principal, enc) ||
+      hasDoctorGrant(principal, 'encounter.read.assigned', enc.doctor_id);
+    return !hasStaffAccess && hasPatientGrant(principal, 'encounter.read.self', enc.patient_id);
+  }
+
+  private canManageDiagnostics(principal: ClinicalPrincipal, enc: EncounterRow): boolean {
+    return hasGrant(principal, 'diagnostic.manage', 'GLOBAL') ||
+      hasDoctorGrant(principal, 'diagnostic.manage', enc.doctor_id) ||
+      hasBranchGrant(principal, 'diagnostic.manage', enc.branch_id);
   }
 
   private requireIdempotencyKey(key: string | undefined): string {

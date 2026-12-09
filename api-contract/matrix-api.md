@@ -23,7 +23,7 @@
 
 ## 2. Ma trận API
 
-Identity `forgotPassword`/`resetPassword`, Admin CRUD/RBAC, session administration and Identity audit search remain in the contract but are deferred for this demo sprint. `x-demo-status: DEFERRED` marks contract operations whose current implementation is unavailable; clients must hide or degrade the corresponding UI. Product scope remains governed separately by F-number MUST/SHOULD/OUT classification.
+Identity `forgotPassword`/`resetPassword`, CRUD/RBAC quản trị, quản lý phiên và tra cứu audit Identity vẫn nằm trong hợp đồng nhưng được hoãn ở sprint demo này. `x-demo-status: DEFERRED` đánh dấu operation có trong hợp đồng nhưng chưa được triển khai; client cần ẩn thao tác tương ứng hoặc xử lý trạng thái không khả dụng. Phạm vi sản phẩm vẫn được phân loại riêng theo mức MUST/SHOULD/OUT của từng mã F.
 
 Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứng xuất hiện; `—` = không áp dụng. 401 = thiếu/sai token; 403 = thiếu quyền/scope; 404 = không tìm thấy; 409 = xung đột dữ liệu/trạng thái; 429 = rate limit; 500/503 = lỗi nội bộ hoặc dependency. Cột Empty ghi rõ danh sách rỗng hoặc resource không tồn tại.
 

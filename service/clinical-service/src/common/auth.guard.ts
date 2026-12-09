@@ -80,6 +80,7 @@ export class JwtAuthGuard implements CanActivate {
           ? subject
           : `service:${subject}`
         : `user:${subject}`;
+      const grants = parseGrants(payload.grants);
 
       req.principal = {
         userId: subject,
@@ -88,8 +89,8 @@ export class JwtAuthGuard implements CanActivate {
         principalKey,
         isService,
         roles: Array.isArray(payload.roles) ? payload.roles.map(String) : [],
-        grants: parseGrants(payload.grants),
-        permissions: [...new Set(parseGrants(payload.grants).map((grant) => grant.permission))],
+        grants,
+        permissions: [...new Set(grants.map((grant) => grant.permission))],
       };
       return true;
     } catch (err) {
