@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
 import { tokenStore } from '@/api/tokenStore';
+import { addDaysIso, ictToday } from '@/lib/clinicTime';
 import { AppProviders } from '@/app/providers';
 import { RouteGuard } from '@/features/auth/RouteGuard';
 import { AdminSchedulesPage } from '@/pages/admin/AdminSchedulesPage';
@@ -51,7 +52,7 @@ describe('AdminSchedulesPage (#86)', () => {
     await user.click(within(conflictCard).getByRole('button', { name: 'Xem danh sách ảnh hưởng' }));
     expect(within(conflictCard).getByText('Slot / lịch hẹn cần rà soát')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Ngày hiệu lực'), { target: { value: '2026-12-28' } });
+    fireEvent.change(screen.getByLabelText('Ngày hiệu lực'), { target: { value: addDaysIso(ictToday(), 28) } });
     await user.click(screen.getByRole('button', { name: 'Publish' }));
     expect(
       await screen.findByText(/Đã tạo và Publish lịch bác sĩ \(phát sự kiện DoctorScheduleChanged/),
