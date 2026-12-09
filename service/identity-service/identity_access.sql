@@ -30,7 +30,7 @@ CREATE TABLE users (
 );
 CREATE INDEX ix_users_status ON users(status);
 
--- Consumer owns the patient record; Identity stores only its external resource ID for SELF-scoped JWTs.
+-- Identity owns the account-to-profile association; Consumer owns the profile row.
 CREATE TABLE user_patient_profiles (
     user_id UUID PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
     patient_id UUID NOT NULL UNIQUE,

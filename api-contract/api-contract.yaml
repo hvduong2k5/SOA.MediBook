@@ -18694,7 +18694,7 @@ paths:
       x-data-scope: SERVICE_PROVIDER_LOOKUP
       x-idempotency-required: false
       security:
-        - bearerAuth: []
+        - sharedServiceAuth: []
       parameters:
         - in: path
           name: doctorId
@@ -18718,47 +18718,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
-  /api/v1/internal/patients/by-user/{userId}/account:
-    get:
-      operationId: getPatientIdentityProfile
-      summary: Resolve an Identity user to its patient profile
-      description: Internal Identity-to-Consumer lookup used to issue the Consumer patient ID as the SELF-scoped patientId JWT claim. Never expose through a public Gateway route.
-      tags: [Consumer Profiles]
-      x-owner-service: Consumer Service
-      x-internal-only: true
-      x-required-permissions: []
-      x-data-scope: SERVICE_CONSUMER_LOOKUP
-      x-idempotency-required: false
-      security:
-        - bearerAuth: []
-      parameters:
-        - in: path
-          name: userId
-          required: true
-          schema: { type: string, format: uuid }
-      responses:
-        '200':
-          description: Identity-to-patient profile mapping.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [data]
-                properties:
-                  data:
-                    type: object
-                    required: [patientId, userId]
-                    properties:
-                      patientId: { type: string, format: uuid }
-                      userId: { type: string, format: uuid }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/internal/patients/{patientId}/account:
     get:
       operationId: getPatientAccountIdentity
       summary: Resolve a patient profile to its linked Identity account
-      description: Internal Reminder-to-Consumer lookup. A walk-in or unlinked profile returns userId null. Never expose through a public Gateway route.
+      description: Internal Reminder-to-Consumer lookup. Account-linked profiles return their distinct Consumer patientId and Identity userId; a walk-in or unlinked profile returns userId null. Never expose through a public Gateway route.
       tags: [Consumer Profiles]
       x-owner-service: Consumer Service
       x-internal-only: true
@@ -18766,7 +18730,7 @@ paths:
       x-data-scope: SERVICE_CONSUMER_LOOKUP
       x-idempotency-required: false
       security:
-        - bearerAuth: []
+        - sharedServiceAuth: []
       parameters:
         - in: path
           name: patientId
@@ -18806,6 +18770,11 @@ components:
       x-token-claims-schema:
         $ref: '#/components/schemas/ServiceTokenClaims'
       description: Service-to-service token; chỉ được cấp cho internal route.
+    sharedServiceAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Opaque shared service credential
+      description: Shared secret bearer credential checked by the owning internal service.
   parameters:
     IdempotencyKey:
       in: header
@@ -19020,8 +18989,8 @@ components:
       properties:
         sub: { type: string, format: uuid }
         sid: { type: string, format: uuid }
-        tokenUse: { type: string, enum: [access] }
-        patientId: { type: string, format: uuid, description: Consumer-owned patients.patient_id for SELF-scoped patient accounts; distinct from Identity sub/userId. }
+        tokenUse: { type: string, const: access }
+        patientId: { type: string, format: uuid, description: Consumer-owned patient profile ID from the Identity user_patient_profiles mapping; present for SELF-scoped patient accounts. }
         doctorId: { type: string, format: uuid, description: Present when exactly one doctor assignment is active. }
         doctorIds: { type: array, items: { type: string, format: uuid } }
         roles: { type: array, items: { type: string }, description: Display and classification only; roles must not imply scope or permission. }
@@ -19053,7 +19022,7 @@ components:
         phoneVerifiedAt: { type: [string, 'null'], format: date-time }
         lastLoginAt: { type: [string, 'null'], format: date-time }
         passwordChangedAt: { type: string, format: date-time }
-        patientId: { type: [string, 'null'], format: uuid, description: Consumer-owned ID linked through Identity's user_patient_profiles mapping. }
+        patientId: { type: [string, 'null'], format: uuid, description: Consumer-owned patient profile ID from user_patient_profiles; null for accounts without a linked patient profile. }
         currentSessionId: { type: string, format: uuid }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
@@ -24849,7 +24818,7 @@ components:
         userId:
           type: [string, 'null']
           format: uuid
-          description: External reference to Identity & Access Service; nullable for walk-in patients.
+          description: Linked Identity account UUID, stored separately from Consumer-owned patientId. Null for walk-in patients.
         firstName:
           type: string
           maxLength: 100
@@ -25064,7 +25033,7 @@ components:
         userId:
           type: [string, 'null']
           format: uuid
-          description: External reference to Identity & Access Service; nullable for walk-in patients.
+          description: Linked Identity account UUID, stored separately from this Consumer-owned patientId; null for walk-in patients.
         firstName:
           type: string
           maxLength: 100

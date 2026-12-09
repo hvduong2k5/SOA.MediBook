@@ -1,0 +1,45 @@
+name: Identity CI
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'service/identity-service/**'
+      - 'api-contract/api-contract.yaml'
+      - '.github/workflows/identity-ci.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'service/identity-service/**'
+      - 'api-contract/api-contract.yaml'
+      - '.github/workflows/identity-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: identity-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  identity-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: service/identity-service
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: service/identity-service/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build

@@ -2,11 +2,10 @@ import { apiClient } from '@/api/client';
 import { normalizePage } from '@/api/pagination';
 import type {
   ClinicalAuditLog,
-  IdentityAuditLog,
   NotificationAuditLog,
   ServiceAuditLogEntry,
 } from '@/api/types';
-import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
+import type { PaginatedData, PaginatedResponse } from '@/types/common';
 
 export interface AuditFilterParams {
   actor?: string;
@@ -31,14 +30,6 @@ function toQuery(params?: AuditFilterParams): string {
 }
 
 export const adminAuditApi = {
-  listIdentityAuditLogs(
-    params?: AuditFilterParams,
-  ): Promise<DataEnvelope<PaginatedResponse<IdentityAuditLog>>> {
-    return apiClient.get<DataEnvelope<PaginatedResponse<IdentityAuditLog>>>(
-      `/api/v1/admin/identity-audit-logs${toQuery(params)}`,
-    );
-  },
-
   listProviderAuditLogs(
     params?: AuditFilterParams,
   ): Promise<PaginatedResponse<ServiceAuditLogEntry>> {

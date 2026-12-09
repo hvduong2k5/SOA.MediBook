@@ -193,6 +193,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     expect(r3.status).toBe(201);
     expect(r2.body.data.patientId).toBe(r1.body.data.patientId);
     expect(r3.body.data.patientId).toBe(r1.body.data.patientId);
+    expect(r1.body.data.patientId).not.toBe(sagaUserId);
     createdPatientIds.push(r1.body.data.patientId);
 
     const dbPatients = await db.query(
@@ -322,7 +323,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     expect(patchB.status).toBe(403);
   });
 
-  it('Contract test: all 18 implemented Consumer operations match OpenAPI & 19th statistics op is deferred (404)', async () => {
+  it('Contract test: all public Consumer operations match OpenAPI & deferred statistics operation returns 404', async () => {
     const adminToken = signJwt({
       sub: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
       roles: ['ADMIN'],

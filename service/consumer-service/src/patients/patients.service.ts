@@ -167,13 +167,13 @@ export class PatientsService {
       try {
         const res = await client.query<PatientRow>(
           `INSERT INTO patients (
-            patient_code, user_id, first_name, middle_name, last_name,
+            patient_id, patient_code, user_id, first_name, middle_name, last_name,
             date_of_birth, gender, profile_status, note, created_by_user_id, updated_by_user_id
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+          ) VALUES (gen_random_uuid(), $2, $1, $3, $4, $5, $6, $7, $8, $9, $10, $10)
           RETURNING *`,
           [
-            patientCode,
             dto.userId ?? null,
+            patientCode,
             dto.firstName.trim(),
             dto.middleName?.trim() ?? null,
             dto.lastName.trim(),

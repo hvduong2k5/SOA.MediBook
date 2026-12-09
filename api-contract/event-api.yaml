@@ -23,7 +23,7 @@ servers:
       - rabbitmqUserPassword: []
 channels:
   consumer.patient.profile.created.v1:
-    description: 'Routing key `consumer.patient.profile.created.v1`. Publisher: Consumer Service. Trigger: Hồ sơ bệnh nhân được tạo và liên kết thành công với tài khoản IAM. Consumers: Reminder & Notification Service.'
+    description: 'Routing key `consumer.patient.profile.created.v1`. Publisher: Consumer Service. Trigger: Hồ sơ bệnh nhân được tạo và liên kết thành công với tài khoản IAM. Consumers: Identity Service; Reminder & Notification Service.'
     bindings:
       amqp:
         is: routingKey
@@ -46,15 +46,17 @@ channels:
           timestamp: true
     x-producer-service: Consumer Service
     x-consumer-services:
+      - Identity Service
       - Reminder & Notification Service
     x-consumer-queues:
+      - q.identity.patient-profile-created
       - q.notification.patient-profile-created
     x-delivery-guarantee: at-least-once
     x-idempotency: eventId; consumer lưu inbox/processed event trước khi ACK.
     subscribe:
       operationId: consumePatientProfileCreated
       summary: Consume consumer.patient.profile.created.v1
-      description: 'Consumer queues: q.notification.patient-profile-created. Each subscriber must use an independent durable queue for fan-out delivery.'
+      description: 'Consumer queues: q.identity.patient-profile-created and q.notification.patient-profile-created. Each subscriber must use an independent durable queue for fan-out delivery.'
       message:
         $ref: '#/components/messages/PatientProfileCreated'
       bindings:

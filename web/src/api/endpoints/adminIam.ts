@@ -1,9 +1,7 @@
 import { apiClient } from '@/api/client';
 import type {
   IamUserRecord,
-  IamUserSession,
   IamUserStatus,
-  IdentityAuditLog,
 } from '@/api/types';
 import type { DataEnvelope, PaginatedResponse } from '@/types/common';
 
@@ -13,13 +11,6 @@ export interface ListUsersParams {
   status?: string;
   page?: number;
   size?: number;
-}
-
-export interface ListIdentityAuditLogsParams {
-  userId?: string;
-  action?: string;
-  from?: string;
-  to?: string;
 }
 
 export const adminIamApi = {
@@ -50,27 +41,4 @@ export const adminIamApi = {
     );
   },
 
-  listUserSessions(userId: string): Promise<DataEnvelope<PaginatedResponse<IamUserSession>>> {
-    return apiClient.get<DataEnvelope<PaginatedResponse<IamUserSession>>>(
-      `/api/v1/admin/users/${userId}/sessions`,
-    );
-  },
-
-  revokeSession(sessionId: string): Promise<void> {
-    return apiClient.delete<void>(`/api/v1/admin/sessions/${sessionId}`);
-  },
-
-  listIdentityAuditLogs(
-    params?: ListIdentityAuditLogsParams,
-  ): Promise<DataEnvelope<PaginatedResponse<IdentityAuditLog>>> {
-    const qs = new URLSearchParams();
-    if (params?.userId) qs.set('userId', params.userId);
-    if (params?.action) qs.set('action', params.action);
-    if (params?.from) qs.set('from', params.from);
-    if (params?.to) qs.set('to', params.to);
-    const suffix = qs.toString();
-    return apiClient.get<DataEnvelope<PaginatedResponse<IdentityAuditLog>>>(
-      `/api/v1/admin/identity-audit-logs${suffix ? `?${suffix}` : ''}`,
-    );
-  },
 };

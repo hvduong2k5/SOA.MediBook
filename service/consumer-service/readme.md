@@ -8,6 +8,7 @@ Consumer quản lý hồ sơ hành chính của bệnh nhân trong `consumer_db`
 
 - `POST /api/v1/patients` bắt buộc `firstName` và `lastName`. `patientCode` là tùy chọn: service sinh mã unique khi bỏ trống; mã đã cấp không được đổi sang giá trị khác qua PATCH.
 - `userId` có thể bỏ trống hoặc là `null` cho bệnh nhân walk-in. Các field nullable của hồ sơ, địa chỉ, liên hệ khẩn cấp và audit được mô tả bằng union với `null` trong OpenAPI 3.1.
+- Consumer tự sinh `patientId`; `userId` là liên kết tài khoản Identity riêng. Reminder dùng endpoint nội bộ để bỏ qua hồ sơ walk-in không có tài khoản.
 - Các POST/PATCH nhận `reason` tùy chọn, tối đa 500 ký tự. Service ghi lý do này vào audit; nếu không cung cấp thì dùng lý do mặc định của thao tác.
 - Contact, address và emergency-contact lấy `patientId` từ URL. Body không chứa lại parent ID. PATCH contact không đổi `contactType`.
 - Danh sách dùng `page` từ 0 và `size`, trả `{ data, meta }`. Runtime nhận thêm alias `pageSize` để tương thích client. Khi rỗng, `data=[]`, `meta.totalElements=0`.
@@ -44,6 +45,7 @@ Outbox phát `consumer.patient.profile.created.v1` cho hồ sơ đã liên kết
 | `IDEMPOTENCY_ENCRYPTION_KEY`, `IDEMPOTENCY_KEY_VERSION` | Khóa và phiên bản khóa mã hóa replay. |
 | `SCHEDULING_SERVICE_URL` | Base URL cho resolver phạm vi bệnh nhân. |
 | `ASSIGNMENT_HTTP_TIMEOUT_MS`, `ASSIGNMENT_CACHE_TTL_MS` | Timeout và TTL cache của resolver. |
+| `CONSUMER_REMINDER_SERVICE_TOKEN` | Bearer token nội bộ cho Reminder tra tài khoản theo `patientId`; tối thiểu 32 ký tự. |
 | `RABBITMQ_URL`, `OUTBOX_WORKER_ENABLED` | Broker và bật/tắt vòng lặp publisher. |
 
 ## Kiểm thử

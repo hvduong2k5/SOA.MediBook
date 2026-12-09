@@ -49,9 +49,9 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `POST /api/v1/admin/roles`<br>`createRole` | Identity & Access Service | `role.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/roles/{roleId}`<br>`getRole` | Identity & Access Service | `role.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/admin/roles/{roleId}`<br>`updateRole` | Identity & Access Service | `role.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/admin/users/{userId}/sessions`<br>`listUserSessions` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `DELETE /api/v1/admin/sessions/{sessionId}`<br>`revokeSession` | Identity & Access Service | `account.manage` | GLOBAL | 204 | 404 session not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/admin/identity-audit-logs`<br>`listIdentityAuditLogs` | Identity & Access Service | `audit.identity.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/users/{userId}/sessions`<br>`listUserSessions` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 200 data=[] | 400 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `DELETE /api/v1/admin/sessions/{sessionId}`<br>`revokeSession` | Identity & Access Service | `account.manage` | GLOBAL | 204 | 404 session not found | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `GET /api/v1/admin/identity-audit-logs`<br>`listIdentityAuditLogs` | Identity & Access Service | `audit.identity.read` | GLOBAL | 200 | 200 data=[] | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
 | `GET /api/v1/patients`<br>`listPatients` | Consumer Service | ANY: `patient.read.assigned`, `patient.read.all` | REQUIRED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/patients`<br>`createPatient` | Consumer Service | `patient.create` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/patients/{patientId}`<br>`getPatient` | Consumer Service | ANY: `patient.read.self`, `patient.read.assigned`, `patient.read.all` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -261,7 +261,6 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `POST /api/v1/admin/notification-templates`<br>`createNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/notification-templates/{notificationTemplateId}`<br>`getNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/admin/notification-templates/{notificationTemplateId}`<br>`updateNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/internal/patients/by-user/{userId}/account`<br>`getPatientIdentityProfile` | Consumer Service | Identity service token | Internal | 200 (patientId, userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
 | `GET /api/v1/internal/patients/{patientId}/account`<br>`getPatientAccountIdentity` | Consumer Service | Service token | Internal | 200 (nullable userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
 | `GET /api/v1/internal/doctors/{doctorId}/account`<br>`getDoctorAccountIdentity` | Provider / Resource Service | Service token | Internal | 200 (nullable userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
 | `GET /.well-known/jwks.json`<br>`getIdentityJwks` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | — | — | — | — | — | — | ✓ |

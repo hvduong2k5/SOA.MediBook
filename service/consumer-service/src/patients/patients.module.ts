@@ -6,13 +6,14 @@ import {
   HttpAssignmentResolver,
 } from './assignment.resolver';
 import { PatientsController } from './patients.controller';
+import { PatientAccountController } from './patient-account.controller';
 import { PatientsService } from './patients.service';
 import { SubresourcesController } from './subresources.controller';
 import { SubresourcesService } from './subresources.service';
 
 @Module({
   imports: [OutboxModule],
-  controllers: [PatientsController, SubresourcesController],
+  controllers: [PatientsController, PatientAccountController, SubresourcesController],
   providers: [
     DatabaseService,
     PatientsService,

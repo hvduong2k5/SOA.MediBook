@@ -22,7 +22,7 @@ app.use(async (request: Request, response: Response) => {
   response.setHeader('x-correlation-id', correlationId);
   const target = routeTarget(request.path);
   if (!target) return response.status(404).json(problem(404, 'NOT_FOUND', 'Route not found.', correlationId));
-  if (!isPublic(request.method, request.path)) {
+  if (!isPublic(request.method, request.path) && !isInternalPath(request.path)) {
     const token = request.header('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!token) return response.status(401).setHeader('www-authenticate', 'Bearer').json(problem(401, 'UNAUTHENTICATED', 'Bearer token required.', correlationId));
     try {
@@ -45,6 +45,13 @@ app.use(async (request: Request, response: Response) => {
     }
   }
   for (const header of ['x-user-id', 'x-user-roles', 'x-user-permissions', 'x-data-scopes']) delete request.headers[header];
+  if (request.method === 'GET' && request.path === '/api/v1/realtime/stream') {
+    response.setHeader('cache-control', 'no-cache');
+    response.setHeader('connection', 'keep-alive');
+    response.setHeader('x-accel-buffering', 'no');
+    proxy.web(request, response, { target, proxyTimeout: 0, timeout: 0 });
+    return;
+  }
   proxy.web(request, response, { target, proxyTimeout: 10_000, timeout: 10_000 });
 });
 
@@ -57,14 +64,15 @@ proxy.on('error', (_error, request, response) => {
 });
 
 const port = Number(process.env.GATEWAY_PORT ?? 8080);
-app.listen(port, () => process.stdout.write(`API Gateway listening on ${port}\n`));
+const server = app.listen(port, () => process.stdout.write(`API Gateway listening on ${port}\n`));
+server.timeout = 0;
 
 function isPublic(method: string, path: string): boolean {
   if (method === 'GET' && path === '/.well-known/jwks.json') return true;
   if (method === 'POST' && ['/api/v1/auth/register', '/api/v1/auth/login', '/api/v1/auth/refresh'].includes(path)) return true;
   if (method !== 'GET') return false;
 
-  if (path.startsWith('/api/v1/availability/')) return true;
+  if (path === '/api/v1/slots/availability' && method === 'GET') return true;
   const publicCatalogs = [
     '/api/v1/provider/hospitals',
     '/api/v1/provider/branches',
@@ -84,4 +92,12 @@ function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is required`);
   return value;
+}
+
+function isInternalPath(path: string): boolean {
+  return matchesPath('/api/v1/internal', path);
+}
+
+function matchesPath(prefix: string, path: string): boolean {
+  return path === prefix || path.startsWith(`${prefix}/`);
 }

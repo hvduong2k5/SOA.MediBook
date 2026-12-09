@@ -8,6 +8,7 @@ interface Operation {
   operationId: string;
   description?: string;
   'x-owner-service'?: string;
+  'x-internal-only'?: boolean;
 }
 
 type ObjectNode = Record<string, unknown>;
@@ -31,7 +32,9 @@ const operations = new Map(
   ),
 );
 
-export const consumerOperationIds = [...operations.keys()];
+export const consumerOperationIds = [...operations.entries()]
+  .filter(([, operation]) => operation['x-internal-only'] !== true)
+  .map(([operationId]) => operationId);
 
 export function consumerOperation(operationId: string) {
   const operation = operations.get(operationId);

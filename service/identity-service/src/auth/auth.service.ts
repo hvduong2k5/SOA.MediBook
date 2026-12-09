@@ -104,12 +104,11 @@ export class AuthService {
     });
 
     if (reservation.replay) return this.envelope(reservation.replay, context);
-    const patientId = await this.createPatientProfile(reservation.userId, body, idempotencyKey, context);
+    await this.createPatientProfile(reservation.userId, body, idempotencyKey, context);
 
     const tokenPair = await this.transaction(async (client) => {
       const account = await this.findUserById(client, reservation.userId, true);
       if (!account) throw this.http(503, 'REGISTRATION_STATE_MISSING', 'Registration is waiting for recovery.');
-      await this.storePatientId(client, account.user_id, patientId);
       await client.query(`UPDATE users SET status='ACTIVE', last_login_at=now(), updated_at=now() WHERE user_id=$1`, [account.user_id]);
       account.status = 'ACTIVE';
       const pair = await this.createSessionAndTokens(client, account, context);
@@ -194,8 +193,7 @@ export class AuthService {
       const patientId = await this.resolvePatientId(client, account.user_id, grants);
       const accessToken = await this.jwt.issueAccessToken({
         userId: account.user_id, sessionId: session.session_id, roles: grants.roles,
-        permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds, grants: grants.scopedGrants,
-        patientId,
+        patientId, permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds, grants: grants.scopedGrants,
       });
       await client.query(
         `UPDATE user_sessions
@@ -236,12 +234,12 @@ export class AuthService {
     if (!account) throw new UnauthorizedException({ code: 'UNAUTHENTICATED', message: 'Account is not available.' });
     const grants = await this.db.connect();
     let currentGrants: Grants;
-    let patientId: string | undefined;
+    let patientId: string | null;
     try {
       currentGrants = await this.loadGrants(grants, principal.userId);
       patientId = await this.resolvePatientId(grants, principal.userId, currentGrants);
     } finally { grants.release(); }
-    return { data: { ...this.safeUser(account), patientId: patientId ?? null, currentSessionId: principal.sessionId, roles: currentGrants.roles, grants: currentGrants.scopedGrants }, requestId: context.correlationId };
+    return { data: { ...this.safeUser(account), patientId, currentSessionId: principal.sessionId, roles: currentGrants.roles, grants: currentGrants.scopedGrants }, requestId: context.correlationId };
   }
 
   async changePassword(principal: Principal, body: ChangePasswordRequest, context: RequestContext) {
@@ -273,8 +271,7 @@ export class AuthService {
     const refreshToken = randomBytes(32).toString('base64url');
     const accessToken = await this.jwt.issueAccessToken({
       userId: account.user_id, sessionId, roles: grants.roles,
-      permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds, grants: grants.scopedGrants,
-      patientId,
+      patientId, permissions: grants.permissions, dataScopes: grants.dataScopes, branchIds: grants.branchIds, grants: grants.scopedGrants,
     });
     await client.query(
       `INSERT INTO user_sessions(session_id,user_id,refresh_token_hash,status,ip_address,user_agent,expires_at)
@@ -337,7 +334,7 @@ export class AuthService {
     return { roles: [...roles], permissions: [...permissions], dataScopes: [...dataScopes], branchIds: [...branchIds], scopedGrants: [...scopedGrants.values()] };
   }
 
-  private async createPatientProfile(userId: string, body: RegisterRequest, key: string, context: RequestContext): Promise<string> {
+  private async createPatientProfile(userId: string, body: RegisterRequest, key: string, context: RequestContext): Promise<void> {
     const baseUrl = this.config.get<string>('CONSUMER_SERVICE_URL');
     const serviceToken = this.config.get<string>('IDENTITY_CONSUMER_SERVICE_TOKEN');
     if (!baseUrl || !serviceToken) throw this.http(503, 'CONSUMER_UNAVAILABLE', 'Patient profile service is not configured.');
@@ -354,7 +351,6 @@ export class AuthService {
       dateOfBirth: body.dateOfBirth,
       gender: body.gender,
     };
-    let lastError: unknown;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const response = await fetch(url, {
@@ -369,19 +365,14 @@ export class AuthService {
           signal: AbortSignal.timeout(2_000),
         });
         if (response.ok) {
-          const result = await response.json() as { data?: { patientId?: unknown } };
-          if (typeof result.data?.patientId !== 'string' || !isUuid(result.data.patientId)) {
-            throw this.http(503, 'PATIENT_PROFILE_RESPONSE_INVALID', 'Patient profile service returned an invalid profile ID.');
-          }
           this.consumerFailures = 0;
           this.consumerCircuitOpenUntil = 0;
-          return result.data.patientId;
+          await this.waitForPatientProfileMapping(userId);
+          return;
         }
         if (response.status < 500) throw this.http(503, 'PATIENT_PROFILE_REJECTED', 'Patient profile could not be created.');
-        lastError = new Error(`Consumer returned ${response.status}`);
       } catch (error) {
-        lastError = error;
-        if (error instanceof HttpException) break;
+        if (error instanceof HttpException) throw error;
       }
     }
     this.consumerFailures += 1;
@@ -390,41 +381,25 @@ export class AuthService {
     throw this.http(503, 'CONSUMER_UNAVAILABLE', 'Patient profile service is temporarily unavailable.');
   }
 
-  private async resolvePatientId(client: PoolClient, userId: string, grants: Grants): Promise<string | undefined> {
-    if (!grants.roles.includes('PATIENT') || !grants.dataScopes.includes('SELF')) return undefined;
-
+  private async resolvePatientId(client: PoolClient, userId: string, grants: Grants): Promise<string | null> {
+    const isSelfPatient = grants.roles.includes('PATIENT') && grants.scopedGrants.some((grant) => grant.scope === 'SELF');
+    if (!isSelfPatient) return null;
     const linked = await client.query<{ patient_id: string }>(
       'SELECT patient_id FROM user_patient_profiles WHERE user_id=$1', [userId],
     );
     if (linked.rows[0]) return linked.rows[0].patient_id;
 
-    const baseUrl = this.config.get<string>('CONSUMER_SERVICE_URL');
-    const serviceToken = this.config.get<string>('IDENTITY_CONSUMER_SERVICE_TOKEN');
-    if (!baseUrl || !serviceToken) throw this.http(503, 'PATIENT_IDENTITY_UNAVAILABLE', 'Patient profile mapping is not configured.');
-    try {
-      const url = new URL(`/api/v1/internal/patients/by-user/${encodeURIComponent(userId)}/account`, baseUrl);
-      const response = await fetch(url, {
-        headers: { authorization: `Bearer ${serviceToken}`, accept: 'application/json' },
-        signal: AbortSignal.timeout(2_000),
-      });
-      if (!response.ok) throw new Error(`Consumer returned ${response.status}`);
-      const result = await response.json() as { data?: { patientId?: unknown } };
-      if (typeof result.data?.patientId !== 'string' || !isUuid(result.data.patientId)) throw new Error('Consumer returned an invalid patient ID');
-      await this.storePatientId(client, userId, result.data.patientId);
-      return result.data.patientId;
-    } catch {
-      throw this.http(503, 'PATIENT_IDENTITY_UNAVAILABLE', 'Patient profile mapping is temporarily unavailable.');
-    }
+    throw this.http(503, 'PATIENT_IDENTITY_UNAVAILABLE', 'Patient profile mapping has not arrived from Consumer yet.');
   }
 
-  private async storePatientId(client: PoolClient, userId: string, patientId: string): Promise<void> {
-    const stored = await client.query<{ patient_id: string }>(
-      `INSERT INTO user_patient_profiles(user_id, patient_id) VALUES($1, $2)
-       ON CONFLICT (user_id) DO UPDATE SET patient_id=EXCLUDED.patient_id
-       WHERE user_patient_profiles.patient_id=EXCLUDED.patient_id
-       RETURNING patient_id`, [userId, patientId],
-    );
-    if (!stored.rows[0]) throw this.http(503, 'PATIENT_IDENTITY_CONFLICT', 'Patient profile mapping conflicts with the existing account link.');
+  private async waitForPatientProfileMapping(userId: string): Promise<void> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const linked = await this.db.query('SELECT 1 FROM user_patient_profiles WHERE user_id=$1', [userId]);
+      if (linked.rowCount) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw this.http(503, 'PATIENT_IDENTITY_UNAVAILABLE', 'Patient profile mapping has not arrived from Consumer yet.');
   }
 
   private async findUserById(client: PoolClient, userId: string, lock: boolean): Promise<UserRecord | undefined> {
@@ -538,17 +513,9 @@ function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === '23505';
 }
 
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
 function durationMs(value: string): number {
   const match = value.trim().match(/^(\d+)(s|m|h|d)$/i);
   if (!match) return 30 * 24 * 60 * 60 * 1000;
   const amount = Number(match[1]);
   return amount * ({ s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as Record<string, number>)[match[2].toLowerCase()];
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }

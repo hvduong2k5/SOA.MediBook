@@ -12,15 +12,16 @@ export class JwtKeyService {
   async issueAccessToken(input: {
     userId: string;
     sessionId: string;
-    patientId?: string;
+    patientId?: string | null;
     roles: string[];
     permissions: string[];
     dataScopes: string[];
     branchIds: string[];
     grants: Array<{ permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }>;
   }): Promise<string> {
-    if (input.grants.some((grant) => grant.scope === 'SELF') && !input.patientId) {
-      throw new ServiceUnavailableException({ code: 'PATIENT_IDENTITY_UNAVAILABLE', message: 'Patient profile mapping is required to issue a SELF-scoped token.' });
+    const hasPatientSelfGrant = input.roles.includes('PATIENT') && input.grants.some((grant) => grant.scope === 'SELF');
+    if (hasPatientSelfGrant && !input.patientId) {
+      throw new ServiceUnavailableException({ code: 'PATIENT_IDENTITY_UNAVAILABLE', message: 'A SELF-scoped patient token requires a linked Consumer patient ID.' });
     }
     const kid = this.config.get<string>('JWT_KEY_ID');
     const issuer = this.config.get<string>('JWT_ISSUER');
@@ -30,7 +31,7 @@ export class JwtKeyService {
     const claims = {
       sid: input.sessionId,
       tokenUse: 'access',
-      patientId: input.grants.some((grant) => grant.scope === 'SELF') ? input.patientId : undefined,
+      patientId: hasPatientSelfGrant ? input.patientId : undefined,
       doctorIds,
       doctorId: doctorIds.length === 1 ? doctorIds[0] : undefined,
       roles: input.roles,

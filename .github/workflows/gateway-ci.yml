@@ -1,0 +1,45 @@
+name: API Gateway CI
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'service/api-gateway/**'
+      - 'api-contract/api-contract.yaml'
+      - '.github/workflows/gateway-ci.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'service/api-gateway/**'
+      - 'api-contract/api-contract.yaml'
+      - '.github/workflows/gateway-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gateway-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: service/api-gateway
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: service/api-gateway/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Test route targets against the OpenAPI contract
+        run: npm test
