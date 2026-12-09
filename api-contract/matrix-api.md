@@ -21,17 +21,17 @@
 - Tạo hoặc cập nhật phân công trả `409` nếu khoảng hiệu lực chồng lấn trong cùng bộ bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau.
 - Tạo hoặc cập nhật giá trả `409` nếu khoảng hiệu lực chồng lấn trong cùng dịch vụ, kể cả khi khác tiền tệ. Xóa giá trả `409` nếu ngày bắt đầu bằng hoặc trước ngày hiện tại theo `Asia/Ho_Chi_Minh`. Khoảng hiệu lực của phân công và giá tính cả ngày kết thúc, bỏ trống ngày kết thúc nghĩa là vô thời hạn.
 
-## 2. Ma trận API
+### Hợp đồng dữ liệu Consumer
 
-Identity `forgotPassword`/`resetPassword`, CRUD/RBAC quản trị, quản lý phiên và tra cứu audit Identity vẫn nằm trong hợp đồng nhưng được hoãn ở sprint demo này. `x-demo-status: DEFERRED` đánh dấu operation có trong hợp đồng nhưng chưa được triển khai; client cần ẩn thao tác tương ứng hoặc xử lý trạng thái không khả dụng. Phạm vi sản phẩm vẫn được phân loại riêng theo mức MUST/SHOULD/OUT của từng mã F.
+- `createPatient` chỉ bắt buộc `firstName` và `lastName`; service sinh `patientCode` unique khi caller không cung cấp mã. ID bệnh nhân của contact/address/emergency-contact lấy từ path, không lặp trong body.
+- Các POST/PATCH Consumer hỗ trợ `reason` tùy chọn, tối đa 500 ký tự, để ghi audit. Field nullable của hồ sơ, địa chỉ, liên hệ khẩn cấp và audit nhận/trả `null` theo schema; snapshot trước thao tác tạo và sau thao tác xóa có thể là `null`.
+
+## 2. Ma trận API
 
 Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứng xuất hiện; `—` = không áp dụng. 401 = thiếu/sai token; 403 = thiếu quyền/scope; 404 = không tìm thấy; 409 = xung đột dữ liệu/trạng thái; 429 = rate limit; 500/503 = lỗi nội bộ hoặc dependency. Cột Empty ghi rõ danh sách rỗng hoặc resource không tồn tại.
 
 | Operation | Service | Permission | Scope | Success | Empty | Invalid 400/422 | 401 | 403 | 404 | 409 | 429 | Server 500/503 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/internal/patients/by-user/{userId}/account`<br>`getPatientIdentityProfile` | Consumer Service | Identity service token | Internal | 200 (patientId, userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
-| `GET /api/v1/internal/patients/{patientId}/account`<br>`getPatientAccountIdentity` | Consumer Service | Service token | Internal | 200 (nullable userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
-| `GET /api/v1/internal/doctors/{doctorId}/account`<br>`getDoctorAccountIdentity` | Provider / Resource Service | Service token | Internal | 200 (nullable userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
 | `POST /api/v1/auth/register`<br>`registerPatient` | Identity & Access Service | PUBLIC | PUBLIC | 201 | — | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/auth/login`<br>`login` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | 400, 422 | ✓ | ✓ | — | — | ✓ | ✓ |
 | `POST /api/v1/auth/refresh`<br>`refreshSession` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | 400, 422 | ✓ | — | — | ✓ | ✓ | ✓ |
@@ -49,32 +49,28 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `POST /api/v1/admin/roles`<br>`createRole` | Identity & Access Service | `role.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/roles/{roleId}`<br>`getRole` | Identity & Access Service | `role.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/admin/roles/{roleId}`<br>`updateRole` | Identity & Access Service | `role.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /.well-known/jwks.json`<br>`getIdentityJwks` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | — | — | — | — | — | — | ✓ |
-| `GET /api/v1/admin/permissions`<br>`listPermissions` | Identity & Access Service | `permission.read` | GLOBAL | 200 | 200 data=[] | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
-| `PUT /api/v1/admin/users/{userId}/roles`<br>`replaceUserRoles` | Identity & Access Service | `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
-| `PUT /api/v1/admin/roles/{roleId}/permissions`<br>`replaceRolePermissions` | Identity & Access Service | `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
-| `GET /api/v1/admin/users/{userId}/sessions`<br>`listUserSessions` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 200 data=[] | 400 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
-| `DELETE /api/v1/admin/sessions/{sessionId}`<br>`revokeSession` | Identity & Access Service | `account.manage` | GLOBAL | 204 | 404 session not found | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
-| `GET /api/v1/admin/identity-audit-logs`<br>`listIdentityAuditLogs` | Identity & Access Service | `audit.identity.read` | GLOBAL | 200 | 200 data=[] | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
-| `GET /api/v1/patients`<br>`listPatients` | Consumer Service | ANY: `patient.read.assigned`, `patient.read.all` | REQUIRED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/users/{userId}/sessions`<br>`listUserSessions` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `DELETE /api/v1/admin/sessions/{sessionId}`<br>`revokeSession` | Identity & Access Service | `account.manage` | GLOBAL | 204 | 404 session not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/identity-audit-logs`<br>`listIdentityAuditLogs` | Identity & Access Service | `audit.identity.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/patients`<br>`listPatients` | Consumer Service | ANY: `patient.read.assigned`, `patient.read.all` | REQUIRED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/patients`<br>`createPatient` | Consumer Service | `patient.create` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/patients/{patientId}`<br>`getPatient` | Consumer Service | ANY: `patient.read.self`, `patient.read.assigned`, `patient.read.all` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/patients/{patientId}`<br>`updatePatient` | Consumer Service | ANY: `patient.update.self`, `patient.update.all` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/patients/me`<br>`getMyPatientProfile` | Consumer Service | `patient.read.self` | SELF | 200 | 404 chưa có hồ sơ Patient liên kết | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
-| `GET /api/v1/patients/{patientId}/contacts`<br>`listPatientContacts` | Consumer Service | ANY: `patient.contact.manage.self`, `patient.contact.manage.all` | SELF_OR_ASSIGNED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/patients/me`<br>`getMyPatientProfile` | Consumer Service | `patient.read.self` | SELF | 200 | 404 chưa có hồ sơ Patient liên kết | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/patients/{patientId}/contacts`<br>`listPatientContacts` | Consumer Service | ANY: `patient.contact.manage.self`, `patient.contact.manage.all` | SELF_OR_ASSIGNED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST /api/v1/patients/{patientId}/contacts`<br>`createPatientContact` | Consumer Service | ANY: `patient.contact.manage.self`, `patient.contact.manage.all` | SELF_OR_ASSIGNED | 201 | — | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/patients/{patientId}/contacts/{contactId}`<br>`updatePatientContact` | Consumer Service | ANY: `patient.contact.manage.self`, `patient.contact.manage.all` | SELF_OR_ASSIGNED | 200 | 404 patient/contact not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `DELETE /api/v1/patients/{patientId}/contacts/{contactId}`<br>`deletePatientContact` | Consumer Service | ANY: `patient.contact.manage.self`, `patient.contact.manage.all` | SELF_OR_ASSIGNED | 204 | 404 patient/contact not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/patients/{patientId}/addresses`<br>`listPatientAddresses` | Consumer Service | ANY: `patient.address.manage.self`, `patient.address.manage.all` | SELF_OR_ASSIGNED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/patients/{patientId}/addresses`<br>`listPatientAddresses` | Consumer Service | ANY: `patient.address.manage.self`, `patient.address.manage.all` | SELF_OR_ASSIGNED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST /api/v1/patients/{patientId}/addresses`<br>`createPatientAddress` | Consumer Service | ANY: `patient.address.manage.self`, `patient.address.manage.all` | SELF_OR_ASSIGNED | 201 | — | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/patients/{patientId}/addresses/{addressId}`<br>`updatePatientAddress` | Consumer Service | ANY: `patient.address.manage.self`, `patient.address.manage.all` | SELF_OR_ASSIGNED | 200 | 404 patient/address not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `DELETE /api/v1/patients/{patientId}/addresses/{addressId}`<br>`deletePatientAddress` | Consumer Service | ANY: `patient.address.manage.self`, `patient.address.manage.all` | SELF_OR_ASSIGNED | 204 | 404 patient/address not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/patients/{patientId}/emergency-contacts`<br>`listEmergencyContacts` | Consumer Service | ANY: `patient.emergency.manage.self`, `patient.emergency.manage.all` | SELF_OR_ASSIGNED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/patients/{patientId}/emergency-contacts`<br>`listEmergencyContacts` | Consumer Service | ANY: `patient.emergency.manage.self`, `patient.emergency.manage.all` | SELF_OR_ASSIGNED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST /api/v1/patients/{patientId}/emergency-contacts`<br>`createEmergencyContact` | Consumer Service | ANY: `patient.emergency.manage.self`, `patient.emergency.manage.all` | SELF_OR_ASSIGNED | 201 | — | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/patients/{patientId}/emergency-contacts/{emergencyContactId}`<br>`updateEmergencyContact` | Consumer Service | ANY: `patient.emergency.manage.self`, `patient.emergency.manage.all` | SELF_OR_ASSIGNED | 200 | 404 patient/contact not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `DELETE /api/v1/patients/{patientId}/emergency-contacts/{emergencyContactId}`<br>`deleteEmergencyContact` | Consumer Service | ANY: `patient.emergency.manage.self`, `patient.emergency.manage.all` | SELF_OR_ASSIGNED | 204 | 404 patient/contact not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/patients/{patientId}/audit-logs`<br>`listPatientProfileAudit` | Consumer Service | `patient.audit.read` | ASSIGNED_OR_GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/statistics/patients`<br>`getPatientCountStatistics` | Consumer Service | `patient.statistics.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/patients/{patientId}/audit-logs`<br>`listPatientProfileAudit` | Consumer Service | `patient.audit.read` | ASSIGNED_OR_GLOBAL | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/statistics/patients`<br>`getPatientCountStatistics` | Consumer Service | `patient.statistics.read` | GLOBAL | 200 | 200 `data=[]` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/hospitals`<br>`listHospitals` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/hospitals`<br>`createHospital` | Provider / Resource Service | `catalog.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/hospitals/{hospitalId}`<br>`getHospital` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
@@ -265,3 +261,12 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `POST /api/v1/admin/notification-templates`<br>`createNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/notification-templates/{notificationTemplateId}`<br>`getNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/admin/notification-templates/{notificationTemplateId}`<br>`updateNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/internal/patients/by-user/{userId}/account`<br>`getPatientIdentityProfile` | Consumer Service | Identity service token | Internal | 200 (patientId, userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
+| `GET /api/v1/internal/patients/{patientId}/account`<br>`getPatientAccountIdentity` | Consumer Service | Service token | Internal | 200 (nullable userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
+| `GET /api/v1/internal/doctors/{doctorId}/account`<br>`getDoctorAccountIdentity` | Provider / Resource Service | Service token | Internal | 200 (nullable userId) | 404 | 400 | ✓ | — | ✓ | — | — | ✓ |
+| `GET /.well-known/jwks.json`<br>`getIdentityJwks` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | — | — | — | — | — | — | ✓ |
+| `GET /api/v1/admin/permissions`<br>`listPermissions` | Identity & Access Service | `permission.read` | GLOBAL | 200 | 200 data=[] | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `PUT /api/v1/admin/users/{userId}/roles`<br>`replaceUserRoles` | Identity & Access Service | `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `PUT /api/v1/admin/roles/{roleId}/permissions`<br>`replaceRolePermissions` | Identity & Access Service | `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+
+Identity `forgotPassword`/`resetPassword`, CRUD/RBAC qu?n tr?, qu?n l? phi?n v? tra c?u audit Identity v?n n?m trong h?p ??ng nh?ng ???c ho?n ? sprint demo n?y. `x-demo-status: DEFERRED` ??nh d?u operation c? trong h?p ??ng nh?ng ch?a ???c tri?n khai; client c?n ?n thao t?c t??ng ?ng ho?c x? l? tr?ng th?i kh?ng kh? d?ng. Ph?m vi s?n ph?m v?n ???c ph?n lo?i ri?ng theo m?c MUST/SHOULD/OUT c?a t?ng m? F.
