@@ -85,8 +85,12 @@ after(async () => {
 
 test('RabbitMQ duplicate events persist once and reach the authorized SSE client and REST inbox', async () => {
   const token = await new SignJWT({
-    permissions: ['realtime.patient.subscribe', 'notification.read.self', 'appointment.read.self'],
-    dataScopes: ['SELF'], patientId: userId,
+    grants: [
+      { permission: 'realtime.patient.subscribe', scope: 'SELF' },
+      { permission: 'notification.read.self', scope: 'SELF' },
+      { permission: 'appointment.read.self', scope: 'SELF' },
+    ],
+    patientId: userId,
   }).setProtectedHeader({ alg: 'HS256' })
     .setIssuer(process.env.REMINDER_JWT_ISSUER!)
     .setAudience(process.env.REMINDER_JWT_AUDIENCE!)

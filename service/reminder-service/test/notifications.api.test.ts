@@ -23,8 +23,13 @@ let app: any;
 let queries: Array<{ sql: string; args: unknown[] }>;
 let activeChannels = [{ channel_id: '00000000-0000-4000-8000-000000000020', channel_code: 'IN_APP' }];
 
-async function token(permissions: string[] = ['notification.read.self', 'notification.preference.manage.self'], dataScopes: string[] = ['SELF']): Promise<string> {
-  return new SignJWT({ permissions, dataScopes }).setProtectedHeader({ alg: 'HS256' }).setIssuer(issuer)
+type Grant = { permission: string; scope: 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL' };
+
+async function token(grants: Grant[] = [
+  { permission: 'notification.read.self', scope: 'SELF' },
+  { permission: 'notification.preference.manage.self', scope: 'SELF' },
+]): Promise<string> {
+  return new SignJWT({ grants }).setProtectedHeader({ alg: 'HS256' }).setIssuer(issuer)
     .setAudience(audience).setSubject(userA).setExpirationTime('5m').sign(signingKey);
 }
 
@@ -116,7 +121,7 @@ test('returns 422 when preference update selects a globally disabled channel', a
 
 test('admin APIs require both permission and administrative data scope', async () => {
   const response = await request(app.getHttpServer()).get('/api/v1/admin/notification-channels')
-    .set('Authorization', `Bearer ${await token(['channel.manage'], ['SELF'])}`);
+    .set('Authorization', `Bearer ${await token([{ permission: 'channel.manage', scope: 'SELF' }])}`);
   assert.equal(response.status, 403);
   assert.equal(response.body.code, 'DATA_SCOPE_DENIED');
 });
