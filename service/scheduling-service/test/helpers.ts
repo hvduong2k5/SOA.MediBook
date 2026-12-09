@@ -47,8 +47,10 @@ export async function startApp(adjust?: (config: AppConfig) => void): Promise<Te
 export interface Claims {
   sub?: string;
   permissions: string[];
+  grants?: Array<{ permission: string; scope: 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL'; branchIds?: string[]; doctorIds?: string[] }>;
   patientId?: string;
   doctorId?: string;
+  doctorIds?: string[];
   branchIds?: string[];
   roles?: string[];
 }
@@ -61,7 +63,22 @@ export function signingKey(config: AppConfig): string {
 
 export function bearer(config: AppConfig, claims: Claims): string {
   const { sub = randomUUID(), ...rest } = claims;
-  const token = jwt.sign({ sub, ...rest }, signingKey(config), {
+  const doctorIds = claims.doctorIds ?? (claims.doctorId ? [claims.doctorId] : []);
+  const grants = claims.grants ?? claims.permissions.flatMap((permission) => {
+    let scope: 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL' | undefined;
+    if (permission.endsWith('.self')) scope = 'SELF';
+    else if (permission.endsWith('.assigned') || permission === 'doctor.status.manage.self') scope = 'ASSIGNED';
+    else if (claims.roles?.includes('ADMIN')) scope = 'GLOBAL';
+    else if (claims.branchIds?.length) scope = 'BRANCH';
+    if (!scope) return [];
+    return [{
+      permission,
+      scope,
+      ...(scope === 'BRANCH' ? { branchIds: claims.branchIds } : {}),
+      ...(scope === 'ASSIGNED' ? { doctorIds } : {}),
+    }];
+  });
+  const token = jwt.sign({ sub, ...rest, grants }, signingKey(config), {
     algorithm: 'HS256',
     issuer: config.jwt.issuer,
     audience: config.jwt.audience,

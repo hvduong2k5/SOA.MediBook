@@ -1,5 +1,5 @@
 /*
- * E2E tests for issue #206: Bearer tokens verified with Identity's JWKS (RS256/ES256), jwt.verification = "jwks".
+ * E2E tests for issue #206: Bearer tokens verified with Identity's RS256-only JWKS, jwt.verification = "jwks".
  * A local HTTP server plays the JWKS endpoint. Run ONLY against an empty, disposable database (see helpers.ts).
  */
 import { generateKeyPairSync, KeyObject, randomUUID } from 'crypto';
@@ -52,7 +52,11 @@ describe('JWT verification through JWKS (#206)', () => {
   let ctx: TestContext;
   const REFRESH_MS = 300;
 
-  const claims = { roles: ['ADMIN'], permissions: ['appointment.read.all'] };
+  const claims = {
+    roles: ['ADMIN'],
+    permissions: ['appointment.read.all'],
+    grants: [{ permission: 'appointment.read.all', scope: 'GLOBAL' as const }],
+  };
   const sign = (key: SigningKey, over: { kid?: string | null; audience?: string; privateKey?: KeyObject } = {}) =>
     jwt.sign({ sub: randomUUID(), ...claims }, over.privateKey ?? key.privateKey, {
       algorithm: key.alg,
@@ -83,9 +87,9 @@ describe('JWT verification through JWKS (#206)', () => {
     await jwks.stop();
   });
 
-  it('accepts RS256 and ES256 tokens whose kid is published, fetching the key set once', async () => {
+  it('accepts a published RS256 key and rejects ES256, fetching the key set once', async () => {
     await list(sign(rsa)).expect(200);
-    await list(sign(ec)).expect(200);
+    await list(sign(ec)).expect(401);
     await list(sign(rsa)).expect(200);
     expect(jwks.hits).toBe(1);
   });
@@ -138,7 +142,7 @@ describe('JWT verification through JWKS (#206)', () => {
     jwks.extraKeys = [{ kty: 'RSA', kid: 'broken', n: 'AQAB' }];
     try {
       expect((await list(sign(rsaKey('rsa-4'))).expect(503)).body.code).toBe('AUTH_KEYS_UNAVAILABLE');
-      await list(sign(ec)).expect(200);
+      await list(sign(rsa)).expect(200);
     } finally {
       jwks.extraKeys = [];
     }

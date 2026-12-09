@@ -11,29 +11,38 @@ const principal = (p: Partial<Principal>): Principal => ({ userId: OTHER, roles:
 
 describe('accessTo', () => {
   it('SELF needs the self permission and a matching patientId claim', () => {
-    expect(accessTo(principal({ permissions: ['appointment.read.self'], patientId: P }), SCOPES.read, target)).toBe('SELF');
-    expect(accessTo(principal({ permissions: ['appointment.read.self'], patientId: OTHER }), SCOPES.read, target)).toBeNull();
-    expect(accessTo(principal({ permissions: ['appointment.read.self'] }), SCOPES.read, target)).toBeNull();
-    expect(accessTo(principal({ permissions: ['appointment.update.self'], patientId: P }), SCOPES.read, target)).toBeNull();
+    const self = { permission: 'appointment.read.self', scope: 'SELF' as const };
+    expect(accessTo(principal({ grants: [self], patientId: P }), SCOPES.read, target)).toBe('SELF');
+    expect(accessTo(principal({ grants: [self], patientId: OTHER }), SCOPES.read, target)).toBeNull();
+    expect(accessTo(principal({ grants: [self] }), SCOPES.read, target)).toBeNull();
+    expect(accessTo(principal({ grants: [{ permission: 'appointment.update.self', scope: 'SELF' }], patientId: P }), SCOPES.read, target)).toBeNull();
   });
 
   it('ASSIGNED needs the assigned permission and a matching doctorId claim', () => {
-    expect(accessTo(principal({ permissions: ['appointment.read.assigned'], doctorId: D }), SCOPES.read, target)).toBe('ASSIGNED');
-    expect(accessTo(principal({ permissions: ['appointment.read.assigned'], doctorId: OTHER }), SCOPES.read, target)).toBeNull();
-    expect(accessTo(principal({ permissions: ['appointment.read.assigned'], doctorId: D }), SCOPES.read, { ...target, doctorId: null })).toBeNull();
+    const assigned = { permission: 'appointment.read.assigned', scope: 'ASSIGNED' as const, doctorIds: [D] };
+    expect(accessTo(principal({ grants: [assigned], doctorIds: [D] }), SCOPES.read, target)).toBe('ASSIGNED');
+    expect(accessTo(principal({ grants: [{ ...assigned, doctorIds: [OTHER] }], doctorIds: [OTHER] }), SCOPES.read, target)).toBeNull();
+    expect(accessTo(principal({ grants: [assigned], doctorIds: [D] }), SCOPES.read, { ...target, doctorId: null })).toBeNull();
     // Rules without an assigned permission ignore the doctor claim.
-    expect(accessTo(principal({ permissions: ['appointment.manage'], doctorId: D }), SCOPES.cancel, target)).toBeNull();
+    expect(accessTo(principal({ grants: [assigned], doctorIds: [D] }), SCOPES.cancel, target)).toBeNull();
   });
 
-  it('a broad permission is GLOBAL for ADMIN and BRANCH-limited otherwise', () => {
-    expect(accessTo(principal({ roles: ['ADMIN'], permissions: ['appointment.read.all'] }), SCOPES.read, target)).toBe('GLOBAL');
-    expect(accessTo(principal({ permissions: ['appointment.read.all'], branchIds: [B] }), SCOPES.read, target)).toBe('BRANCH');
-    expect(accessTo(principal({ permissions: ['appointment.read.all'], branchIds: [OTHER] }), SCOPES.read, target)).toBeNull();
+  it('uses the scope attached to a broad permission instead of the ADMIN role', () => {
+    expect(accessTo(principal({ roles: ['ADMIN'], grants: [{ permission: 'appointment.read.all', scope: 'GLOBAL' }] }), SCOPES.read, target)).toBe('GLOBAL');
+    expect(accessTo(principal({ grants: [{ permission: 'appointment.read.all', scope: 'BRANCH', branchIds: [B] }] }), SCOPES.read, target)).toBe('BRANCH');
+    expect(accessTo(principal({ grants: [{ permission: 'appointment.read.all', scope: 'BRANCH', branchIds: [OTHER] }] }), SCOPES.read, target)).toBeNull();
     expect(accessTo(principal({ roles: ['ADMIN'] }), SCOPES.read, target)).toBeNull();
   });
 
   it('prefers SELF so a patient booking for themselves is ONLINE', () => {
-    const both = principal({ permissions: ['appointment.create.self', 'appointment.create.on_behalf'], patientId: P, branchIds: [B] });
+    const both = principal({
+      grants: [
+        { permission: 'appointment.create.self', scope: 'SELF' },
+        { permission: 'appointment.create.on_behalf', scope: 'BRANCH', branchIds: [B] },
+      ],
+      patientId: P,
+      branchIds: [B],
+    });
     expect(accessTo(both, SCOPES.create, target)).toBe('SELF');
   });
 });
@@ -42,11 +51,11 @@ describe('listScope', () => {
   const cols = { patient: 'patient_id', doctor: 'doctor_id', branch: 'branch_id' };
 
   it('is global for an admin with a broad permission', () => {
-    expect(listScope(principal({ roles: ['ADMIN'], permissions: ['appointment.read.all'] }), SCOPES.read, cols)).toEqual({ global: true, parts: [] });
+    expect(listScope(principal({ roles: ['ADMIN'], grants: [{ permission: 'appointment.read.all', scope: 'GLOBAL' }] }), SCOPES.read, cols)).toEqual({ global: true, parts: [] });
   });
 
   it('ORs every scope the principal has and pins patientId when SELF is the only one', () => {
-    const self = listScope(principal({ permissions: ['appointment.read.self'], patientId: P }), SCOPES.read, cols);
+    const self = listScope(principal({ grants: [{ permission: 'appointment.read.self', scope: 'SELF' }], patientId: P }), SCOPES.read, cols);
     expect(self).toEqual({
       global: false,
       parts: [{ sql: 'patient_id = ?', value: P }],
@@ -55,7 +64,12 @@ describe('listScope', () => {
       branchIds: undefined,
     });
     const mixed = listScope(
-      principal({ permissions: ['appointment.read.assigned', 'appointment.read.all'], doctorId: D, branchIds: [B] }),
+      principal({
+        grants: [
+          { permission: 'appointment.read.assigned', scope: 'ASSIGNED', doctorIds: [D] },
+          { permission: 'appointment.read.all', scope: 'BRANCH', branchIds: [B] },
+        ],
+      }),
       SCOPES.read,
       cols,
     );
@@ -68,6 +82,6 @@ describe('listScope', () => {
   });
 
   it('has no scope when claims are missing', () => {
-    expect(listScope(principal({ permissions: ['appointment.read.self', 'appointment.read.all'] }), SCOPES.read, cols).parts).toEqual([]);
+    expect(listScope(principal({ grants: [{ permission: 'appointment.read.all', scope: 'BRANCH' }] }), SCOPES.read, cols).parts).toEqual([]);
   });
 });
