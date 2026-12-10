@@ -43,6 +43,7 @@ Invoke-RestMethod http://127.0.0.1:8083/api/v1/provider/specialties
 | `PROVIDER_JWKS_URL` | Endpoint JWKS do IAM cấp, dùng xác minh RS256. |
 | `PROVIDER_JWKS_JSON` | Public JWKS cho môi trường local/test khi bỏ trống URL. |
 | `PROVIDER_IDENTITY_URL`, `PROVIDER_IDENTITY_SERVICE_TOKEN` | Adapter kiểm tra tài khoản trước khi liên kết `doctors.user_id`. |
+| `PROVIDER_INTERNAL_API_TOKEN` | Bearer token nội bộ cho `GET /api/v1/internal/doctors/{doctorId}/account` (Reminder fallback khi projection chưa có liên kết); không log, không đưa qua Gateway công khai. |
 | `PROVIDER_RABBITMQ_URL` | AMQP URL cho worker outbox. |
 | `PROVIDER_CONTRACT_PATH` | Override đường dẫn OpenAPI khi đóng gói khác cấu trúc repo. |
 
@@ -63,7 +64,7 @@ docker compose -f compose.yaml -f compose.events.yaml up -d --wait
 npm run start:worker
 ```
 
-Broker local nghe cổng `56739`, user `provider`. Worker phát persistent message lên topic exchange `clinic.events`, routing key `provider.doctor.schedule.changed.v1`. Scheduling cần bind durable queue `q.scheduling.doctor-schedule-changed` trước khi nghiệm thu.
+Broker local nghe cổng `56739`, user `provider`. Worker phát persistent message lên topic exchange `clinic.events`, routing key `provider.doctor.schedule.changed.v1`. Scheduling cần bind durable queue `q.scheduling.doctor-schedule-changed` trước khi nghiệm thu. Worker cũng phát `provider.doctor.account-linked.v1` (payload `doctorId`, `userId` có thể null khi gỡ liên kết) trong cùng transaction ghi `doctors.user_id` để Reminder duy trì projection tài khoản bác sĩ.
 
 Worker dùng lease 30 giây, publisher confirm 5 giây, xử lý return khi message thiếu route và retry với backoff tối đa 60 giây. Event chờ quá 5 phút tạo log `OUTBOX_DELAYED`. Khởi động lại worker tiếp tục các bản ghi chưa gửi và lease đã hết hạn. Giữ nguyên event ID khi retry.
 
