@@ -1,0 +1,34 @@
+# Shared local RabbitMQ broker for MediBook (issue #208).
+#
+# One broker for all services, matching api-contract/event-api.yaml.
+# Usage:  docker compose -f compose.broker.yaml up -d --wait
+# Smoke:  node scripts/broker-smoke.mjs
+# Reset:  docker compose -f compose.broker.yaml down -v
+#
+# Credentials come from .env (see root .env.example); the defaults below are
+# local-development placeholders only and must not be used outside local dev.
+services:
+  broker:
+    image: rabbitmq:4-management-alpine
+    container_name: medibook-broker
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-medibook}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-medibook_local_only}
+    ports:
+      - "127.0.0.1:${BROKER_PORT:-5672}:5672"
+      - "127.0.0.1:${BROKER_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - broker-data:/var/lib/rabbitmq
+      # definitions.json chỉ chứa vhost + exchange; queue do từng service tự
+      # assert với argument riêng (tránh PRECONDITION_FAILED, issue #208).
+      - ./deploy/broker/definitions.json:/etc/rabbitmq/definitions.json:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+volumes:
+  broker-data:
