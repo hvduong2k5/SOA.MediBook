@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import type { Pool } from 'pg';
 import { JwtKeyService } from './jwt-key.service';
 import { IDENTITY_DB, type Principal } from './auth.types';
+import { isUuid } from '../common/uuid';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -44,7 +45,6 @@ export class JwtAuthGuard implements CanActivate {
 
 function stringClaim(value: unknown): string { return typeof value === 'string' ? value : ''; }
 function stringArray(value: unknown): string[] { return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : []; }
-function isUuid(value: string): boolean { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
 function parseGrants(value: unknown): Principal['grants'] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)

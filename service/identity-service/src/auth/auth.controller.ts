@@ -26,9 +26,7 @@ export class AuthController {
       return await this.auth.registerPatient(body, idempotencyKey, requestContext(request));
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'getStatus' in error && (error as { getStatus(): number }).getStatus() === 503) {
-        const payload = 'getResponse' in error ? (error as { getResponse(): unknown }).getResponse() : undefined;
-        const code = typeof payload === 'object' && payload !== null && 'code' in payload ? String((payload as { code: unknown }).code) : '';
-        response.setHeader('Retry-After', code === 'CONSUMER_CIRCUIT_OPEN' ? '15' : '5');
+        response.setHeader('Retry-After', '5');
       }
       throw error;
     }

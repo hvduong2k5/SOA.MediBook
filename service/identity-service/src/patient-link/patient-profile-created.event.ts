@@ -1,3 +1,5 @@
+import { UUID_PATTERN } from '../common/uuid';
+
 export interface PatientProfileCreatedEvent {
   eventId: string;
   eventType: 'consumer.patient.profile.created.v1';
@@ -23,7 +25,6 @@ export class PermanentEventError extends Error {
 }
 
 const ROUTING_KEY = 'consumer.patient.profile.created.v1';
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ENVELOPE_FIELDS = new Set([
   'eventId', 'eventType', 'eventVersion', 'occurredAt', 'producer', 'correlationId',
   'aggregateId', 'aggregateVersion', 'data',

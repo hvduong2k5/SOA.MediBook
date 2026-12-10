@@ -9,10 +9,19 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     const response = http.getResponse<Response>();
     const status = exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
     const body = exception instanceof HttpException ? exception.getResponse() : undefined;
-    const message = typeof body === 'object' && body !== null && 'message' in body
+    const rawMessage = typeof body === 'object' && body !== null && 'message' in body
       ? (body as { message: string | string[] }).message : 'The request could not be processed.';
+    // ErrorEnvelope.detail is a string; validation pipes may produce string[].
+    const message = Array.isArray(rawMessage) ? rawMessage[0] ?? 'The request could not be processed.' : rawMessage;
     const code = typeof body === 'object' && body !== null && 'code' in body
       ? String((body as { code: unknown }).code) : statusCode(status);
+    if (status === 429) {
+      // Mirrors the login throttle in AuthService (5 failures per minute).
+      response.setHeader('Retry-After', '60');
+      response.setHeader('X-RateLimit-Limit', '5');
+      response.setHeader('X-RateLimit-Remaining', '0');
+      response.setHeader('X-RateLimit-Reset', String(Math.floor(Date.now() / 1000) + 60));
+    }
     response.status(status).type('application/problem+json').json({
       type: `https://medibook.invalid/problems/${code.toLowerCase()}`,
       title: statusTitle(status),

@@ -8,6 +8,7 @@ import type { ChangePasswordRequest, LoginRequest, RegisterRequest } from './aut
 import { JwtKeyService } from './jwt-key.service';
 import { restrictUnlinkedPatientGrants } from './token-grants';
 import { resolvePatientId } from '../patient-link/patient-id.resolver';
+import { isUuid } from '../common/uuid';
 
 interface RequestContext {
   ipAddress?: string;
@@ -505,8 +506,4 @@ function durationMs(value: string): number {
   if (!match) return 30 * 24 * 60 * 60 * 1000;
   const amount = Number(match[1]);
   return amount * ({ s: 1_000, m: 60_000, h: 3_600_000, d: 86_400_000 } as Record<string, number>)[match[2].toLowerCase()];
-}
-
-function isUuid(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
