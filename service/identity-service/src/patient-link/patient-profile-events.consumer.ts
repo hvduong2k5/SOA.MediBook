@@ -3,13 +3,18 @@ import { ConfigService } from '@nestjs/config';
 import amqp, { ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
 import { PatientLinkRepository } from './patient-link.repository';
 import { parsePatientProfileCreatedEvent, PermanentEventError } from './patient-profile-created.event';
-import { nextPatientProfileRetryStep, PATIENT_PROFILE_RETRY_STEPS } from './patient-profile-retry-policy';
+import {
+  PATIENT_PROFILE_DEAD_LETTER_EXCHANGE,
+  PATIENT_PROFILE_PROCESSING_QUEUES,
+  PATIENT_PROFILE_QUEUE,
+  PATIENT_PROFILE_RETRY_EXCHANGE,
+  PATIENT_PROFILE_RETRY_RETURN_EXCHANGE,
+  PATIENT_PROFILE_RETRY_STAGES,
+} from './patient-profile-retry-policy';
 
 const EXCHANGE = 'clinic.events';
 const ROUTING_KEY = 'consumer.patient.profile.created.v1';
-const QUEUE = 'q.identity.patient-profile-created';
-const RETRY_RETURN_EXCHANGE = 'identity.retry.return';
-const DEAD_LETTER_EXCHANGE = 'identity.dlx';
+const QUEUE = PATIENT_PROFILE_QUEUE;
 @Injectable()
 export class PatientProfileEventsConsumer implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PatientProfileEventsConsumer.name);
@@ -61,37 +66,50 @@ export class PatientProfileEventsConsumer implements OnModuleInit, OnModuleDestr
       await channel.prefetch(Number.isInteger(configuredPrefetch) && configuredPrefetch > 0 ? configuredPrefetch : 1);
 
       await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
-      await channel.assertExchange(RETRY_RETURN_EXCHANGE, 'direct', { durable: true });
-      await channel.assertExchange(DEAD_LETTER_EXCHANGE, 'direct', { durable: true });
-      await channel.assertQueue(QUEUE, { durable: true });
-      await channel.bindQueue(QUEUE, EXCHANGE, ROUTING_KEY);
-      await channel.bindQueue(QUEUE, RETRY_RETURN_EXCHANGE, QUEUE);
+      await channel.assertExchange(PATIENT_PROFILE_RETRY_EXCHANGE, 'direct', { durable: true });
+      await channel.assertExchange(PATIENT_PROFILE_RETRY_RETURN_EXCHANGE, 'direct', { durable: true });
+      await channel.assertExchange(PATIENT_PROFILE_DEAD_LETTER_EXCHANGE, 'direct', { durable: true });
 
-      for (const retry of PATIENT_PROFILE_RETRY_STEPS) {
-        const retryQueue = `${QUEUE}.retry.${retry.suffix}`;
-        await channel.assertQueue(retryQueue, {
+      for (const retry of PATIENT_PROFILE_RETRY_STAGES) {
+        await channel.assertQueue(retry.delayQueue, {
           durable: true,
           arguments: {
             'x-message-ttl': retry.ttl,
-            'x-dead-letter-exchange': RETRY_RETURN_EXCHANGE,
-            'x-dead-letter-routing-key': QUEUE,
+            'x-dead-letter-exchange': PATIENT_PROFILE_RETRY_RETURN_EXCHANGE,
+            'x-dead-letter-routing-key': retry.processingQueue,
           },
         });
+        await channel.bindQueue(retry.delayQueue, PATIENT_PROFILE_RETRY_EXCHANGE, retry.delayQueue);
       }
 
       const deadLetterQueue = `${QUEUE}.dlq`;
       await channel.assertQueue(deadLetterQueue, { durable: true });
-      await channel.bindQueue(deadLetterQueue, DEAD_LETTER_EXCHANGE, QUEUE);
-      await channel.consume(QUEUE, (message) => {
-        if (message) {
-          void this.consume(message).catch(() => {
-            this.logger.error('Patient profile message handler stopped unexpectedly.');
-          });
+      await channel.bindQueue(deadLetterQueue, PATIENT_PROFILE_DEAD_LETTER_EXCHANGE, QUEUE);
+
+      for (const processing of PATIENT_PROFILE_PROCESSING_QUEUES) {
+        await channel.assertQueue(processing.queue, {
+          durable: true,
+          arguments: {
+            'x-dead-letter-exchange': processing.deadLetterExchange,
+            'x-dead-letter-routing-key': processing.deadLetterRoutingKey,
+          },
+        });
+        if (processing.queue === QUEUE) {
+          await channel.bindQueue(processing.queue, EXCHANGE, ROUTING_KEY);
+        } else {
+          await channel.bindQueue(processing.queue, PATIENT_PROFILE_RETRY_RETURN_EXCHANGE, processing.queue);
         }
-      }, { noAck: false });
+        await channel.consume(processing.queue, (message) => {
+          if (message) {
+            void this.consume(message).catch(() => {
+              this.logger.error('Patient profile message handler stopped unexpectedly.');
+            });
+          }
+        }, { noAck: false });
+      }
       this.logger.log(`Listening for ${ROUTING_KEY} on ${QUEUE}.`);
     } catch {
-      this.logger.error('RabbitMQ connection or topology setup failed; reconnect scheduled.');
+      this.logger.warn('RabbitMQ connection or topology setup failed; reconnect scheduled.');
       await this.channel?.close().catch(() => undefined);
       await this.connection?.close().catch(() => undefined);
       this.channel = undefined;
@@ -115,34 +133,14 @@ export class PatientProfileEventsConsumer implements OnModuleInit, OnModuleDestr
         return;
       }
 
-      const retry = nextPatientProfileRetryStep(QUEUE, message.properties.headers?.['x-death']);
-      if (!retry) {
-        await this.deadLetter(channel, message, 'retry_limit_exceeded', 'Patient profile event retry limit was reached.');
-        return;
-      }
-
-      try {
-        channel.sendToQueue(`${QUEUE}.retry.${retry.suffix}`, message.content, {
-          persistent: true,
-          contentType: message.properties.contentType ?? 'application/json',
-          correlationId: message.properties.correlationId,
-          messageId: message.properties.messageId,
-          headers: {
-            ...message.properties.headers,
-            'x-identity-original-routing-key': ROUTING_KEY,
-          },
-        });
-        await channel.waitForConfirms();
-        channel.ack(message);
-      } catch {
-        this.logger.error('Temporary patient profile update failed and retry could not be scheduled; source message left unacknowledged.');
-      }
+      this.logger.warn('Temporary patient profile update failed; RabbitMQ will route it through the retry queues.');
+      channel.nack(message, false, false);
     }
   }
 
   private async deadLetter(channel: ConfirmChannel, message: ConsumeMessage, code: string, errorMessage: string): Promise<void> {
     try {
-      await this.publishConfirmed(channel, DEAD_LETTER_EXCHANGE, QUEUE, message.content, {
+      await this.publishConfirmed(channel, PATIENT_PROFILE_DEAD_LETTER_EXCHANGE, QUEUE, message.content, {
         persistent: true,
         contentType: message.properties.contentType ?? 'application/json',
         correlationId: message.properties.correlationId,

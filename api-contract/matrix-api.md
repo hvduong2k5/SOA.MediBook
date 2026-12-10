@@ -52,6 +52,12 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `GET /api/v1/admin/users/{userId}/sessions`<br>`listUserSessions` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `DELETE /api/v1/admin/sessions/{sessionId}`<br>`revokeSession` | Identity & Access Service | `account.manage` | GLOBAL | 204 | 404 session not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/identity-audit-logs`<br>`listIdentityAuditLogs` | Identity & Access Service | `audit.identity.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/permissions`<br>`listPermissions` | Identity & Access Service | `permission.read` | GLOBAL | 200 | 200 `data=[]` | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `PUT /api/v1/admin/roles/{roleId}/permissions`<br>`replaceRolePermissions` | Identity & Access Service | `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `PUT /api/v1/admin/users/{userId}/roles`<br>`replaceUserRoles` | Identity & Access Service | `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `GET /.well-known/jwks.json`<br>`getIdentityJwks` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | — | — | — | — | — | — | 503 |
+| `POST /api/v1/internal/auth/introspect`<br>`introspectIdentitySession` | Identity & Access Service | Internal service credential + bearer token | SERVICE_IDENTITY | 200 | — | — | ✓ | — | — | — | — | 503 |
+| `GET /api/v1/internal/doctors/{doctorId}/account`<br>`getDoctorAccountIdentity` | Provider / Resource Service | Internal bearer token | SERVICE_PROVIDER_LOOKUP | 200 | 200 `data.userId=null` nếu chưa liên kết | — | ✓ | — | ✓ | — | — | ✓ |
 | `GET /api/v1/patients`<br>`listPatients` | Consumer Service | ANY: `patient.read.assigned`, `patient.read.all` | REQUIRED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/patients`<br>`createPatient` | Consumer Service | `patient.create` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/patients/{patientId}`<br>`getPatient` | Consumer Service | ANY: `patient.read.self`, `patient.read.assigned`, `patient.read.all` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

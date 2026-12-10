@@ -38,7 +38,9 @@ Các API xác thực công khai dùng `/api/v1/auth`; API quản trị dùng `/a
 
 ## 5. Event
 
-Identity tiêu thụ `consumer.patient.profile.created.v1` qua durable queue `q.identity.patient-profile-created`; event là nguồn duy nhất cập nhật `user_patient_profiles` và việc xử lý idempotent. Lỗi tạm thời được retry sau 5 giây, 30 giây và 5 phút; sau ba lần retry message vào DLQ. Register vẫn gọi Consumer đồng bộ để tạo hồ sơ, nhưng Identity chỉ lấy `patientId` từ mapping nội bộ sau khi event được xử lý. Login, refresh và `/auth/me` chỉ đọc mapping nội bộ, không gọi Consumer. Trong thời gian chờ event, token không có quyền SELF cho hồ sơ bệnh nhân.
+Identity tiêu thụ `consumer.patient.profile.created.v1` qua durable queue `q.identity.patient-profile-created`; event là nguồn duy nhất cập nhật `user_patient_profiles` và việc xử lý idempotent. Lỗi tạm thời được RabbitMQ chuyển qua DLX để retry sau 5 giây, 30 giây và 5 phút; nếu vẫn lỗi sau lần retry cuối, message vào DLQ. Register vẫn gọi Consumer đồng bộ để tạo hồ sơ, nhưng Identity chỉ lấy `patientId` từ mapping nội bộ sau khi event được xử lý. Login, refresh và `/auth/me` chỉ đọc mapping nội bộ, không gọi Consumer. Trong thời gian chờ event, token không có quyền SELF cho hồ sơ bệnh nhân.
+
+Khi nâng cấp RabbitMQ đã chạy consumer phiên bản cũ, cần tạm dừng luồng event, xử lý hết message đang chờ rồi tạo lại queue chính và ba retry queue để áp dụng DLX arguments mới. RabbitMQ không cho đổi arguments của durable queue bằng cách khai báo lại; chỉ restart Identity trên broker cũ sẽ khiến topology setup thất bại. CI dùng broker mới nên không thay thế bước migration này.
 
 ## 6. Phụ thuộc
 
@@ -78,9 +80,10 @@ Identity tiêu thụ `consumer.patient.profile.created.v1` qua durable queue `q.
 
 - Contract: [`api-contract.yaml`](../../api-contract/api-contract.yaml), tag `Identity`.
 - Ma trận: [`matrix-api.md`](../../api-contract/matrix-api.md), mục 5.
+- CI chạy typecheck, build, unit test và integration test; integration test kiểm tra migration `004_processed_events.sql` trên PostgreSQL tạm và topology/DLX của Identity trên RabbitMQ tạm.
 - Realtime: [`realtime-contract.md`](../../api-contract/realtime-contract.md), permission `realtime.auth` cho token refresh.
 - Tính nhất quán khi đăng ký: [`0001-registration-saga.md`](../../docs/adr/0001-registration-saga.md); Identity gọi Consumer Service đồng bộ kèm idempotency key.
-- Hợp đồng event: Identity hiện chưa phát event; đăng ký dùng REST saga đã nêu ở trên.
+- Hợp đồng event: Identity tiêu thụ `consumer.patient.profile.created.v1` để cập nhật mapping; Identity hiện không phát event. Đăng ký vẫn dùng REST saga đã nêu ở trên.
 - Phạm vi demo: [`demo-scope.md`](../../demo-scope.md), F002 Đăng nhập là MUST.
 
 ## Database bootstrap and migrations
@@ -99,7 +102,7 @@ The NestJS service implements the six demo auth operations: patient registration
 
 Run from this directory with `npm install`, then `npm run start:dev`. Copy `.env.example` to `.env`; configure a real RSA key pair, a 32-byte base64 `IDEMPOTENCY_ENCRYPTION_KEY`, a seeded Identity database, and the Consumer service token. Never commit populated secrets. Access tokens default to 15 minutes and refresh tokens to 30 days.
 
-Registration reserves the user as `PENDING`, assigns the seeded PATIENT role and SELF scope, then calls Consumer with the same `Idempotency-Key` and `X-Correlation-Id`. It stores the returned Consumer `patientId` as the linked profile ID before activating the account. Consumer remains the source of truth and publishes `consumer.patient.profile.created.v1`; Identity also updates the mapping idempotently from that event. Login, refresh, and `/auth/me` read only the local mapping. If an existing account has no mapping, its token omits `patientId` until the event projection arrives; Consumer patient-resource access returns a controlled `403` meanwhile.
+Registration reserves the user as `PENDING`, assigns the seeded PATIENT role and SELF scope, then calls Consumer with the same `Idempotency-Key` and `X-Correlation-Id`. Identity validates the Consumer response but does not write the returned `patientId` to its local mapping. Consumer remains the source of truth and publishes `consumer.patient.profile.created.v1`; only that event updates the mapping idempotently. Login, refresh, and `/auth/me` read only the local mapping. Until the event projection arrives, the token omits `patientId` and unlinked patient grants are removed; Consumer patient-resource access returns a controlled `403` meanwhile.
 
 ## 10. Việc cần làm
 

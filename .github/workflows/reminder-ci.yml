@@ -1,0 +1,80 @@
+name: Reminder CI
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'service/reminder-service/**'
+      - 'api-contract/**'
+      - '.github/workflows/reminder-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reminder-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reminder-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: reminder_notification_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d reminder_notification_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: reminder_ci
+          RABBITMQ_DEFAULT_PASS: reminder_ci_only
+        ports:
+          - 5673:5672
+          - 15673:15672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: service/reminder-service
+    env:
+      NODE_ENV: test
+      REMINDER_DB_URL: postgresql://postgres@localhost:5432/reminder_notification_db
+      REMINDER_DB_SSL: 'false'
+      REMINDER_RABBITMQ_ENABLED: 'false'
+      REMINDER_TEST_RABBITMQ_URL: amqp://reminder_ci:reminder_ci_only@localhost:5673
+      REMINDER_TEST_RABBITMQ_MANAGEMENT_URL: http://localhost:15673
+      REMINDER_TEST_RABBITMQ_USER: reminder_ci
+      REMINDER_TEST_RABBITMQ_PASSWORD: reminder_ci_only
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: service/reminder-service/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Build
+        run: npm run build
+      - name: Test
+        run: npm test
+      - name: Apply migrations
+        run: npm run migration:run
+      - name: Integration test
+        run: npm run test:integration

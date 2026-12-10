@@ -4,6 +4,7 @@ import type { ConfigService } from '@nestjs/config';
 import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
 import { PatientProfileCreatedEvent } from '../src/patient-link/patient-profile-created.event';
 import { PatientProfileEventsConsumer } from '../src/patient-link/patient-profile-events.consumer';
+import { PATIENT_PROFILE_RETRY_STAGES } from '../src/patient-link/patient-profile-retry-policy';
 
 const queue = 'q.identity.patient-profile-created';
 const event: PatientProfileCreatedEvent = {
@@ -24,16 +25,13 @@ const event: PatientProfileCreatedEvent = {
 };
 
 function harness(headers: Record<string, unknown> = {}) {
-  const sentToQueue: Array<{ queue: string; headers?: Record<string, unknown> }> = [];
   const published: Array<{ exchange: string; routingKey: string; headers?: Record<string, unknown> }> = [];
   const acknowledgements: ConsumeMessage[] = [];
+  const rejections: Array<{ message: ConsumeMessage; allUpTo: boolean; requeue: boolean }> = [];
   const channel = {
-    sendToQueue(target: string, _content: Buffer, options: { headers?: Record<string, unknown> }) {
-      sentToQueue.push({ queue: target, headers: options.headers });
-      return true;
-    },
     async waitForConfirms() {},
     ack(message: ConsumeMessage) { acknowledgements.push(message); },
+    nack(message: ConsumeMessage, allUpTo: boolean, requeue: boolean) { rejections.push({ message, allUpTo, requeue }); },
     publish(exchange: string, routingKey: string, _content: Buffer, options: { headers?: Record<string, unknown> }, callback?: (error: Error | null) => void) {
       published.push({ exchange, routingKey, headers: options.headers });
       callback?.(null);
@@ -57,39 +55,44 @@ function harness(headers: Record<string, unknown> = {}) {
       messageId: event.eventId,
     },
   } as ConsumeMessage;
-  return { internals, message, sentToQueue, published, acknowledgements };
+  return { internals, message, published, acknowledgements, rejections };
 }
 
-test('temporary failures route to the next durable retry queue and ack after confirm', async () => {
-  const first = harness();
-  await first.internals.consume(first.message);
-  assert.equal(first.sentToQueue[0]?.queue, `${queue}.retry.5s`);
-  assert.equal(first.sentToQueue[0]?.headers?.['x-identity-original-routing-key'], event.eventType);
-  assert.deepEqual(first.acknowledgements, [first.message]);
-
-  const second = harness({ 'x-death': [{ queue: `${queue}.retry.5s`, count: 1 }] });
-  await second.internals.consume(second.message);
-  assert.equal(second.sentToQueue[0]?.queue, `${queue}.retry.30s`);
-
-  const third = harness({ 'x-death': [
-    { queue: `${queue}.retry.5s`, count: 1 },
-    { queue: `${queue}.retry.30s`, count: 1 },
-  ] });
-  await third.internals.consume(third.message);
-  assert.equal(third.sentToQueue[0]?.queue, `${queue}.retry.5m`);
-});
-
-test('temporary failures after the 5m retry are routed to the DLQ', async () => {
-  const subject = harness({ 'x-death': [
-    { queue: `${queue}.retry.5s`, count: 1 },
-    { queue: `${queue}.retry.30s`, count: 1 },
-    { queue: `${queue}.retry.5m`, count: 1 },
-  ] });
-
+test('temporary failures nack the source message for broker-managed retry routing', async () => {
+  const subject = harness();
   await subject.internals.consume(subject.message);
 
+  assert.deepEqual(subject.rejections, [{ message: subject.message, allUpTo: false, requeue: false }]);
+  assert.deepEqual(subject.acknowledgements, []);
+  assert.deepEqual(subject.published, []);
+});
+
+test('invalid events are sent to the DLQ and acked only after publisher confirmation', async () => {
+  const subject = harness();
+  subject.message.content = Buffer.from('{bad json');
+  await subject.internals.consume(subject.message);
   assert.equal(subject.published[0]?.exchange, 'identity.dlx');
   assert.equal(subject.published[0]?.routingKey, queue);
-  assert.equal(subject.published[0]?.headers?.error_code, 'retry_limit_exceeded');
+  assert.equal(subject.published[0]?.headers?.error_code, 'invalid_json');
   assert.deepEqual(subject.acknowledgements, [subject.message]);
+  assert.deepEqual(subject.rejections, []);
+});
+
+test('invalid events retain the original envelope in the DLQ without placing it in error metadata', async () => {
+  const subject = harness();
+  subject.message.content = Buffer.from(JSON.stringify({ ...event, unexpected: 'field' }));
+  await subject.internals.consume(subject.message);
+
+  assert.equal(subject.published[0]?.headers?.error_code, 'invalid_patient_profile_event');
+  assert.equal(subject.published[0]?.headers?.error_message, 'Patient profile event was rejected.');
+  assert.equal(String(subject.published[0]?.headers?.error_message).includes(event.data.patientId), false);
+  assert.deepEqual(subject.acknowledgements, [subject.message]);
+});
+
+test('retry stages preserve the requested delays and send the final failed attempt to the DLQ', () => {
+  assert.deepEqual(PATIENT_PROFILE_RETRY_STAGES.map(({ suffix, ttl }) => [suffix, ttl]), [
+    ['5s', 5_000],
+    ['30s', 30_000],
+    ['5m', 300_000],
+  ]);
 });

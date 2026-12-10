@@ -10,42 +10,54 @@ const REALTIME_PERMISSIONS = [
   'realtime.queue.subscribe',
   'realtime.admin.subscribe',
 ];
+type Grant = NonNullable<Principal['grants']>[number];
+
+function hasGrant(
+  grants: readonly Grant[],
+  permission: string,
+  scope: string,
+  resourceId?: string,
+  resourceType?: 'branch' | 'doctor',
+): boolean {
+  return grants.some((grant) => {
+    if (grant.permission !== permission || grant.scope !== scope) return false;
+    if (!resourceId) return true;
+    const ids = resourceType === 'branch' ? grant.branchIds : grant.doctorIds;
+    return ids?.includes(resourceId) ?? false;
+  });
+}
+
+function hasUserNotificationSubscription(grants: readonly Grant[]): boolean {
+  return grants.some((readGrant) =>
+    readGrant.permission === 'notification.read.self' && grants.some((subscribeGrant) =>
+      REALTIME_PERMISSIONS.includes(subscribeGrant.permission) && subscribeGrant.scope === readGrant.scope));
+}
 
 export function canReceiveProjection(principal: Principal, projection: RealtimeProjection): boolean {
   const grants = principal.grants ?? [];
-  const hasGrant = (permission: string, scope: string, resourceId?: string, resourceType?: 'branch' | 'doctor') =>
-    grants.some((grant) => {
-      if (grant.permission !== permission || grant.scope !== scope) return false;
-      if (!resourceId) return true;
-      const ids = resourceType === 'branch' ? grant.branchIds : grant.doctorIds;
-      return ids?.includes(resourceId) ?? false;
-    });
   const a = projection.audience;
 
-  const hasUserNotificationSubscription = grants.some((readGrant) =>
-    readGrant.permission === 'notification.read.self' && grants.some((subscribeGrant) =>
-      REALTIME_PERMISSIONS.includes(subscribeGrant.permission) && subscribeGrant.scope === readGrant.scope));
-  if (a.userId && principal.userId === a.userId && hasUserNotificationSubscription &&
+  if (a.userId && principal.userId === a.userId && hasUserNotificationSubscription(grants) &&
     projection.name === 'notification.created') return true;
 
   if (a.patientId && (principal.patientId === a.patientId || principal.userId === a.patientId) &&
-    hasGrant('realtime.patient.subscribe', 'SELF')) {
-    if (projection.name === 'medical-record.published' && hasGrant('medical_record.read.self', 'SELF')) return true;
-    if (projection.name === 'appointment.updated' && hasGrant('appointment.read.self', 'SELF')) return true;
-    if (projection.name.startsWith('queue.') && hasGrant('queue.read.self', 'SELF')) return true;
+    hasGrant(grants, 'realtime.patient.subscribe', 'SELF')) {
+    if (projection.name === 'medical-record.published' && hasGrant(grants, 'medical_record.read.self', 'SELF')) return true;
+    if (projection.name === 'appointment.updated' && hasGrant(grants, 'appointment.read.self', 'SELF')) return true;
+    if (projection.name.startsWith('queue.') && hasGrant(grants, 'queue.read.self', 'SELF')) return true;
   }
 
-  if (a.doctorId && hasGrant('realtime.doctor.subscribe', 'ASSIGNED', a.doctorId, 'doctor') &&
-    hasGrant('queue.read.assigned', 'ASSIGNED', a.doctorId, 'doctor') &&
+  if (a.doctorId && hasGrant(grants, 'realtime.doctor.subscribe', 'ASSIGNED', a.doctorId, 'doctor') &&
+    hasGrant(grants, 'queue.read.assigned', 'ASSIGNED', a.doctorId, 'doctor') &&
     ['appointment.updated', 'queue.ticket.called', 'queue.board.updated', 'doctor.status.updated'].includes(projection.name)) return true;
 
-  if (a.branchId && hasGrant('realtime.queue.subscribe', 'BRANCH', a.branchId, 'branch')) {
-    if (projection.name === 'appointment.updated' && hasGrant('appointment.read.all', 'BRANCH', a.branchId, 'branch')) return true;
-    if (hasGrant('queue.read.all', 'BRANCH', a.branchId, 'branch') &&
+  if (a.branchId && hasGrant(grants, 'realtime.queue.subscribe', 'BRANCH', a.branchId, 'branch')) {
+    if (projection.name === 'appointment.updated' && hasGrant(grants, 'appointment.read.all', 'BRANCH', a.branchId, 'branch')) return true;
+    if (hasGrant(grants, 'queue.read.all', 'BRANCH', a.branchId, 'branch') &&
       ['queue.ticket.called', 'queue.board.updated', 'doctor.status.updated'].includes(projection.name)) return true;
   }
 
-  if (a.global && hasGrant('realtime.admin.subscribe', 'GLOBAL') && hasGrant('queue.read.all', 'GLOBAL') &&
+  if (a.global && hasGrant(grants, 'realtime.admin.subscribe', 'GLOBAL') && hasGrant(grants, 'queue.read.all', 'GLOBAL') &&
     ['appointment.updated', 'queue.board.updated', 'doctor.status.updated'].includes(projection.name)) return true;
 
   return false;
@@ -74,25 +86,15 @@ export class RealtimeAccessGuard implements CanActivate {
 
   private canSubscribe(principal: Principal): boolean {
     const grants = principal.grants ?? [];
-    const hasGrant = (permission: string, scope: string, resourceId?: string, resourceType?: 'branch' | 'doctor') =>
-      grants.some((grant) => {
-        if (grant.permission !== permission || grant.scope !== scope) return false;
-        if (!resourceId) return true;
-        const ids = resourceType === 'branch' ? grant.branchIds : grant.doctorIds;
-        return ids?.includes(resourceId) ?? false;
-      });
-    const hasUserNotificationSubscription = grants.some((readGrant) =>
-      readGrant.permission === 'notification.read.self' && grants.some((subscribeGrant) =>
-        REALTIME_PERMISSIONS.includes(subscribeGrant.permission) && subscribeGrant.scope === readGrant.scope));
 
-    return hasUserNotificationSubscription ||
-      (hasGrant('realtime.patient.subscribe', 'SELF') &&
-        (hasGrant('queue.read.self', 'SELF') || hasGrant('medical_record.read.self', 'SELF') || hasGrant('appointment.read.self', 'SELF'))) ||
+    return hasUserNotificationSubscription(grants) ||
+      (hasGrant(grants, 'realtime.patient.subscribe', 'SELF') &&
+        (hasGrant(grants, 'queue.read.self', 'SELF') || hasGrant(grants, 'medical_record.read.self', 'SELF') || hasGrant(grants, 'appointment.read.self', 'SELF'))) ||
       grants.some((grant) => grant.permission === 'realtime.doctor.subscribe' && grant.scope === 'ASSIGNED' &&
-        (grant.doctorIds ?? []).some((doctorId) => hasGrant('queue.read.assigned', 'ASSIGNED', doctorId, 'doctor'))) ||
+        (grant.doctorIds ?? []).some((doctorId) => hasGrant(grants, 'queue.read.assigned', 'ASSIGNED', doctorId, 'doctor'))) ||
       grants.some((grant) => grant.permission === 'realtime.queue.subscribe' && grant.scope === 'BRANCH' &&
-        (grant.branchIds ?? []).some((branchId) => hasGrant('queue.read.all', 'BRANCH', branchId, 'branch') ||
-          hasGrant('appointment.read.all', 'BRANCH', branchId, 'branch'))) ||
-      (hasGrant('realtime.admin.subscribe', 'GLOBAL') && hasGrant('queue.read.all', 'GLOBAL'));
+        (grant.branchIds ?? []).some((branchId) => hasGrant(grants, 'queue.read.all', 'BRANCH', branchId, 'branch') ||
+          hasGrant(grants, 'appointment.read.all', 'BRANCH', branchId, 'branch'))) ||
+      (hasGrant(grants, 'realtime.admin.subscribe', 'GLOBAL') && hasGrant(grants, 'queue.read.all', 'GLOBAL'));
   }
 }

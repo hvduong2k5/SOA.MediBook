@@ -20,7 +20,10 @@ const correlationId = randomUUID();
 const branchId = randomUUID();
 const doctorId = randomUUID();
 const signingKey = new TextEncoder().encode('local-rabbit-integration-secret-at-least-32-bytes');
-const rabbitUrl = 'amqp://guest:guest@localhost:5673';
+const rabbitUrl = process.env.REMINDER_TEST_RABBITMQ_URL ?? 'amqp://guest:guest@localhost:5673';
+const rabbitManagementUrl = process.env.REMINDER_TEST_RABBITMQ_MANAGEMENT_URL ?? 'http://localhost:15673';
+const rabbitManagementUser = process.env.REMINDER_TEST_RABBITMQ_USER ?? 'guest';
+const rabbitManagementPassword = process.env.REMINDER_TEST_RABBITMQ_PASSWORD ?? 'guest';
 let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
 let dataSource: DataSource;
 let connection: Awaited<ReturnType<typeof amqp.connect>> | undefined;
@@ -63,9 +66,9 @@ before(async () => {
   publisher = await connection.createConfirmChannel();
   await publisher.assertExchange('clinic.events', 'topic', { durable: true });
   await waitFor(async () => {
-    const authorization = `Basic ${Buffer.from('guest:guest').toString('base64')}`;
-    const queue = await fetch('http://localhost:15673/api/queues/%2F/q.reminder.appointment-created', { headers: { authorization } });
-    const exchange = await fetch('http://localhost:15673/api/exchanges/%2F/clinic.realtime', { headers: { authorization } });
+    const authorization = `Basic ${Buffer.from(`${rabbitManagementUser}:${rabbitManagementPassword}`).toString('base64')}`;
+    const queue = await fetch(`${rabbitManagementUrl}/api/queues/%2F/q.reminder.appointment-created`, { headers: { authorization } });
+    const exchange = await fetch(`${rabbitManagementUrl}/api/exchanges/%2F/clinic.realtime`, { headers: { authorization } });
     return queue.ok && exchange.ok;
   }, 'Reminder Service RabbitMQ queues and realtime exchange');
 });

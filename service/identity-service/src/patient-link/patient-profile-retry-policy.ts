@@ -1,24 +1,48 @@
-export const PATIENT_PROFILE_RETRY_STEPS = [
-  { suffix: '5s', ttl: 5_000 },
-  { suffix: '30s', ttl: 30_000 },
-  { suffix: '5m', ttl: 300_000 },
+export const PATIENT_PROFILE_QUEUE = 'q.identity.patient-profile-created';
+export const PATIENT_PROFILE_RETRY_EXCHANGE = 'identity.retry';
+export const PATIENT_PROFILE_RETRY_RETURN_EXCHANGE = 'identity.retry.return';
+export const PATIENT_PROFILE_DEAD_LETTER_EXCHANGE = 'identity.dlx';
+
+export const PATIENT_PROFILE_RETRY_STAGES = [
+  {
+    suffix: '5s',
+    ttl: 5_000,
+    delayQueue: `${PATIENT_PROFILE_QUEUE}.retry.5s`,
+    processingQueue: `${PATIENT_PROFILE_QUEUE}.retry-stage.1`,
+  },
+  {
+    suffix: '30s',
+    ttl: 30_000,
+    delayQueue: `${PATIENT_PROFILE_QUEUE}.retry.30s`,
+    processingQueue: `${PATIENT_PROFILE_QUEUE}.retry-stage.2`,
+  },
+  {
+    suffix: '5m',
+    ttl: 300_000,
+    delayQueue: `${PATIENT_PROFILE_QUEUE}.retry.5m`,
+    processingQueue: `${PATIENT_PROFILE_QUEUE}.retry-stage.3`,
+  },
 ] as const;
 
-type DeadLetterEntry = { queue?: string; count?: number };
-
-/** Pick the next delay from RabbitMQ's x-death history, matching Reminder's retry policy. */
-export function nextPatientProfileRetryStep(
-  queue: string,
-  xDeathHeader: unknown,
-): (typeof PATIENT_PROFILE_RETRY_STEPS)[number] | undefined {
-  const deaths = Array.isArray(xDeathHeader) ? xDeathHeader as DeadLetterEntry[] : [];
-  const countFor = (suffix: string): number => {
-    const count = deaths.find((entry) => entry.queue === `${queue}.retry.${suffix}`)?.count;
-    return typeof count === 'number' && Number.isFinite(count) ? count : 0;
-  };
-
-  if (countFor('5s') === 0) return PATIENT_PROFILE_RETRY_STEPS[0];
-  if (countFor('30s') === 0) return PATIENT_PROFILE_RETRY_STEPS[1];
-  if (countFor('5m') === 0) return PATIENT_PROFILE_RETRY_STEPS[2];
-  return undefined;
-}
+export const PATIENT_PROFILE_PROCESSING_QUEUES = [
+  {
+    queue: PATIENT_PROFILE_QUEUE,
+    deadLetterExchange: PATIENT_PROFILE_RETRY_EXCHANGE,
+    deadLetterRoutingKey: PATIENT_PROFILE_RETRY_STAGES[0].delayQueue,
+  },
+  {
+    queue: PATIENT_PROFILE_RETRY_STAGES[0].processingQueue,
+    deadLetterExchange: PATIENT_PROFILE_RETRY_EXCHANGE,
+    deadLetterRoutingKey: PATIENT_PROFILE_RETRY_STAGES[1].delayQueue,
+  },
+  {
+    queue: PATIENT_PROFILE_RETRY_STAGES[1].processingQueue,
+    deadLetterExchange: PATIENT_PROFILE_RETRY_EXCHANGE,
+    deadLetterRoutingKey: PATIENT_PROFILE_RETRY_STAGES[2].delayQueue,
+  },
+  {
+    queue: PATIENT_PROFILE_RETRY_STAGES[2].processingQueue,
+    deadLetterExchange: PATIENT_PROFILE_DEAD_LETTER_EXCHANGE,
+    deadLetterRoutingKey: PATIENT_PROFILE_QUEUE,
+  },
+] as const;

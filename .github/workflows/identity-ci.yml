@@ -19,6 +19,36 @@ jobs:
   identity-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: identity
+          POSTGRES_PASSWORD: identity_ci_only
+          POSTGRES_DB: identity_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U identity -d identity_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: medibook
+          RABBITMQ_DEFAULT_PASS: identity_ci_only
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      IDENTITY_DB_URL: postgres://identity:identity_ci_only@localhost:5432/identity_db
+      IDENTITY_RABBITMQ_ENABLED: 'true'
+      IDENTITY_RABBITMQ_URL: amqp://medibook:identity_ci_only@localhost:5672
     defaults:
       run:
         working-directory: service/identity-service
@@ -39,3 +69,5 @@ jobs:
         run: npm run build
       - name: Test
         run: npm test
+      - name: Integration test (PostgreSQL migration and RabbitMQ topology)
+        run: npm run test:integration
