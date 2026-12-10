@@ -2,7 +2,6 @@ export function routeTarget(path: string): string | undefined {
   if (
     path === '/.well-known/jwks.json' ||
     matchesPath('/api/v1/auth', path) ||
-    matchesPath('/api/v1/internal/auth', path) ||
     [
       '/api/v1/admin/users',
       '/api/v1/admin/roles',
@@ -16,16 +15,12 @@ export function routeTarget(path: string): string | undefined {
 
   if (
     matchesPath('/api/v1/patients', path) ||
-    matchesPath('/api/v1/internal/patients', path) ||
     matchesPath('/api/v1/statistics/patients', path)
   ) {
     return process.env.CONSUMER_SERVICE_URL ?? 'http://localhost:8082';
   }
 
-  if (
-    matchesPath('/api/v1/provider', path) ||
-    matchesPath('/api/v1/internal/doctors', path)
-  ) {
+  if (matchesPath('/api/v1/provider', path)) {
     return process.env.PROVIDER_SERVICE_URL ?? 'http://localhost:8083';
   }
 
@@ -69,6 +64,6 @@ export function routeTarget(path: string): string | undefined {
   return undefined;
 }
 
-function matchesPath(prefix: string, path: string): boolean {
+export function matchesPath(prefix: string, path: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }

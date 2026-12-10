@@ -12,7 +12,12 @@ test('every API contract path has a Gateway route', () => {
 
   assert.ok(paths.length > 0, 'API contract paths should be discoverable');
 
-  const unmapped = paths.filter((apiPath) => routeTarget(apiPath) === undefined);
+  // Contract paths marked x-internal-only must stay off the public gateway.
+  const internalOnlyPaths = new Set([
+    '/api/v1/internal/auth/introspect',
+    '/api/v1/internal/doctors/{doctorId}/account',
+  ]);
+  const unmapped = paths.filter((apiPath) => !internalOnlyPaths.has(apiPath) && routeTarget(apiPath) === undefined);
   assert.deepEqual(unmapped, [], `Unmapped API contract paths: ${unmapped.join(', ')}`);
 });
 
@@ -28,7 +33,6 @@ test('routes contract areas to their owning services', () => {
     ['/api/v1/statistics/patients', 'http://localhost:8082'],
     ['/api/v1/statistics/clinical/completed-by-doctor', 'http://localhost:8085'],
     ['/api/v1/realtime/stream', 'http://localhost:8086'],
-    ['/api/v1/internal/doctors/{doctorId}/account', 'http://localhost:8083'],
   ]);
 
   for (const [apiPath, target] of expectedRoutes) {
@@ -42,4 +46,7 @@ test('routes use segment boundaries and no longer contain dead prefixes', () => 
   assert.equal(routeTarget('/api/v1/availability'), undefined);
   assert.equal(routeTarget('/api/v1/reminders'), undefined);
   assert.equal(routeTarget('/api/v1/admin/reminder-policy'), undefined);
+  assert.equal(routeTarget('/api/v1/internal/auth/introspect'), undefined);
+  assert.equal(routeTarget('/api/v1/internal/doctors/doctor-1/account'), undefined);
+  assert.equal(routeTarget('/api/v1/internal/patients/patient-1/account'), undefined);
 });

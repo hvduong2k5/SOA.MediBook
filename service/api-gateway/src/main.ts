@@ -2,7 +2,7 @@ import express, { type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import httpProxy from 'http-proxy';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { routeTarget } from './route-target';
+import { matchesPath, routeTarget } from './route-target';
 
 const app = express();
 const proxy = httpProxy.createProxyServer({ xfwd: true, changeOrigin: true });
@@ -99,6 +99,3 @@ function required(name: string): string {
   return value;
 }
 
-function matchesPath(prefix: string, path: string): boolean {
-  return path === prefix || path.startsWith(`${prefix}/`);
-}

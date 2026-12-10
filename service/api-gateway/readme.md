@@ -7,13 +7,15 @@ API Gateway là điểm vào HTTP cho các service MediBook. Gateway định tuy
 | Nhóm endpoint | Service đích |
 | --- | --- |
 | `/api/v1/auth`, `/api/v1/admin/{users,roles,permissions,sessions,identity-audit-logs}`, `/.well-known/jwks.json` | Identity |
-| `/api/v1/patients`, `/api/v1/statistics/patients`, `/api/v1/internal/patients` | Consumer |
-| `/api/v1/provider`, `/api/v1/internal/doctors` | Provider |
+| `/api/v1/patients`, `/api/v1/statistics/patients` | Consumer |
+| `/api/v1/provider` | Provider |
+
+Các endpoint đánh dấu `x-internal-only` trong contract (ví dụ introspect của Identity và tra cứu tài khoản nội bộ) không được định tuyến qua Gateway công khai; service gọi trực tiếp theo URL nội bộ.
 | `/api/v1/appointments`, `/api/v1/affected-appointments`, `/api/v1/slots`, `/api/v1/slot-reservations`, `/api/v1/queue-tickets`, `/api/v1/check-ins`, `/api/v1/walk-ins`, `/api/v1/queue-transfer-histories`, `/api/v1/statistics` (trừ thống kê Consumer và Clinical) | Scheduling |
 | `/api/v1/clinical`, `/api/v1/statistics/clinical` | Clinical |
 | `/api/v1/notifications`, `/api/v1/notification-preferences`, `/api/v1/admin/notification-*`, `/api/v1/realtime` | Reminder & Notification |
 
-Mọi path trong OpenAPI contract được kiểm tra có route tương ứng trong test Gateway. Các route có cùng tiền tố được so khớp theo ranh giới segment để tránh nhận nhầm những path gần giống.
+Mọi path công khai trong OpenAPI contract được kiểm tra có route tương ứng trong test Gateway. Các route có cùng tiền tố được so khớp theo ranh giới segment để tránh nhận nhầm những path gần giống.
 
 ## Xác thực và proxy
 
