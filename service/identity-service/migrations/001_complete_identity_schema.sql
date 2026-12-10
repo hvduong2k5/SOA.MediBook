@@ -39,7 +39,7 @@ DO $$ BEGIN
 END $$;
 CREATE INDEX IF NOT EXISTS ix_users_status ON users(status);
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_users_contact') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'users'::regclass AND conname = 'ck_users_contact') THEN
         ALTER TABLE users ADD CONSTRAINT ck_users_contact CHECK (email IS NOT NULL OR phone IS NOT NULL);
     END IF;
 END $$;
@@ -81,26 +81,26 @@ ALTER TABLE permissions ALTER COLUMN permission_name SET NOT NULL;
 ALTER TABLE permissions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 
 DO $$ BEGIN
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='user_roles' AND column_name='created_at')
-       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='user_roles' AND column_name='granted_at') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='user_roles' AND column_name='created_at')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='user_roles' AND column_name='granted_at') THEN
         ALTER TABLE user_roles RENAME COLUMN created_at TO granted_at;
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='role_permissions' AND column_name='created_at')
-       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='role_permissions' AND column_name='granted_at') THEN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='role_permissions' AND column_name='created_at')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='role_permissions' AND column_name='granted_at') THEN
         ALTER TABLE role_permissions RENAME COLUMN created_at TO granted_at;
     END IF;
 END $$;
 ALTER TABLE user_roles ADD COLUMN IF NOT EXISTS granted_by UUID;
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='fk_user_roles_granted_by') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='user_roles'::regclass AND conname='fk_user_roles_granted_by') THEN
         ALTER TABLE user_roles ADD CONSTRAINT fk_user_roles_granted_by FOREIGN KEY (granted_by) REFERENCES users(user_id) ON DELETE SET NULL;
     END IF;
 END $$;
 
 DO $$ BEGIN
-    IF to_regclass('public.password_reset_tokens') IS NOT NULL
-       AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='password_reset_tokens' AND column_name='token_id')
-       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='password_reset_tokens' AND column_name='reset_token_id') THEN
+    IF to_regclass('password_reset_tokens') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='password_reset_tokens' AND column_name='token_id')
+       AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='password_reset_tokens' AND column_name='reset_token_id') THEN
         ALTER TABLE password_reset_tokens RENAME COLUMN token_id TO reset_token_id;
     END IF;
 END $$;
@@ -110,7 +110,7 @@ ALTER TABLE password_reset_tokens ALTER COLUMN reset_token_id SET NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_password_reset_tokens_token_hash ON password_reset_tokens(token_hash);
 CREATE INDEX IF NOT EXISTS ix_password_reset_tokens_user_id ON password_reset_tokens(user_id);
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_reset_expiry') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'password_reset_tokens'::regclass AND conname = 'ck_reset_expiry') THEN
         ALTER TABLE password_reset_tokens ADD CONSTRAINT ck_reset_expiry CHECK (expires_at > created_at);
     END IF;
 END $$;
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 );
 ALTER TABLE user_sessions ADD COLUMN IF NOT EXISTS consumed_refresh_token_hashes TEXT[] NOT NULL DEFAULT '{}';
 DO $$ BEGIN
-    IF to_regclass('public.refresh_tokens') IS NOT NULL THEN
+    IF to_regclass('refresh_tokens') IS NOT NULL THEN
         INSERT INTO user_sessions(session_id, user_id, refresh_token_hash, status, expires_at, revoked_at, created_at)
         SELECT token_id, user_id, token_hash,
                CASE WHEN revoked_at IS NOT NULL THEN 'REVOKED'::session_status
@@ -152,10 +152,10 @@ DO $$ BEGIN
     END IF;
 END $$;
 DO $$ BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_session_expiry') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='user_sessions'::regclass AND conname = 'ck_session_expiry') THEN
         ALTER TABLE user_sessions ADD CONSTRAINT ck_session_expiry CHECK (expires_at > created_at);
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_session_revocation') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='user_sessions'::regclass AND conname = 'ck_session_revocation') THEN
         ALTER TABLE user_sessions ADD CONSTRAINT ck_session_revocation CHECK (status <> 'REVOKED' OR revoked_at IS NOT NULL);
     END IF;
 END $$;

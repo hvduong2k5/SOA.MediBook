@@ -1,5 +1,11 @@
 # Reminder & Notification Service
 
+## Delivery monitoring
+
+Admin monitoring is available through `GET /api/v1/admin/reminder/jobs`, `GET /api/v1/admin/reminder/jobs/{jobId}/attempts`, `GET /api/v1/admin/notification-delivery-logs`, and `GET /api/v1/admin/notification-audit-logs`. The first three require `reminder.monitor.read` with GLOBAL scope; notification audit requires `notification.audit.read` with GLOBAL scope.
+
+The APIs support pagination and operational filters. Responses include normalized error codes only; raw error text, notification bodies, contact details, and free-form audit metadata are excluded. The Gateway returns 429 with `Retry-After` when the client rate limit is reached.
+
 > Trạng thái: Contract/database, notification APIs, RabbitMQ consumers, reminder worker và SSE runtime đã được triển khai trên các feature branch; RabbitMQ/PostgreSQL integration và E2E còn chờ kiểm chứng.
 > Stack: NestJS 11, TypeScript, PostgreSQL 16, TypeORM 0.3; RabbitMQ 4 cho môi trường phát triển.
 
@@ -8,7 +14,7 @@
 - Sở hữu inbox notification, preferences/opt-outs, channel/template, reminder jobs/attempts, event dedupe và audit trong database riêng `reminder_notification_db`.
 - Consume domain events theo contract đã công bố; không sở hữu Appointment, Patient hoặc Medical Record.
 - Phát SSE projection qua `clinic.realtime` theo permission + data scope. Không lưu replay history.
-- Inbox/preferences và admin channel/template APIs được triển khai tại `src/notifications/`; authorization JWT/permission được kiểm tra tại Reminder Service.
+- Inbox/preferences, admin channel/template APIs, and delivery monitoring live in `src/notifications/`; Reminder checks JWT permissions and GLOBAL scope for monitoring endpoints.
 - Domain event consumers và due-reminder worker nằm trong `src/reminder-events/`; broker queue/routing contract lấy từ `api-contract/event-api.yaml` và `event-matrix.md`.
 
 ## Hợp đồng chuẩn

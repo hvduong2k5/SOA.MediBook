@@ -21,6 +21,7 @@ let handler: ReminderEventHandler;
 let worker: ReminderWorker;
 const eventIds: string[] = [];
 const aggregateIds: string[] = [];
+const additionalPatientIds: string[] = [];
 
 function domainEvent(aggregateId: string, aggregateVersion: number, eventType: string, data: Record<string, unknown>): DomainEvent {
   if (!aggregateIds.includes(aggregateId)) aggregateIds.push(aggregateId);
@@ -72,6 +73,7 @@ after(async () => {
       await manager.query("DELETE FROM processed_events WHERE consumer_name = 'reminder-service' AND event_id = ANY($1::varchar[])", [eventIds]);
       await manager.query('DELETE FROM reminder_event_aggregate_versions WHERE aggregate_id = ANY($1::uuid[])', [aggregateIds]);
       await manager.query('DELETE FROM patient_account_links WHERE patient_id = $1', [patientId]);
+      await manager.query('DELETE FROM patient_account_links WHERE patient_id = ANY($1::uuid[])', [additionalPatientIds]);
       await manager.query('DELETE FROM doctor_account_links WHERE doctor_id = $1', [doctorId]);
     });
   }
@@ -128,6 +130,38 @@ test('appointment event is deduplicated and due jobs create one in-app delivery 
     [event.eventId],
   );
   assert.equal(attempts[0].count, 2);
+});
+
+test('Consumer profile-created contract links different patient and IAM IDs and emits one welcome notification', async () => {
+  const consumerPatientId = randomUUID();
+  const linkedUserId = randomUUID();
+  additionalPatientIds.push(consumerPatientId);
+  const event = domainEvent(consumerPatientId, 1, 'consumer.patient.profile.created.v1', {
+    patientId: consumerPatientId,
+    userId: linkedUserId,
+    profileCreatedAt: new Date().toISOString(),
+    profileStatus: 'ACTIVE',
+  });
+
+  const first = await handler.handle(event);
+  const duplicateOne = await handler.handle(event);
+  const duplicateTwo = await handler.handle(event);
+  assert.equal(first.outcome, 'processed');
+  assert.equal(duplicateOne.outcome, 'duplicate');
+  assert.equal(duplicateTwo.outcome, 'duplicate');
+
+  const link = await dataSource.query('SELECT patient_id, user_id FROM patient_account_links WHERE patient_id=$1', [consumerPatientId]);
+  assert.equal(link[0].patient_id, consumerPatientId);
+  assert.equal(link[0].user_id, linkedUserId);
+  assert.notEqual(link[0].user_id, consumerPatientId);
+
+  const notifications = await dataSource.query(
+    'SELECT recipient_user_id, notification_type, payload FROM notifications WHERE source_event_id=$1', [event.eventId],
+  );
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].recipient_user_id, linkedUserId);
+  assert.equal(notifications[0].notification_type, 'PATIENT_WELCOME');
+  assert.equal(notifications[0].payload.eventType, 'consumer.patient.profile.created.v1');
 });
 
 test('reschedule and cancellation cancel the previous pending jobs', async () => {

@@ -31,7 +31,7 @@
 
 ## 4. API ownership
 
-Các API xác thực công khai dùng `/api/v1/auth`; API quản trị dùng `/api/v1/admin`. Hợp đồng Identity gồm đăng ký, đăng nhập, làm mới token, đăng xuất, xem tài khoản hiện tại, đổi mật khẩu, quản trị tài khoản và vai trò, tra cứu quyền, quản trị phiên đăng nhập và tìm kiếm nhật ký Identity. CRUD/RBAC quản trị, quản trị phiên đăng nhập, tìm kiếm audit và đặt lại mật khẩu được đánh dấu hoãn trong sprint demo này.
+Các API xác thực công khai dùng `/api/v1/auth`; API quản trị dùng `/api/v1/admin`. Hợp đồng Identity gồm đăng ký, đăng nhập, làm mới token, đăng xuất, xem tài khoản hiện tại, đổi mật khẩu, quản trị tài khoản và vai trò, tra cứu quyền, quản trị phiên đăng nhập và tìm kiếm nhật ký Identity. Admin user, role, permission, session, data-scope, and audit APIs are implemented with GLOBAL-scope authorization. Forgot/reset password remains deferred.
 
 - JWKS: `GET /.well-known/jwks.json` (public; `kid`-based keys with cache and rotation support).
 - Internal Gateway session check: `POST /api/v1/internal/auth/introspect` (requires bearer access token and service credential; keep private to the service network).
@@ -80,7 +80,7 @@ Khi nâng cấp RabbitMQ đã chạy consumer phiên bản cũ, cần tạm dừ
 
 - Contract: [`api-contract.yaml`](../../api-contract/api-contract.yaml), tag `Identity`.
 - Ma trận: [`matrix-api.md`](../../api-contract/matrix-api.md), mục 5.
-- CI chạy typecheck, build, unit test và integration test; integration test kiểm tra migration `004_processed_events.sql` trên PostgreSQL tạm và topology/DLX của Identity trên RabbitMQ tạm.
+- CI runs typecheck, build, unit tests, schema migration/constraint integration tests, auth-flow tests, and RabbitMQ topology/DLX tests using temporary PostgreSQL and RabbitMQ services.
 - Realtime: [`realtime-contract.md`](../../api-contract/realtime-contract.md), permission `realtime.auth` cho token refresh.
 - Tính nhất quán khi đăng ký: [`0001-registration-saga.md`](../../docs/adr/0001-registration-saga.md); Identity gọi Consumer Service đồng bộ kèm idempotency key.
 - Hợp đồng event: Identity tiêu thụ `consumer.patient.profile.created.v1` để cập nhật mapping; Identity hiện không phát event. Đăng ký vẫn dùng REST saga đã nêu ở trên.
@@ -98,7 +98,7 @@ Khi nâng cấp RabbitMQ đã chạy consumer phiên bản cũ, cần tạm dừ
 
 ## Auth service
 
-The NestJS service implements the six demo auth operations: patient registration, login, refresh rotation, logout, current account, and password change. It uses Argon2id for passwords, opaque random refresh tokens stored as SHA-256 hashes, RS256 access tokens, `kid`-based JWKS, and the `identity_audit_logs` table. Forgot/reset password and admin RBAC endpoints remain deferred.
+The NestJS service implements the six demo auth operations: patient registration, login, refresh rotation, logout, current account, and password change. It uses Argon2id for passwords, opaque random refresh tokens stored as SHA-256 hashes, RS256 access tokens, `kid`-based JWKS, and the `identity_audit_logs` table. Admin user/role/permission/session/scope/audit endpoints require GLOBAL-scoped grants and audit mutations. Forgot/reset password remains deferred.
 
 Run from this directory with `npm install`, then `npm run start:dev`. Copy `.env.example` to `.env`; configure a real RSA key pair, a 32-byte base64 `IDEMPOTENCY_ENCRYPTION_KEY`, a seeded Identity database, and the Consumer service token. Never commit populated secrets. Access tokens default to 15 minutes and refresh tokens to 30 days.
 

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   description: |
-    Implementation-oriented API contract for the six PostgreSQL-backed services. API Gateway is the only public entry point. Protected operations declare required permissions and data scope. `x-demo-status: DEFERRED` means the endpoint is in the contract but not implemented in the current demo sprint; clients must hide its action or degrade gracefully. This describes delivery status, not product scope.
+  Implementation-oriented API contract for the six PostgreSQL-backed services. API Gateway is the only public entry point. Protected operations declare required permissions and data scope. `x-demo-status: IMPLEMENTED` means the endpoint is available; `DEFERRED` means it remains contract-only and clients must hide its action or degrade gracefully. This describes delivery status, not product scope.
   title: Clinic Appointment & Real-time Queue Management API
   version: 1.0.0
   contact:
@@ -643,7 +643,7 @@ paths:
   /api/v1/admin/users:
     get:
       operationId: listUsers
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Liệt kê users
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -651,7 +651,7 @@ paths:
       x-owner-service: Identity & Access Service
       x-required-permissions:
         - account.manage
-      x-data-scope: REQUIRED
+      x-data-scope: GLOBAL
       x-idempotency-required: false
       x-empty-state: 200 data.items=[]
       parameters:
@@ -753,7 +753,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
     post:
       operationId: createUser
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Tạo user
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -761,7 +761,7 @@ paths:
       x-owner-service: Identity & Access Service
       x-required-permissions:
         - account.manage
-      x-data-scope: REQUIRED
+      x-data-scope: GLOBAL
       x-idempotency-required: true
       x-empty-state: —
       parameters:
@@ -842,7 +842,7 @@ paths:
   /api/v1/admin/users/{userId}:
     get:
       operationId: getUser
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Lấy chi tiết user
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -850,7 +850,7 @@ paths:
       x-owner-service: Identity & Access Service
       x-required-permissions:
         - account.manage
-      x-data-scope: REQUIRED
+      x-data-scope: GLOBAL
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
@@ -934,7 +934,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
     patch:
       operationId: updateUser
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Cập nhật user
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -942,7 +942,7 @@ paths:
       x-owner-service: Identity & Access Service
       x-required-permissions:
         - account.manage
-      x-data-scope: REQUIRED
+      x-data-scope: GLOBAL
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
@@ -1033,7 +1033,7 @@ paths:
   /api/v1/admin/users/{userId}/status:
     patch:
       operationId: setUserStatus
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Khóa, mở khóa hoặc đổi trạng thái tài khoản
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1132,7 +1132,7 @@ paths:
   /api/v1/admin/roles:
     get:
       operationId: listRoles
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Liệt kê roles
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1140,7 +1140,7 @@ paths:
       x-owner-service: Identity & Access Service
       x-required-permissions:
         - role.manage
-      x-data-scope: REQUIRED
+      x-data-scope: GLOBAL
       x-idempotency-required: false
       x-empty-state: 200 data.items=[]
       parameters:
@@ -1230,7 +1230,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
     post:
       operationId: createRole
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Tạo role
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1238,7 +1238,7 @@ paths:
       x-owner-service: Identity & Access Service
       x-required-permissions:
         - role.manage
-      x-data-scope: REQUIRED
+      x-data-scope: GLOBAL
       x-idempotency-required: true
       x-empty-state: —
       parameters:
@@ -1319,7 +1319,7 @@ paths:
   /api/v1/admin/roles/{roleId}:
     get:
       operationId: getRole
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Lấy chi tiết role
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1327,7 +1327,7 @@ paths:
       x-owner-service: Identity & Access Service
       x-required-permissions:
         - role.manage
-      x-data-scope: REQUIRED
+      x-data-scope: GLOBAL
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
@@ -1411,7 +1411,7 @@ paths:
                 $ref: '#/components/schemas/ErrorEnvelope'
     patch:
       operationId: updateRole
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       summary: Cập nhật role
       description: 'Owner: Identity & Access Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -1419,7 +1419,7 @@ paths:
       x-owner-service: Identity & Access Service
       x-required-permissions:
         - role.manage
-      x-data-scope: REQUIRED
+      x-data-scope: GLOBAL
       x-idempotency-required: false
       x-empty-state: 404 resource not found
       parameters:
@@ -18227,6 +18227,266 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/admin/reminder/jobs:
+    get:
+      operationId: listReminderJobs
+      summary: Liệt kê trạng thái reminder jobs
+      description: Chỉ trả trạng thái vận hành và mã lỗi chuẩn hóa; không trả nội dung thông báo, liên hệ hay dữ liệu bệnh án.
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [reminder.monitor.read]
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data.items=[]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - in: query
+          name: status
+          schema: { type: string, enum: [PENDING, PROCESSING, RETRYING, SENT, CANCELLED, FAILED] }
+        - in: query
+          name: scheduledFrom
+          schema: { type: string, format: date-time }
+        - in: query
+          name: scheduledTo
+          schema: { type: string, format: date-time }
+        - in: query
+          name: appointmentId
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Paginated operational reminder job status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [items, page, pageSize, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [jobId, reminderType, targetType, targetEntityId, scheduledAt, status, attemptCount, maxAttempts]
+                          properties:
+                            jobId: { type: string, format: uuid }
+                            reminderType: { type: string }
+                            targetType: { type: string }
+                            targetEntityId: { type: string, format: uuid }
+                            appointmentId: { type: [string, 'null'], format: uuid }
+                            scheduledAt: { type: string, format: date-time }
+                            status: { type: string, enum: [PENDING, PROCESSING, RETRYING, SENT, CANCELLED, FAILED] }
+                            attemptCount: { type: integer }
+                            maxAttempts: { type: integer }
+                            nextAttemptAt: { type: [string, 'null'], format: date-time }
+                            errorCode: { type: [string, 'null'], enum: [REMINDER_DELIVERY_FAILED, null] }
+                            sentAt: { type: [string, 'null'], format: date-time }
+                            cancelledAt: { type: [string, 'null'], format: date-time }
+                      page: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+                  requestId: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/admin/reminder/jobs/{jobId}/attempts:
+    get:
+      operationId: listReminderJobAttempts
+      summary: Liệt kê lịch sử attempt của reminder job
+      description: Mã lỗi được chuẩn hóa; error message thô không được trả về vì có thể chứa dữ liệu nhạy cảm.
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [reminder.monitor.read]
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data.items=[]
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: jobId
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: Paginated reminder job attempts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [items, page, pageSize, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [attemptId, attemptNumber, status, attemptedAt]
+                          properties:
+                            attemptId: { type: integer, format: int64 }
+                            attemptNumber: { type: integer }
+                            status: { type: string, enum: [SUCCESS, FAILURE] }
+                            errorCode: { type: [string, 'null'], enum: [REMINDER_DELIVERY_FAILED, null] }
+                            attemptedAt: { type: string, format: date-time }
+                      page: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+                  requestId: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/admin/notification-delivery-logs:
+    get:
+      operationId: listNotificationDeliveryLogs
+      summary: Liệt kê log gửi notification
+      description: Chỉ trả trạng thái delivery và định danh kỹ thuật; không trả nội dung, contact hay PHI.
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [reminder.monitor.read]
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data.items=[]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - in: query
+          name: status
+          schema: { type: string, enum: [PENDING, SENT, FAILED] }
+        - in: query
+          name: channelCode
+          schema: { type: string, maxLength: 50 }
+        - in: query
+          name: attemptedFrom
+          schema: { type: string, format: date-time }
+        - in: query
+          name: attemptedTo
+          schema: { type: string, format: date-time }
+        - in: query
+          name: appointmentId
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Paginated notification delivery logs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [items, page, pageSize, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [deliveryLogId, notificationId, channelCode, attemptNumber, status, attemptedAt, notificationType]
+                          properties:
+                            deliveryLogId: { type: integer, format: int64 }
+                            notificationId: { type: string, format: uuid }
+                            channelCode: { type: string }
+                            attemptNumber: { type: integer }
+                            status: { type: string, enum: [PENDING, SENT, FAILED] }
+                            attemptedAt: { type: string, format: date-time }
+                            completedAt: { type: [string, 'null'], format: date-time }
+                            notificationType: { type: string }
+                            appointmentId: { type: [string, 'null'], format: uuid }
+                      page: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+                  requestId: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/admin/notification-audit-logs:
+    get:
+      operationId: listNotificationAuditLogs
+      summary: Liệt kê audit notification
+      description: Audit output excludes free-form metadata to prevent PHI or contact information leakage.
+      tags: [Notifications & reminders]
+      x-owner-service: Reminder & Notification Service
+      x-required-permissions: [notification.audit.read]
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data.items=[]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+        - in: query
+          name: actionCode
+          schema: { type: string, maxLength: 100 }
+        - in: query
+          name: entityType
+          schema: { type: string, maxLength: 80 }
+        - in: query
+          name: actorUserId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: from
+          schema: { type: string, format: date-time }
+        - in: query
+          name: to
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Paginated notification audit logs without free-form metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, requestId]
+                properties:
+                  data:
+                    type: object
+                    required: [items, page, pageSize, total]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [auditId, entityType, actionCode, occurredAt]
+                          properties:
+                            auditId: { type: integer, format: int64 }
+                            actorUserId: { type: [string, 'null'], format: uuid }
+                            entityType: { type: string }
+                            entityId: { type: [string, 'null'], format: uuid }
+                            actionCode: { type: string }
+                            occurredAt: { type: string, format: date-time }
+                      page: { type: integer }
+                      pageSize: { type: integer }
+                      total: { type: integer }
+                  requestId: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/realtime/stream:
     get:
       operationId: streamRealtimeEvents
@@ -18316,8 +18576,8 @@ paths:
   /api/v1/admin/identity-audit-logs:
     get:
       operationId: listIdentityAuditLogs
-      x-demo-status: DEFERRED
-      description: Available in the contract; implementation is deferred for this sprint. Hide this action in the demo client until the endpoint ships.
+      x-demo-status: IMPLEMENTED
+      description: Implemented by Identity & Access Service; requires audit.identity.read with GLOBAL scope.
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
@@ -18394,7 +18654,7 @@ paths:
   /api/v1/admin/permissions:
     get:
       operationId: listPermissions
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
@@ -18442,16 +18702,54 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/data-scopes:
+    get:
+      operationId: listDataScopes
+      x-demo-status: IMPLEMENTED
+      summary: List supported Identity data scopes
+      tags: [Identity & Access]
+      x-owner-service: Identity & Access Service
+      x-required-permissions: [permission.read]
+      x-data-scope: GLOBAL
+      x-idempotency-required: false
+      x-empty-state: 200 data=[]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Supported scope types and whether they require a real scope identifier.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [scopeType, requiresScopeId]
+                      properties:
+                        scopeType: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] }
+                        requiresScopeId: { type: boolean }
+                        description: { type: string }
+                  requestId: { type: string }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/admin/roles/{roleId}/permissions:
     put:
       operationId: replaceRolePermissions
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
       x-required-permissions:
       - role.manage
       x-data-scope: GLOBAL
+      x-permission-logic: ALL
       x-idempotency-required: false
       security:
       - bearerAuth: []
@@ -18505,8 +18803,8 @@ paths:
   /api/v1/admin/sessions/{sessionId}:
     delete:
       operationId: revokeSession
-      x-demo-status: DEFERRED
-      description: Identity backend implementation is deferred for this sprint only. F022 session management remains SHOULD in the demo scope and is not reclassified as OUT.
+      x-demo-status: IMPLEMENTED
+      description: Session management is implemented by Identity & Access Service and requires GLOBAL account.manage scope.
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
@@ -18542,13 +18840,15 @@ paths:
   /api/v1/admin/users/{userId}/roles:
     put:
       operationId: replaceUserRoles
-      x-demo-status: DEFERRED
+      x-demo-status: IMPLEMENTED
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
       x-required-permissions:
+      - account.manage
       - role.manage
       x-data-scope: GLOBAL
+      x-permission-logic: ALL
       x-idempotency-required: false
       security:
       - bearerAuth: []
@@ -18599,11 +18899,66 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/users/{userId}/data-scopes:
+    put:
+      operationId: replaceUserDataScopes
+      x-demo-status: IMPLEMENTED
+      summary: Replace a user's Identity data-scope grants
+      description: BRANCH grants require a branch ID; ASSIGNED grants require a Provider doctor ID. SELF and GLOBAL grants must not include scopeId.
+      tags: [Identity & Access]
+      x-owner-service: Identity & Access Service
+      x-required-permissions: [account.manage, role.manage]
+      x-data-scope: GLOBAL
+      x-permission-logic: ALL
+      x-idempotency-required: false
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [assignments]
+              properties:
+                assignments:
+                  type: array
+                  uniqueItems: true
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [roleId, scopeType]
+                    properties:
+                      roleId: { type: string, format: uuid }
+                      scopeType: { type: string, enum: [SELF, ASSIGNED, BRANCH, GLOBAL] }
+                      scopeId: { type: string, format: uuid }
+                      expiresAt: { type: string, format: date-time }
+      responses:
+        '200':
+          description: User scope grants replaced.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/UnprocessableEntity' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
   /api/v1/admin/users/{userId}/sessions:
     get:
       operationId: listUserSessions
-      x-demo-status: DEFERRED
-      description: Identity backend implementation is deferred for this sprint only. F022 session management remains SHOULD in the demo scope and is not reclassified as OUT.
+      x-demo-status: IMPLEMENTED
+      description: Session management is implemented by Identity & Access Service and requires GLOBAL account.manage scope.
       tags:
       - Identity & Access
       x-owner-service: Identity & Access Service
@@ -21694,9 +22049,6 @@ components:
         description:
           type: string
           description: Trường tương ứng cột `description`.
-        isSystem:
-          type: boolean
-          description: Trường tương ứng cột `is_system`.
       required:
       - roleCode
       - roleName
@@ -21716,9 +22068,6 @@ components:
         description:
           type: string
           description: Trường tương ứng cột `description`.
-        isSystem:
-          type: boolean
-          description: Trường tương ứng cột `is_system`.
     CreateHospitalsRequest:
       type: object
       additionalProperties: false

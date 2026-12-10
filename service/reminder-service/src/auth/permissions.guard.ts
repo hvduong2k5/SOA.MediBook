@@ -14,7 +14,7 @@ export class PermissionsGuard implements CanActivate {
     if (!principal || !required || !grants.some((grant) => grant.permission === required)) {
       throw new ForbiddenException({ code: 'PERMISSION_DENIED', message: 'The required permission is missing.' });
     }
-    if (['channel.manage', 'template.manage'].includes(required) &&
+    if (['channel.manage', 'template.manage', 'reminder.monitor.read', 'notification.audit.read'].includes(required) &&
       !grants.some((grant) => grant.permission === required && grant.scope === 'GLOBAL')) {
       throw new ForbiddenException({ code: 'DATA_SCOPE_DENIED', message: 'The required administrative data scope is missing.' });
     }
