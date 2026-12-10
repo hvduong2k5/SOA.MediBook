@@ -76,7 +76,24 @@ before(async () => {
     const authorization = `Basic ${Buffer.from(`${rabbitManagementUser}:${rabbitManagementPassword}`).toString('base64')}`;
     const queue = await fetch(`${rabbitManagementUrl}/api/queues/%2F/q.reminder.appointment-created`, { headers: { authorization } });
     const exchange = await fetch(`${rabbitManagementUrl}/api/exchanges/%2F/clinic.realtime`, { headers: { authorization } });
-    return queue.ok && exchange.ok;
+    const requiredBindings = [
+      ['q.notification.appointment-created', 'scheduling.appointment.created.v1'],
+      ['q.notification.patient-checked-in', 'queue.patient.checked-in.v1'],
+      ['q.notification.queue-ticket-reordered', 'queue.ticket.reordered.v1'],
+    ];
+    if (!queue.ok || !exchange.ok) return false;
+    for (const [requiredQueue, routingKey] of requiredBindings) {
+      const response = await fetch(
+        `${rabbitManagementUrl}/api/bindings/%2F/e/clinic.events/q/${requiredQueue}`,
+        { headers: { authorization } },
+      );
+      if (!response.ok) return false;
+      const bindings = await response.json() as Array<{ routing_key: string }>;
+      if (!bindings.some((binding) => binding.routing_key === routingKey)) {
+        return false;
+      }
+    }
+    return true;
   }, 'Reminder Service RabbitMQ queues and realtime exchange');
 });
 
@@ -101,7 +118,7 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
       { permission: 'notification.read.self', scope: 'SELF' },
       { permission: 'appointment.read.self', scope: 'SELF' },
     ],
-    patientId: userId,
+    patientId,
   }).setProtectedHeader({ alg: 'HS256' })
     .setIssuer(process.env.REMINDER_JWT_ISSUER!)
     .setAudience(process.env.REMINDER_JWT_AUDIENCE!)
@@ -289,7 +306,9 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
       [queuePatientId],
     );
     assert.equal(initialEvents.rows.length, 2);
-    await outbox.processBatch();
+    const publishedCheckIns = await outbox.processBatch();
+    assert.equal(publishedCheckIns.failed, 0, 'Scheduling check-in outbox events are routable to Reminder');
+    assert.ok(publishedCheckIns.published >= initialEvents.rows.length);
     await waitFor(async () => {
       const rows = await dataSource.query(
         `SELECT COUNT(*)::int AS count FROM processed_events
