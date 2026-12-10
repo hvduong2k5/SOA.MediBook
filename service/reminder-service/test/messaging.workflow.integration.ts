@@ -10,7 +10,6 @@ import { DataSource } from 'typeorm';
 import { SignJWT } from 'jose';
 import { AppModule } from '../src/app.module';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
-import { configureApp as configureSchedulingApp } from '../../scheduling-service/src/app.setup';
 import { OutboxPublisher as SchedulingOutboxPublisher } from '../../scheduling-service/src/events/outbox.publisher';
 import {
   insertAppointment,
@@ -235,7 +234,6 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
   let streamReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   try {
     scheduling = await startSchedulingApp();
-    configureSchedulingApp(scheduling.app);
     await scheduling.app.listen(0, '127.0.0.1');
     const schedulingAddress = scheduling.app.getHttpServer().address() as AddressInfo;
     const schedulingUrl = `http://127.0.0.1:${schedulingAddress.port}`;
