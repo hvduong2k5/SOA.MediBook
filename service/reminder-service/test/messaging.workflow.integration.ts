@@ -293,7 +293,7 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
     await waitFor(async () => {
       const rows = await dataSource.query(
         `SELECT COUNT(*)::int AS count FROM processed_events
-         WHERE consumer_name = 'reminder-service' AND event_id = ANY($1::uuid[])`,
+         WHERE consumer_name = 'reminder-service' AND event_id = ANY($1::varchar[])`,
         [initialEvents.rows.map((row) => row.event_id)],
       );
       return rows[0]?.count === initialEvents.rows.length;
