@@ -81,6 +81,7 @@ CREATE TABLE user_role_scopes (
     CONSTRAINT ck_user_role_scope_shape CHECK (
         (scope_type IN ('BRANCH', 'ASSIGNED') AND scope_id IS NOT NULL AND granted_by IS NOT NULL)
         OR (scope_type = 'ASSIGNED' AND scope_id IS NULL)
+        OR (scope_type = 'ASSIGNED' AND scope_id IS NULL)
         OR (scope_type IN ('SELF', 'GLOBAL') AND scope_id IS NULL)
     ),
     CONSTRAINT ck_user_role_scope_expiry CHECK (expires_at IS NULL OR expires_at > granted_at)

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import httpProxy from 'http-proxy';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { matchesPath, routeTarget } from './route-target';
+import { FixedWindowRateLimiter } from './rate-limiter';
 
 const app = express();
 const proxy = httpProxy.createProxyServer({ xfwd: true, changeOrigin: true });
@@ -12,7 +13,11 @@ const jwksUrl = new URL(required('JWT_JWKS_URL'));
 if (process.env.NODE_ENV === 'production' && jwksUrl.protocol !== 'https:') {
   throw new Error('JWT_JWKS_URL must use HTTPS in production');
 }
-const jwks = createRemoteJWKSet(jwksUrl, { timeoutDuration: 2_000, cooldownDuration: 5_000, cacheMaxAge: 5 * 60_000 });
+const jwks = createRemoteJWKSet(jwksUrl, { timeoutDuration: 2_000, cooldownDuration: positiveInteger('JWT_JWKS_COOLDOWN_MS', 5_000), cacheMaxAge: 5 * 60_000 });
+const rateLimiter = new FixedWindowRateLimiter(
+  positiveInteger('GATEWAY_RATE_LIMIT_MAX_REQUESTS', 120),
+  positiveInteger('GATEWAY_RATE_LIMIT_WINDOW_MS', 60_000),
+);
 
 proxy.on('proxyRes', (proxyResponse, request) => {
   if (request.method === 'GET' && request.url?.split('?')[0] === '/api/v1/realtime/stream') {
@@ -50,6 +55,14 @@ app.use(async (request: Request, response: Response) => {
     } catch {
       return response.status(503).setHeader('retry-after', '5').json(problem(503, 'IDENTITY_UNAVAILABLE', 'Identity session validation is unavailable.', correlationId));
     }
+  }
+  const rateLimit = rateLimiter.consume(clientAddress(request));
+  response.setHeader('ratelimit-limit', String(rateLimit.limit));
+  response.setHeader('ratelimit-remaining', String(rateLimit.remaining));
+  response.setHeader('ratelimit-reset', String(Math.ceil(rateLimit.resetAt / 1000)));
+  if (!rateLimit.allowed) {
+    response.setHeader('retry-after', String(rateLimit.retryAfterSeconds));
+    return response.status(429).json(problem(429, 'RATE_LIMITED', 'Request rate limit exceeded.', correlationId));
   }
   for (const header of ['x-user-id', 'x-user-roles', 'x-user-permissions', 'x-data-scopes']) delete request.headers[header];
 
@@ -90,7 +103,24 @@ function isPublic(method: string, path: string): boolean {
 }
 
 function problem(status: number, code: string, detail: string, traceId: string) {
-  return { type: `https://medibook.invalid/problems/${code.toLowerCase()}`, title: status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : 'Service Unavailable', status, detail, code, traceId };
+  const title = ({ 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 429: 'Too Many Requests', 503: 'Service Unavailable' } as Record<number, string>)[status] ?? 'Internal Server Error';
+  return { type: `https://medibook.invalid/problems/${code.toLowerCase()}`, title, status, detail, code, traceId };
+}
+
+function positiveInteger(name: string, fallback: number): number {
+  const value = process.env[name];
+  if (!value) return fallback;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) throw new Error(`${name} must be a positive integer`);
+  return parsed;
+}
+
+function clientAddress(request: Request): string {
+  if (process.env.GATEWAY_TRUST_PROXY === 'true') {
+    const forwarded = request.header('x-forwarded-for')?.split(',')[0]?.trim();
+    if (forwarded) return forwarded;
+  }
+  return request.socket.remoteAddress ?? 'unknown';
 }
 
 function required(name: string): string {

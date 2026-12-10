@@ -6,6 +6,7 @@ export function routeTarget(path: string): string | undefined {
       '/api/v1/admin/users',
       '/api/v1/admin/roles',
       '/api/v1/admin/permissions',
+      '/api/v1/admin/data-scopes',
       '/api/v1/admin/sessions',
       '/api/v1/admin/identity-audit-logs',
     ].some((prefix) => matchesPath(prefix, path))
@@ -36,6 +37,9 @@ export function routeTarget(path: string): string | undefined {
     matchesPath('/api/v1/notification-preferences', path) ||
     matchesPath('/api/v1/admin/notification-channels', path) ||
     matchesPath('/api/v1/admin/notification-templates', path) ||
+    matchesPath('/api/v1/admin/reminder', path) ||
+    matchesPath('/api/v1/admin/notification-delivery-logs', path) ||
+    matchesPath('/api/v1/admin/notification-audit-logs', path) ||
     matchesPath('/api/v1/realtime', path)
   ) {
     return process.env.REMINDER_SERVICE_URL ?? 'http://localhost:8086';

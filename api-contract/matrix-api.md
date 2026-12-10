@@ -45,21 +45,23 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `POST /api/v1/auth/reset-password`<br>`resetPassword` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | 400, 422 | ✓ | — | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/auth/me`<br>`getCurrentAccount` | Identity & Access Service | `account.self.read` | SELF | 200 | 401 nếu không có principal | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/auth/me/password`<br>`changeOwnPassword` | Identity & Access Service | `account.self.update` | SELF | 200 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
-| `GET /api/v1/admin/users`<br>`listUsers` | Identity & Access Service | `account.manage` | REQUIRED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
-| `POST /api/v1/admin/users`<br>`createUser` | Identity & Access Service | `account.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
-| `GET /api/v1/admin/users/{userId}`<br>`getUser` | Identity & Access Service | `account.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `PATCH /api/v1/admin/users/{userId}`<br>`updateUser` | Identity & Access Service | `account.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/users`<br>`listUsers` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 200 data=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `POST /api/v1/admin/users`<br>`createUser` | Identity & Access Service | `account.manage` | GLOBAL | 201 | — | 400, 422, 409 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/users/{userId}`<br>`getUser` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v1/admin/users/{userId}`<br>`updateUser` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 404 resource not found | 400, 422, 409 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/admin/users/{userId}/status`<br>`setUserStatus` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 404 user not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/admin/roles`<br>`listRoles` | Identity & Access Service | `role.manage` | REQUIRED | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
-| `POST /api/v1/admin/roles`<br>`createRole` | Identity & Access Service | `role.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
-| `GET /api/v1/admin/roles/{roleId}`<br>`getRole` | Identity & Access Service | `role.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `PATCH /api/v1/admin/roles/{roleId}`<br>`updateRole` | Identity & Access Service | `role.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/roles`<br>`listRoles` | Identity & Access Service | `role.manage` | GLOBAL | 200 | 200 data=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `POST /api/v1/admin/roles`<br>`createRole` | Identity & Access Service | `role.manage` | GLOBAL | 201 | — | 400, 422, 409 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/roles/{roleId}`<br>`getRole` | Identity & Access Service | `role.manage` | GLOBAL | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v1/admin/roles/{roleId}`<br>`updateRole` | Identity & Access Service | `role.manage` | GLOBAL | 200 | 404 resource not found | 400, 422, 409 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/users/{userId}/sessions`<br>`listUserSessions` | Identity & Access Service | `account.manage` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `DELETE /api/v1/admin/sessions/{sessionId}`<br>`revokeSession` | Identity & Access Service | `account.manage` | GLOBAL | 204 | 404 session not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/identity-audit-logs`<br>`listIdentityAuditLogs` | Identity & Access Service | `audit.identity.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/permissions`<br>`listPermissions` | Identity & Access Service | `permission.read` | GLOBAL | 200 | 200 `data=[]` | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
 | `PUT /api/v1/admin/roles/{roleId}/permissions`<br>`replaceRolePermissions` | Identity & Access Service | `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
-| `PUT /api/v1/admin/users/{userId}/roles`<br>`replaceUserRoles` | Identity & Access Service | `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `PUT /api/v1/admin/users/{userId}/roles`<br>`replaceUserRoles` | Identity & Access Service | ALL: `account.manage`, `role.manage` | GLOBAL | 200 | — | 400, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `GET /api/v1/admin/data-scopes`<br>`listDataScopes` | Identity & Access Service | `permission.read` | GLOBAL | 200 | 200 data=[] | 400 | ✓ | ✓ | — | — | ✓ | ✓ |
+| `PUT /api/v1/admin/users/{userId}/data-scopes`<br>`replaceUserDataScopes` | Identity & Access Service | ALL: `account.manage`, `role.manage` | GLOBAL | 200 | — | 400, 404, 409, 422 | ✓ | ✓ | ✓ | — | ✓ | ✓ |
 | `GET /.well-known/jwks.json`<br>`getIdentityJwks` | Identity & Access Service | PUBLIC | PUBLIC | 200 | — | — | — | — | — | — | — | 503 |
 | `POST /api/v1/internal/auth/introspect`<br>`introspectIdentitySession` | Identity & Access Service | Internal service credential + bearer token | SERVICE_IDENTITY | 200 | — | — | ✓ | — | — | — | — | 503 |
 | `GET /api/v1/internal/doctors/{doctorId}/account`<br>`getDoctorAccountIdentity` | Provider / Resource Service | Internal bearer token | SERVICE_PROVIDER_LOOKUP | 200 | 200 `data.userId=null` nếu chưa liên kết | — | ✓ | — | ✓ | — | — | ✓ |
@@ -268,3 +270,7 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `POST /api/v1/admin/notification-templates`<br>`createNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/admin/notification-templates/{notificationTemplateId}`<br>`getNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/admin/notification-templates/{notificationTemplateId}`<br>`updateNotificationTemplate` | Reminder & Notification Service | `template.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/reminder/jobs`<br>`listReminderJobs` | Reminder & Notification Service | `reminder.monitor.read` | GLOBAL | 200 data.items=[] | — | 400 date range/query sai | ✓ | ✓ | — | — | ✓ | ✓ |
+| `GET /api/v1/admin/reminder/jobs/{jobId}/attempts`<br>`listReminderJobAttempts` | Reminder & Notification Service | `reminder.monitor.read` | GLOBAL | 200 data.items=[] | 404 reminder job not found | 400 query sai | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `GET /api/v1/admin/notification-delivery-logs`<br>`listNotificationDeliveryLogs` | Reminder & Notification Service | `reminder.monitor.read` | GLOBAL | 200 data.items=[] | — | 400 date range/query sai | ✓ | ✓ | — | — | ✓ | ✓ |
+| `GET /api/v1/admin/notification-audit-logs`<br>`listNotificationAuditLogs` | Reminder & Notification Service | `notification.audit.read` | GLOBAL | 200 data.items=[] | — | 400 date range/query sai | ✓ | ✓ | — | — | ✓ | ✓ |

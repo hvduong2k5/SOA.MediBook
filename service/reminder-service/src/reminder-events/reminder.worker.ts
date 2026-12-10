@@ -200,7 +200,7 @@ export class ReminderWorker implements OnModuleInit, OnModuleDestroy {
   }
 }
 
-function schedulingAppointmentUrl(baseUrl: string, appointmentId: string | null): string {
+export function schedulingAppointmentUrl(baseUrl: string, appointmentId: string | null): string {
   if (!appointmentId) throw new Error('missing_appointment_id');
   const base = new URL(baseUrl);
   const basePath = base.pathname.replace(/\/+$/, '');

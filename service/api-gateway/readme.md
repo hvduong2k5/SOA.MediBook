@@ -1,19 +1,25 @@
 # API Gateway
 
+## Client rate limiting
+
+The Gateway applies a fixed-window limit to routed API requests per client address. The default is 120 requests per 60 seconds. Configure it with `GATEWAY_RATE_LIMIT_MAX_REQUESTS` and `GATEWAY_RATE_LIMIT_WINDOW_MS`. A limit response is Problem Details with code `RATE_LIMITED`, `Retry-After`, and `RateLimit-*` headers.
+
+When the Gateway is behind a trusted reverse proxy, set `GATEWAY_TRUST_PROXY=true` to use the first `X-Forwarded-For` address. Leave it disabled when clients connect directly. Counters are held per Gateway process.
+
 API Gateway là điểm vào HTTP cho các service MediBook. Gateway định tuyến theo `api-contract/api-contract.yaml`, kiểm tra JWT cho route cần xác thực, kiểm tra trạng thái session với Identity và chuyển tiếp correlation ID.
 
 ## Định tuyến
 
 | Nhóm endpoint | Service đích |
 | --- | --- |
-| `/api/v1/auth`, `/api/v1/admin/{users,roles,permissions,sessions,identity-audit-logs}`, `/.well-known/jwks.json` | Identity |
+| `/api/v1/auth`, `/api/v1/admin/{users,roles,permissions,data-scopes,sessions,identity-audit-logs}`, `/.well-known/jwks.json` | Identity |
 | `/api/v1/patients`, `/api/v1/statistics/patients` | Consumer |
 | `/api/v1/provider` | Provider |
 
 Các endpoint đánh dấu `x-internal-only` trong contract (ví dụ introspect của Identity và tra cứu tài khoản nội bộ) không được định tuyến qua Gateway công khai; service gọi trực tiếp theo URL nội bộ.
 | `/api/v1/appointments`, `/api/v1/affected-appointments`, `/api/v1/slots`, `/api/v1/slot-reservations`, `/api/v1/queue-tickets`, `/api/v1/check-ins`, `/api/v1/walk-ins`, `/api/v1/queue-transfer-histories`, `/api/v1/statistics` (trừ thống kê Consumer và Clinical) | Scheduling |
 | `/api/v1/clinical`, `/api/v1/statistics/clinical` | Clinical |
-| `/api/v1/notifications`, `/api/v1/notification-preferences`, `/api/v1/admin/notification-*`, `/api/v1/realtime` | Reminder & Notification |
+| `/api/v1/notifications`, `/api/v1/notification-preferences`, `/api/v1/admin/reminder`, `/api/v1/admin/notification-*`, `/api/v1/realtime` | Reminder & Notification |
 
 Mọi path công khai trong OpenAPI contract được kiểm tra có route tương ứng trong test Gateway. Các route có cùng tiền tố được so khớp theo ranh giới segment để tránh nhận nhầm những path gần giống.
 
@@ -32,6 +38,9 @@ Các URL service có giá trị mặc định cho môi trường local; có th�
 | Biến | Mô tả |
 | --- | --- |
 | `GATEWAY_PORT` | Cổng lắng nghe, mặc định `8080` |
+| `GATEWAY_RATE_LIMIT_MAX_REQUESTS` | Requests per client per window, default `120` |
+| `GATEWAY_RATE_LIMIT_WINDOW_MS` | Rate limit window in milliseconds, default `60000` |
+| `GATEWAY_TRUST_PROXY` | Set `true` only behind a trusted proxy to read `X-Forwarded-For` |
 | `IDENTITY_SERVICE_URL` | URL Identity, mặc định `http://localhost:8081` |
 | `CONSUMER_SERVICE_URL` | URL Consumer, mặc định `http://localhost:8082` |
 | `PROVIDER_SERVICE_URL` | URL Provider, mặc định `http://localhost:8083` |
