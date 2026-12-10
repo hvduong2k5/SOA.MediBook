@@ -249,6 +249,7 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
   let scheduling: SchedulingTestContext | undefined;
   let streamController: AbortController | undefined;
   let streamReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let queueDoctorId: string | undefined;
   try {
     scheduling = await startSchedulingApp();
     await scheduling.app.listen(0, '127.0.0.1');
@@ -257,7 +258,11 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
     await upsertQueuePolicy(scheduling.db, { averageMinutes: 12 });
 
     const queueBranchId = randomUUID();
-    const queueDoctorId = randomUUID();
+    queueDoctorId = randomUUID();
+    await dataSource.query(
+      'INSERT INTO doctor_account_links (doctor_id, user_id) VALUES ($1, $2)',
+      [queueDoctorId, randomUUID()],
+    );
     const queuePatientId = randomUUID();
     const queueUserId = randomUUID();
     const deskToken = await signedToken({
@@ -399,6 +404,7 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
   } finally {
     await streamReader?.cancel().catch(() => undefined);
     streamController?.abort();
+    if (queueDoctorId) await dataSource.query('DELETE FROM doctor_account_links WHERE doctor_id = $1', [queueDoctorId]);
     await scheduling?.app.close();
     for (const [key, value] of originalEnvironment) {
       if (value === undefined) delete process.env[key];
