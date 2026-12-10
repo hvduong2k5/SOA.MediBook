@@ -24,6 +24,7 @@ test('every API contract path has a Gateway route', () => {
 test('routes contract areas to their owning services', () => {
   const expectedRoutes = new Map([
     ['/api/v1/queue-tickets', 'http://localhost:8084'],
+    ['/api/v1/queue-tickets/me', 'http://localhost:8084'],
     ['/api/v1/queue-transfer-histories', 'http://localhost:8084'],
     ['/api/v1/check-ins', 'http://localhost:8084'],
     ['/api/v1/walk-ins', 'http://localhost:8084'],

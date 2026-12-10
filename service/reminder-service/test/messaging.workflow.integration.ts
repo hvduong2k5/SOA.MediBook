@@ -89,6 +89,7 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
   const token = await new SignJWT({
     grants: [
       { permission: 'realtime.patient.subscribe', scope: 'SELF' },
+      { permission: 'queue.read.self', scope: 'SELF' },
       { permission: 'notification.read.self', scope: 'SELF' },
       { permission: 'appointment.read.self', scope: 'SELF' },
     ],
@@ -153,6 +154,34 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
   assert.equal(snapshot.status, 200);
   const body = await snapshot.json() as { data: { items: Array<{ notificationId: string; notificationType: string }> } };
   assert.equal(body.data.items.filter((item) => item.notificationType === 'APPOINTMENT_CONFIRMED').length, 1);
+
+  const queueTicketId = randomUUID();
+  const queueEventId = randomUUID();
+  const queueEvent = {
+    eventId: queueEventId, eventType: 'queue.ticket.reordered.v1', eventVersion: 1,
+    occurredAt: new Date().toISOString(), producer: 'SCHEDULING_QUEUE_SERVICE', correlationId,
+    aggregateId: queueTicketId, aggregateVersion: 1,
+    data: {
+      queueTicketId, patientId, doctorId, branchId, previousPosition: 3, newPosition: 2,
+      reasonCode: 'REPRIORITIZE', actorUserId: randomUUID(), changedAt: new Date().toISOString(),
+    },
+  };
+  publisher!.publish('clinic.events', queueEvent.eventType, Buffer.from(JSON.stringify(queueEvent)), {
+    persistent: true, contentType: 'application/json', messageId: queueEventId, correlationId,
+    headers: { 'x-event-id': queueEventId, 'x-correlation-id': correlationId },
+  });
+  await publisher!.waitForConfirms();
+  let queueFrame = '';
+  await waitFor(async () => {
+    const chunk = await Promise.race([
+      reader.read(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Queue SSE event timed out')), 4_000)),
+    ]);
+    queueFrame += new TextDecoder().decode(chunk.value);
+    return queueFrame.includes('event: queue.ticket.updated');
+  }, 'queue.ticket.updated SSE projection', 5_000);
+  assert.match(queueFrame, /"position":2/);
+  assert.match(queueFrame, new RegExp(queueTicketId));
 
   publisher!.publish('clinic.events', 'scheduling.appointment.created.v1', Buffer.from('{"eventType":"scheduling.appointment.created.v1"}'), {
     persistent: true, contentType: 'application/json',

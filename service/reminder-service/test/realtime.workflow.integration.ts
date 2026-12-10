@@ -16,6 +16,7 @@ const sourceEventId = `sse-test-${randomUUID()}`;
 let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
 let dataSource: DataSource;
 let notificationId: string;
+let missedNotificationId: string | undefined;
 let baseUrl: string;
 
 async function token(permissions: string[], sub = userId, patientId = userId): Promise<string> {
@@ -56,7 +57,9 @@ before(async () => {
 });
 
 after(async () => {
-  if (dataSource?.isInitialized) await dataSource.query('DELETE FROM notifications WHERE notification_id = $1', [notificationId]);
+  if (dataSource?.isInitialized) {
+    await dataSource.query('DELETE FROM notifications WHERE notification_id = ANY($1::uuid[])', [[notificationId, missedNotificationId].filter(Boolean)]);
+  }
   await app?.close();
 });
 
@@ -117,4 +120,43 @@ test('SSE auth, scope, rate limit, retry hint, projection privacy, and REST snap
 
   await reader.cancel();
   controller.abort();
+});
+
+test('reconnecting SSE clients recover events missed while disconnected from the REST inbox snapshot', async () => {
+  const streamUrl = `${baseUrl}/api/v1/realtime/stream`;
+  const authToken = await token(['realtime.patient.subscribe', 'notification.read.self', 'appointment.read.self']);
+  const accept = { accept: 'text/event-stream', authorization: `Bearer ${authToken}` };
+
+  const firstController = new AbortController();
+  const firstStream = await fetch(streamUrl, { headers: accept, signal: firstController.signal });
+  assert.equal(firstStream.status, 200);
+  const firstReader = firstStream.body!.getReader();
+  assert.match(new TextDecoder().decode((await firstReader.read()).value), /retry: 5000/);
+  await firstReader.cancel();
+  firstController.abort();
+
+  const sourceEvent = `sse-missed-${randomUUID()}`;
+  const inserted = await dataSource.query(
+    `INSERT INTO notifications (recipient_user_id, notification_type, title, body, payload, source_event_id, status, sent_at)
+     VALUES ($1, 'APPOINTMENT_RESCHEDULED', 'Appointment changed', 'Your appointment time changed.', $2::jsonb, $3, 'SENT', now())
+     RETURNING notification_id`,
+    [userId, JSON.stringify({ deepLink: '/appointments/demo' }), sourceEvent],
+  );
+  missedNotificationId = inserted[0].notification_id;
+
+  const reconnectController = new AbortController();
+  const reconnectedStream = await fetch(streamUrl, { headers: accept, signal: reconnectController.signal });
+  assert.equal(reconnectedStream.status, 200);
+  const reconnectReader = reconnectedStream.body!.getReader();
+  assert.match(new TextDecoder().decode((await reconnectReader.read()).value), /retry: 5000/);
+
+  const snapshot = await fetch(`${baseUrl}/api/v1/notifications`, {
+    headers: { authorization: `Bearer ${authToken}` },
+  });
+  assert.equal(snapshot.status, 200);
+  const snapshotBody = await snapshot.json() as { data: { items: Array<{ notificationId: string }> } };
+  assert.ok(snapshotBody.data.items.some((item) => item.notificationId === missedNotificationId));
+
+  await reconnectReader.cancel();
+  reconnectController.abort();
 });

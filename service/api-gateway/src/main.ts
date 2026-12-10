@@ -37,23 +37,26 @@ app.use(async (request: Request, response: Response) => {
   if (!isPublic(request.method, request.path)) {
     const token = request.header('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!token) return response.status(401).setHeader('www-authenticate', 'Bearer').json(problem(401, 'UNAUTHENTICATED', 'Bearer token required.', correlationId));
+    const isLogout = request.method === 'POST' && request.path === '/api/v1/auth/logout';
     try {
       await jwtVerify(token, jwks, { issuer, audience, algorithms: ['RS256'] });
     } catch {
       return response.status(401).setHeader('www-authenticate', 'Bearer error="invalid_token"').json(problem(401, 'INVALID_TOKEN', 'Bearer token is invalid or expired.', correlationId));
     }
-    try {
-      const introspectionToken = required('IDENTITY_INTROSPECTION_TOKEN');
-      const identityUrl = process.env.IDENTITY_SERVICE_URL ?? 'http://localhost:8081';
-      const check = await fetch(new URL('/api/v1/internal/auth/introspect', identityUrl), {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'x-identity-service-token': introspectionToken, 'x-correlation-id': correlationId },
-        signal: AbortSignal.timeout(2_500),
-      });
-      if (check.status === 401) return response.status(401).setHeader('www-authenticate', 'Bearer error="invalid_token"').json(problem(401, 'SESSION_REVOKED', 'Bearer session is no longer active.', correlationId));
-      if (!check.ok) throw new Error(`Identity introspection returned ${check.status}`);
-    } catch {
-      return response.status(503).setHeader('retry-after', '5').json(problem(503, 'IDENTITY_UNAVAILABLE', 'Identity session validation is unavailable.', correlationId));
+    if (!isLogout) {
+      try {
+        const introspectionToken = required('IDENTITY_INTROSPECTION_TOKEN');
+        const identityUrl = process.env.IDENTITY_SERVICE_URL ?? 'http://localhost:8081';
+        const check = await fetch(new URL('/api/v1/internal/auth/introspect', identityUrl), {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}`, 'x-identity-service-token': introspectionToken, 'x-correlation-id': correlationId },
+          signal: AbortSignal.timeout(2_500),
+        });
+        if (check.status === 401) return response.status(401).setHeader('www-authenticate', 'Bearer error="invalid_token"').json(problem(401, 'SESSION_REVOKED', 'Bearer session is no longer active.', correlationId));
+        if (!check.ok) throw new Error(`Identity introspection returned ${check.status}`);
+      } catch {
+        return response.status(503).setHeader('retry-after', '5').json(problem(503, 'IDENTITY_UNAVAILABLE', 'Identity session validation is unavailable.', correlationId));
+      }
     }
   }
   const rateLimit = rateLimiter.consume(clientAddress(request));
