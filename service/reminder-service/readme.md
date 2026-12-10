@@ -42,7 +42,7 @@ npm run migration:show
 npm run migration:run
 ```
 
-Để gọi API protected, cấu hình `REMINDER_JWT_ISSUER`, `REMINDER_JWT_AUDIENCE` và một trong `REMINDER_JWKS_URL` (JWKS RS256/ES256) hoặc `REMINDER_JWT_HS256_SECRET` (chỉ local/test; base64url, tối thiểu 32 byte). Token phải có `sub` là UUID, `exp`, `permissions` là mảng permission code và `dataScopes` là mảng scope. Realtime cần thêm claim actor `patientId`, `doctorId` hoặc `branchIds` tương ứng với scope; Identity chưa công bố claim contract/JWKS tích hợp nên cần xác nhận khi nối môi trường thật. Admin channel/template cần scope `GLOBAL` hoặc `REQUIRED`; self API luôn dùng `sub` làm owner.
+Để gọi API protected, cấu hình `REMINDER_JWT_ISSUER`, `REMINDER_JWT_AUDIENCE` và một trong `REMINDER_JWKS_URL` (JWKS RS256) hoặc `REMINDER_JWT_HS256_SECRET` (chỉ local/test; base64url, tối thiểu 32 byte). Token phải có `sub` là UUID, `exp` và `grants`; service dựng permission/scope compatibility views từ grants. Realtime cần actor claim `patientId`, `doctorId` hoặc grant `branchIds` tương ứng với scope. Các API channel/template quản trị cần grant `channel.manage` hoặc `template.manage` tương ứng với scope `GLOBAL`; kiểm tra quyền và scope phải dựa trên cùng một grant. API self vẫn dùng `sub` làm chủ sở hữu.
 
 Protected operations: inbox GET/list/read/read-all, preference GET/replace, channel GET/list/create/update và template GET/list/create/update. Create channel/template yêu cầu `Idempotency-Key`. Template mới tạo version kế tiếp và vô hiệu hóa version đang active; nội dung cũ vẫn giữ nguyên. Placeholder cho phép: `appointmentDate`, `appointmentTime`, `clinicName`, `doctorDisplayName`, `patientDisplayName`, `deepLink`. `notification_channels.secret_reference` chỉ lưu URI tham chiếu secret manager; API chỉ trả `secretConfigured`. Config JSONB từ API từ chối key có tên gợi ý secret/password/token/credential/private key.
 
@@ -82,6 +82,8 @@ npm run test:integration
 | `REMINDER_WORKER_POLL_MS` | `1000` | Chu kỳ claim job đến hạn |
 | `REMINDER_SCHEDULING_API_URL` | — | Base URL service nội bộ, có thể kết thúc ở service root, `/api` hoặc `/api/v1`; worker gọi `GET /api/v1/appointments/{appointmentId}` trước khi gửi reminder |
 | `REMINDER_SCHEDULING_API_TOKEN` | — | Bearer token service-to-service cần permission `appointment.read.all`; khi API timeout/lỗi dùng appointment snapshot từ event |
+| `REMINDER_CONSUMER_API_URL`, `REMINDER_PROVIDER_API_URL` | — | URL trực tiếp của Consumer và Provider để phân giải profile ID sang IAM account ID. |
+| `REMINDER_CONSUMER_API_TOKEN`, `REMINDER_PROVIDER_API_TOKEN` | — | Service tokens tương ứng; chỉ dùng cho endpoint nội bộ, không log hoặc đưa qua Gateway công khai. |
 
 ## Domain events và reminder worker
 
