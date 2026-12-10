@@ -748,7 +748,7 @@ test("schedule lifecycle, overlaps, approved leave splitting, availability and a
   });
   await call("listProviderAuditLogs");
   const events = await pool.query(
-    "SELECT payload FROM outbox_events ORDER BY created_at",
+    "SELECT payload FROM outbox_events WHERE event_type = 'provider.doctor.schedule.changed.v1' ORDER BY created_at",
   );
   assert.ok(events.rowCount >= 5);
   for (const { payload } of events.rows) {
@@ -789,6 +789,12 @@ test(
         "clinic.events",
         "provider.doctor.schedule.changed.v1",
       );
+      const linkedQueue = await channel.assertQueue("", { exclusive: true });
+      await channel.bindQueue(
+        linkedQueue.queue,
+        "clinic.events",
+        "provider.doctor.account-linked.v1",
+      );
       while (
         (await Promise.all([publisher.tick(), second.tick()])).some(Boolean)
       ) {}
@@ -796,6 +802,18 @@ test(
         "SELECT 1 FROM outbox_events WHERE published_at IS NULL",
       );
       assert.equal(pending.rowCount, 0);
+      const linkedMessages = [];
+      let linkedMessage;
+      while ((linkedMessage = await channel.get(linkedQueue.queue, { noAck: false }))) {
+        linkedMessages.push(JSON.parse(linkedMessage.content.toString()));
+        channel.ack(linkedMessage);
+      }
+      assert.ok(linkedMessages.length >= 1);
+      assert.ok(
+        linkedMessages.every(
+          (message) => message.eventType === "provider.doctor.account-linked.v1",
+        ),
+      );
       const messages = [];
       let message;
       while ((message = await channel.get(queue.queue, { noAck: false }))) {

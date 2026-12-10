@@ -19,7 +19,8 @@ let notificationId: string;
 let baseUrl: string;
 
 async function token(permissions: string[], sub = userId, patientId = userId): Promise<string> {
-  return new SignJWT({ permissions, dataScopes: ['SELF'], patientId })
+  const grants = permissions.map((permission) => ({ permission, scope: 'SELF' }));
+  return new SignJWT({ grants, patientId })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer(process.env.REMINDER_JWT_ISSUER!)
     .setAudience(process.env.REMINDER_JWT_AUDIENCE!)

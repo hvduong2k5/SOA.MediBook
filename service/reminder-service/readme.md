@@ -42,7 +42,7 @@ npm run migration:show
 npm run migration:run
 ```
 
-Để gọi API protected, cấu hình `REMINDER_JWT_ISSUER`, `REMINDER_JWT_AUDIENCE` và một trong `REMINDER_JWKS_URL` (JWKS RS256/ES256) hoặc `REMINDER_JWT_HS256_SECRET` (chỉ local/test; base64url, tối thiểu 32 byte). Token phải có `sub` là UUID, `exp`, `permissions` là mảng permission code và `dataScopes` là mảng scope. Realtime cần thêm claim actor `patientId`, `doctorId` hoặc `branchIds` tương ứng với scope; Identity chưa công bố claim contract/JWKS tích hợp nên cần xác nhận khi nối môi trường thật. Admin channel/template cần scope `GLOBAL` hoặc `REQUIRED`; self API luôn dùng `sub` làm owner.
+Để gọi API protected, cấu hình `REMINDER_JWT_ISSUER`, `REMINDER_JWT_AUDIENCE` và một trong `REMINDER_JWKS_URL` (JWKS RS256) hoặc `REMINDER_JWT_HS256_SECRET` (chỉ local/test; base64url, tối thiểu 32 byte). Token phải có `sub` là UUID, `exp` và `grants`; service dựng permission/scope compatibility views từ grants. Realtime cần actor claim `patientId`, `doctorId` hoặc grant `branchIds` tương ứng với scope. Các API channel/template quản trị cần grant `channel.manage` hoặc `template.manage` tương ứng với scope `GLOBAL`; kiểm tra quyền và scope phải dựa trên cùng một grant. API self vẫn dùng `sub` làm chủ sở hữu.
 
 Protected operations: inbox GET/list/read/read-all, preference GET/replace, channel GET/list/create/update và template GET/list/create/update. Create channel/template yêu cầu `Idempotency-Key`. Template mới tạo version kế tiếp và vô hiệu hóa version đang active; nội dung cũ vẫn giữ nguyên. Placeholder cho phép: `appointmentDate`, `appointmentTime`, `clinicName`, `doctorDisplayName`, `patientDisplayName`, `deepLink`. `notification_channels.secret_reference` chỉ lưu URI tham chiếu secret manager; API chỉ trả `secretConfigured`. Config JSONB từ API từ chối key có tên gợi ý secret/password/token/credential/private key.
 
@@ -82,12 +82,15 @@ npm run test:integration
 | `REMINDER_WORKER_POLL_MS` | `1000` | Chu kỳ claim job đến hạn |
 | `REMINDER_SCHEDULING_API_URL` | — | Base URL service nội bộ, có thể kết thúc ở service root, `/api` hoặc `/api/v1`; worker gọi `GET /api/v1/appointments/{appointmentId}` trước khi gửi reminder |
 | `REMINDER_SCHEDULING_API_TOKEN` | — | Bearer token service-to-service cần permission `appointment.read.all`; khi API timeout/lỗi dùng appointment snapshot từ event |
+| `REMINDER_PROVIDER_API_URL` | — | URL trực tiếp của Provider cho fallback phân giải doctor ID sang IAM account ID khi projection chưa có liên kết. Patient ID được phân giải từ bảng projection local. |
+| `REMINDER_PROVIDER_API_TOKEN` | — | Service token cho endpoint nội bộ của Provider; không log hoặc đưa qua Gateway công khai. |
 
 ## Domain events và reminder worker
 
 For fast local integration checks, set `REMINDER_OFFSETS=3s,2s` (largest offset first). Supported units are `s`, `m`, and `h`; the production defaults remain 24 hours and 2 hours. Leave this variable empty outside shortened-time test runs.
 
-- Consumer khai báo durable queues theo đúng routing keys của 16 event trong contract (không bind `provider.doctor.schedule.changed.v1`). Mỗi message được kiểm tra envelope/version và các field cần cho nghiệp vụ trước khi xử lý.
+- Consumer khai báo durable queues theo đúng routing keys của 17 event trong contract (không bind `provider.doctor.schedule.changed.v1`). Mỗi message được kiểm tra envelope/version và các field cần cho nghiệp vụ trước khi xử lý.
+- Liên kết tài khoản nhận thông báo được duy trì bằng projection local: `patient_account_links` cập nhật từ `consumer.patient.profile.created.v1`, `doctor_account_links` cập nhật từ `provider.doctor.account-linked.v1`. Khi projection chưa có bác sĩ, Reminder fallback sang `GET /api/v1/internal/doctors/{doctorId}/account` của Provider; patient chưa có liên kết trên các event scheduling/clinical được coi là lỗi tạm thời để retry qua cơ chế retry/DLQ sẵn có.
 - `processed_events` và các hiệu ứng cục bộ được commit trong cùng transaction trước ACK. `reminder_event_aggregate_versions` loại event đến muộn theo `aggregateVersion`; duplicate event ID được ACK mà không lặp tác động.
 - Lỗi xử lý được retry tối đa 3 lần với delay 5s, 30s, 5m; sau đó message vào durable queue `.dlq`. Event sai contract vào DLQ ngay. Log chỉ có routing key/ID vận hành, không in body.
 - Appointment tạo/đổi lịch tạo job T-24h/T-2h theo instant ISO-8601 có offset; hủy/expired/reschedule hủy các job đang chờ trong cùng transaction với dedupe. Follow-up dùng `reminderAt`. Job claim dùng `FOR UPDATE SKIP LOCKED` để nhiều worker không gửi trùng.
