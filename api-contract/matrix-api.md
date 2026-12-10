@@ -18,6 +18,11 @@
 - Với `DELETE`, success là `204 No Content`; không trả body.
 - Với các operation Provider yêu cầu idempotency, `Idempotency-Key` là header bắt buộc. Cùng principal, operation, key và payload trả kết quả ban đầu. Payload khác trả `409 IDEMPOTENCY_KEY_REUSED`.
 - `getProviderAvailability` trả mảng trực tiếp. Khi nguồn lực rỗng, response là `200 []`.
+- Thay đổi `status` của bệnh viện, cơ sở, chuyên khoa hoặc phòng và hủy lịch làm việc cần `reason`. Thiếu lý do hợp lệ trả `422`. Audit mutation ghi actor, lý do, trước và sau.
+- PATCH cập nhật và đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng hỗ trợ `X-Expected-Updated-At`. Các PATCH Provider khác không hỗ trợ header này. PATCH, publish và cancel lịch làm việc hỗ trợ `X-Expected-Schedule-Version`. Nếu gửi giá trị cũ, trả `409 STALE_RESOURCE_VERSION`; header sai định dạng trả `400`.
+- Chuyển bệnh viện hoặc cơ sở sang `INACTIVE` khi còn phòng `ACTIVE` hoặc lịch tương lai đã công bố trả `409`.
+- Provider giữ kết quả theo `Idempotency-Key` trong 48 giờ cho operation có `x-idempotency-required: true`. DTO bác sĩ công khai không chứa chứng chỉ hành nghề.
+- `Credential` là schema nội bộ và bảng dữ liệu theo #17/#18; không bổ sung API quản lý chứng chỉ vào 67 operation. Nâng cấp client cho yêu cầu `reason` của #19/#22 theo [kế hoạch chuyển đổi Provider](../service/provider-service/readme.md#chuyển-đổi-client-cho-reason).
 - Tạo hoặc cập nhật phân công trả `409` nếu khoảng hiệu lực chồng lấn trong cùng bộ bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau.
 - Tạo hoặc cập nhật giá trả `409` nếu khoảng hiệu lực chồng lấn trong cùng dịch vụ, kể cả khi khác tiền tệ. Xóa giá trả `409` nếu ngày bắt đầu bằng hoặc trước ngày hiện tại theo `Asia/Ho_Chi_Minh`. Khoảng hiệu lực của phân công và giá tính cả ngày kết thúc, bỏ trống ngày kết thúc nghĩa là vô thời hạn.
 
@@ -104,8 +109,6 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `GET /api/v1/provider/doctors/{doctorId}`<br>`getDoctor` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/doctors/{doctorId}`<br>`updateDoctor` | Provider / Resource Service | `doctor.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/doctors/{doctorId}/status`<br>`changeDoctorStatus` | Provider / Resource Service | `doctor.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/doctors/me`<br>`getMyDoctorProfile` | Provider / Resource Service | `doctor.profile.read.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `PATCH /api/v1/provider/doctors/me`<br>`updateMyDoctorProfile` | Provider / Resource Service | `doctor.profile.update.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/doctors/{doctorId}/specialties`<br>`listDoctorSpecialties` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PUT /api/v1/provider/doctors/{doctorId}/specialties`<br>`replaceDoctorSpecialties` | Provider / Resource Service | `doctor.manage` | GLOBAL | 200 | 404 doctor not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/doctor-assignments`<br>`listDoctorAssignments` | Provider / Resource Service | `doctor.read.assigned` | REQUIRED | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
@@ -128,8 +131,6 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `GET /api/v1/provider/work-shifts/{workShiftId}`<br>`getWorkShift` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/work-shifts/{workShiftId}`<br>`updateWorkShift` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `PATCH /api/v1/provider/work-shifts/{workShiftId}/status`<br>`changeWorkShiftStatus` | Provider / Resource Service | `catalog.manage` | REQUIRED | 200 | 404 resource not found | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `GET /api/v1/provider/doctors/me`<br>`getMyDoctorProfile` | Provider / Resource Service | `doctor.profile.read.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `PATCH /api/v1/provider/doctors/me`<br>`updateMyDoctorProfile` | Provider / Resource Service | `doctor.profile.update.self` | SELF | 200 | 404 doctor profile not linked | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/doctor-schedules`<br>`listDoctorSchedules` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 200 `data=[]`, `meta.totalElements=0` | 400, 422 | — | — | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/doctor-schedules`<br>`createDoctorSchedule` | Provider / Resource Service | ANY: `doctor.schedule.manage.self`, `doctor.schedule.manage.all` | REQUIRED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/doctor-schedules/{doctorScheduleId}`<br>`getDoctorSchedule` | Provider / Resource Service | PUBLIC | PUBLIC | 200 | 404 resource not found | 400, 422 | — | — | ✓ | ✓ | ✓ | ✓ |

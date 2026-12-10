@@ -160,7 +160,30 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         );
         if (!row.rowCount)
           throw new ApiError(404, "RESOURCE_NOT_FOUND", "Resource not found");
-        await assertScope(client, resource, row.rows[0], context);
+        const current = row.rows[0];
+        await assertScope(client, resource, current, context);
+        const hasParameter = (name: string) => operation.parameters.some(
+          (parameter) => parameter.$ref === `#/components/parameters/${name}`,
+        );
+        const expectedUpdatedAt = hasParameter("ProviderExpectedUpdatedAt")
+          ? request.header("X-Expected-Updated-At")
+          : undefined;
+        const expectedVersion = hasParameter("ProviderExpectedScheduleVersion")
+          ? request.header("X-Expected-Schedule-Version")
+          : undefined;
+        if (
+          (expectedUpdatedAt !== undefined &&
+            current.updated_at instanceof Date &&
+            Date.parse(expectedUpdatedAt) !== current.updated_at.getTime()) ||
+          (expectedVersion !== undefined &&
+            current.schedule_version !== undefined &&
+            Number(expectedVersion) !== current.schedule_version)
+        )
+          throw new ApiError(
+            409,
+            "STALE_RESOURCE_VERSION",
+            "The resource has changed since it was read",
+          );
       } else {
         await assertScope(client, resource, this.toRow(body), context);
       }
@@ -245,7 +268,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           SET payload_hash=EXCLUDED.payload_hash,
               response_status=EXCLUDED.response_status,
               response_body=EXCLUDED.response_body,
-              expires_at=now() + INTERVAL '24 hours'
+              expires_at=EXCLUDED.expires_at
           WHERE idempotency_records.expires_at <= now()`,
           [principal!.sub, operationId, key, hash, status, response],
         );
@@ -543,6 +566,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         ).rows[0]
       : undefined;
     const input = this.toRow(body);
+    delete input.reason;
     if (context.operation.operationId.startsWith("change")) {
       for (const key of Object.keys(input))
         if (key !== "status") delete input[key];
@@ -592,7 +616,11 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         "holidays",
         // service_prices intentionally has no updated_at column in the schema.
       ];
-      if (timestamps.includes(resource.table)) sets.push("updated_at=now()");
+      if (timestamps.includes(resource.table))
+        // Public timestamps use millisecond precision; every write must advance that value.
+        sets.push(
+          "updated_at=GREATEST(clock_timestamp(), date_trunc('milliseconds', updated_at) + interval '1 millisecond')",
+        );
       row = (
         await client.query(
           `UPDATE ${resource.table} SET ${sets.join(",")}
@@ -668,6 +696,19 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       input.user_id !== before?.user_id
     )
       await this.checkIdentity(input.user_id, correlationId);
+    if (
+      before?.status === "ACTIVE" && input.status === "INACTIVE" &&
+      (resource.table === "hospitals" || resource.table === "branches")
+    ) {
+      const parent = resource.table === "hospitals" ? "b.hospital_id" : "b.branch_id";
+      const activeRoom = await client.query(
+        `SELECT 1 FROM rooms r JOIN branches b USING (branch_id)
+        WHERE r.status='ACTIVE' AND ${parent}=$1 LIMIT 1`,
+        [before[resource.id]],
+      );
+      if (activeRoom.rowCount)
+        throw new ApiError(409, "ACTIVE_ROOM_DEPENDENCY", "Deactivate affected rooms first");
+    }
     if (resource.table === "doctor_assignments") {
       const related = await client.query(
         "SELECT 1 FROM doctor_specialties WHERE doctor_id=$1 AND specialty_id=$2",

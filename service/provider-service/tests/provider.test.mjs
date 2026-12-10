@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { before, after, test } from "node:test";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -239,6 +239,84 @@ after(async () => {
   }
 });
 
+test("demo seed fills the catalog and 14 future days after two runs", async () => {
+  const { rows: [counts] } = await pool.query(`SELECT
+    (SELECT count(*)::int FROM hospitals) AS hospitals,
+    (SELECT count(*)::int FROM branches) AS branches,
+    (SELECT count(*)::int FROM specialties) AS specialties,
+    (SELECT count(*)::int FROM rooms) AS rooms,
+    (SELECT count(*)::int FROM doctors) AS doctors,
+    (SELECT count(*)::int FROM doctor_assignments) AS assignments,
+    (SELECT count(*)::int FROM doctor_specialties) AS doctor_specialties,
+    (SELECT count(*)::int FROM medical_services WHERE service_code LIKE 'DEMO_SERVICE_%') AS services,
+    (SELECT count(*)::int FROM service_prices JOIN medical_services USING (medical_service_id)
+      WHERE service_code LIKE 'DEMO_SERVICE_%') AS prices,
+    (SELECT count(*)::int FROM holidays) AS holidays`);
+  assert.deepEqual(counts, {
+    hospitals: 1, branches: 2, specialties: 6, rooms: 10, doctors: 8,
+    assignments: 8, doctor_specialties: 8, services: 5, prices: 5, holidays: 2,
+  });
+  const { rows: published } = await pool.query(`SELECT
+    (starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+    count(DISTINCT doctor_id)::int AS doctors
+    FROM doctor_schedules WHERE status='PUBLISHED' GROUP BY 1 ORDER BY 1`);
+  assert.deepEqual(published, Array.from({ length: 14 }, (_, i) => ({ day: i + 1, doctors: 4 })));
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM doctor_schedules")).rows[0].n, 56);
+});
+
+test("seed reruns exclude branch and global holidays in the upcoming window", async () => {
+  const holidayDatabase = database + "_holidays";
+  await adminPool.query("CREATE DATABASE " + holidayDatabase);
+  const holidayUrl = new URL(url);
+  holidayUrl.pathname = "/" + holidayDatabase;
+  const holidayPool = new Pool({ connectionString: holidayUrl.toString() });
+  try {
+    const { migrate } = await import("../dist/database/migrate.js");
+    await migrate(holidayPool);
+    const seed = await readFile(new URL("../seeds/demo.sql", import.meta.url), "utf8");
+    await holidayPool.query(seed);
+    await holidayPool.query("DELETE FROM doctor_schedules");
+    await holidayPool.query(`INSERT INTO holidays (branch_id, holiday_date, holiday_name)
+      SELECT branch_id, (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 7, 'Branch holiday test'
+      FROM branches WHERE branch_code='DEMO_BRANCH'
+      UNION ALL
+      SELECT NULL::uuid, (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 10, 'Global holiday test'`);
+    await holidayPool.query(seed);
+    await holidayPool.query(seed);
+    const { rows } = await holidayPool.query(`SELECT
+      (starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+      count(*)::int AS schedules FROM doctor_schedules GROUP BY 1 ORDER BY 1`);
+    assert.deepEqual(rows, Array.from({ length: 14 }, (_, i) => ({
+      day: i + 1, schedules: i + 1 === 7 ? 2 : 4,
+    })).filter(({ day }) => day !== 10));
+    const { rows: [counts] } = await holidayPool.query(`SELECT
+      (SELECT count(*)::int FROM doctor_schedules) AS schedules,
+      (SELECT count(*)::int FROM holidays) AS holidays,
+      (SELECT count(*)::int FROM doctor_schedules s JOIN holidays h
+        ON h.holiday_date=(s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+        AND (h.branch_id IS NULL OR h.branch_id=s.branch_id)) AS blocked`);
+    assert.deepEqual(counts, { schedules: 50, holidays: 4, blocked: 0 });
+    await holidayPool.query(await readFile(new URL("./database-smoke.sql", import.meta.url), "utf8"));
+  } finally {
+    await holidayPool.end();
+    await adminPool.query("DROP DATABASE " + holidayDatabase);
+  }
+});
+
+test("credentials require consistent verification and remain internal", async () => {
+  const { rows: [doctor] } = await pool.query("SELECT doctor_id FROM doctors WHERE doctor_code='DEMO_DOCTOR'");
+  const { rows: [credential] } = await pool.query(`INSERT INTO credentials
+    (doctor_id, credential_type, credential_number, issuer, issued_at)
+    VALUES ($1, 'LICENSE', 'DEMO-LICENSE', 'Demo issuer', DATE '2025-01-01')
+    RETURNING credential_id, verification_status`, [doctor.doctor_id]);
+  assert.equal(credential.verification_status, "PENDING");
+  await assert.rejects(pool.query("UPDATE credentials SET verification_status='VERIFIED' WHERE credential_id=$1", [credential.credential_id]), { code: "23514" });
+  await pool.query("UPDATE credentials SET verification_status='VERIFIED', verified_at=now(), verified_by_user_id=$2 WHERE credential_id=$1", [credential.credential_id, userId]);
+  const { data } = await call("getDoctor", undefined, { params: { doctorId: doctor.doctor_id }, token: null });
+  assert.ok(!JSON.stringify(data).includes("DEMO-LICENSE"));
+  assert.equal(data.credentials, undefined);
+});
+
 test("catalog, doctor, assignment, shift CRUD cover their contract operations", async () => {
   const fixtures = [
     [
@@ -348,12 +426,12 @@ test("catalog, doctor, assignment, shift CRUD cover their contract operations", 
     if (ops.some((op) => op.operationId === "change" + singular + "Status")) {
       await call(
         "change" + singular + "Status",
-        { status: "INACTIVE" },
+        { status: "INACTIVE", reason: "Integration status change" },
         { params },
       );
       await call(
         "change" + singular + "Status",
-        { status: "ACTIVE" },
+        { status: "ACTIVE", reason: "Integration status restoration" },
         { params },
       );
     }
@@ -398,6 +476,88 @@ test("catalog, doctor, assignment, shift CRUD cover their contract operations", 
   await call("deleteHoliday", undefined, {
     params: { holidayId: ids.holidayId },
   });
+});
+
+test("catalog mutations reject missing reasons, active room dependencies and stale edits", async () => {
+  const params = { branchId: ids.branchId };
+  for (const operation of ["changeBranchStatus", "updateBranch"]) {
+    await call(operation, { status: "INACTIVE" }, { params, status: 422 });
+    await call(operation, { status: "INACTIVE", reason: "   " }, { params, status: 422 });
+    const conflict = await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params, status: 409 });
+    assert.equal(conflict.error.code, "ACTIVE_ROOM_DEPENDENCY");
+  }
+  const roomParams = { roomId: ids.roomId };
+  const { data: before } = await call("getRoom", undefined, { params: roomParams });
+  const headers = { "X-Expected-Updated-At": before.updatedAt };
+  await call("changeRoomStatus", { status: "INACTIVE", reason: "Room maintenance" }, { params: roomParams, headers });
+  const stale = await call("updateRoom", { roomName: "Stale edit" }, { params: roomParams, headers, status: 409 });
+  assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  const { rows: [audit] } = await pool.query(`SELECT actor_user_id, reason, before_data, after_data
+    FROM provider_audit_logs WHERE entity_id=$1 ORDER BY audit_id DESC LIMIT 1`, [ids.roomId]);
+  assert.equal(audit.actor_user_id, userId);
+  assert.equal(audit.reason, "Room maintenance");
+  assert.equal(audit.before_data.status, "ACTIVE");
+  assert.equal(audit.after_data.status, "INACTIVE");
+  await call("changeRoomStatus", { status: "ACTIVE", reason: "Maintenance complete" }, { params: roomParams });
+});
+
+test("catalog deactivation rejects future published schedules without active rooms", async () => {
+  const { data: hospital } = await call("createHospital", {
+    hospitalCode: "SCHEDULE_DEPENDENCY_H", hospitalName: "Schedule dependency hospital",
+  });
+  const { data: branch } = await call("createBranch", {
+    hospitalId: hospital.hospitalId, branchCode: "SCHEDULE_DEPENDENCY_B", branchName: "Schedule dependency branch",
+  });
+  await call("createDoctorAssignment", {
+    doctorId: ids.doctorId, specialtyId: ids.specialtyId, branchId: branch.branchId,
+    validFrom: "2020-01-01",
+  });
+  const startsAt = new Date(Date.now() + 30 * 86400000);
+  startsAt.setUTCHours(1, 0, 0, 0);
+  const { data: schedule } = await call("createDoctorSchedule", {
+    doctorId: ids.doctorId, specialtyId: ids.specialtyId, branchId: branch.branchId,
+    startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 3600000).toISOString(),
+    status: "PUBLISHED",
+  });
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM rooms WHERE branch_id=$1", [branch.branchId])).rows[0].n, 0);
+  const auditCount = async () => (await pool.query(`SELECT count(*)::int AS n FROM provider_audit_logs
+    WHERE entity_id=ANY($1::uuid[])`, [[hospital.hospitalId, branch.branchId]])).rows[0].n;
+  const beforeAudits = await auditCount();
+  const mutations = [
+    ["changeHospitalStatus", { hospitalId: hospital.hospitalId }],
+    ["updateHospital", { hospitalId: hospital.hospitalId }],
+    ["changeBranchStatus", { branchId: branch.branchId }],
+    ["updateBranch", { branchId: branch.branchId }],
+  ];
+  for (const [operation, params] of mutations) {
+    const conflict = await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params, status: 409 });
+    assert.equal(conflict.error.code, "PUBLISHED_SCHEDULE_DEPENDENCY");
+  }
+  assert.equal(await auditCount(), beforeAudits);
+  assert.equal((await call("getHospital", undefined, { params: { hospitalId: hospital.hospitalId } })).data.status, "ACTIVE");
+  assert.equal((await call("getBranch", undefined, { params: { branchId: branch.branchId } })).data.status, "ACTIVE");
+  await call("cancelDoctorSchedule", { reason: "Dependency test complete" }, { params: { scheduleId: schedule.scheduleId } });
+  for (const [operation, params] of mutations) {
+    await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params });
+  }
+});
+
+test("catalog timestamps advance beyond millisecond versions and reject malformed headers", async () => {
+  const params = { roomId: ids.roomId };
+  await pool.query("UPDATE rooms SET updated_at=date_trunc('milliseconds', now()+interval '1 hour') WHERE room_id=$1", [ids.roomId]);
+  const { data: before } = await call("getRoom", undefined, { params });
+  const { data: after } = await call("updateRoom", { roomName: "Version update" }, {
+    params, headers: { "X-Expected-Updated-At": before.updatedAt },
+  });
+  assert.equal(Date.parse(after.updatedAt) - Date.parse(before.updatedAt), 1);
+  const stale = await call("updateRoom", { roomName: "Lost update" }, {
+    params, headers: { "X-Expected-Updated-At": before.updatedAt }, status: 409,
+  });
+  assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  await call("updateRoom", { roomName: "Invalid header" }, {
+    params, headers: { "X-Expected-Updated-At": "invalid-date" }, status: 400,
+  });
+  assert.equal((await call("getRoom", undefined, { params })).data.roomName, "Version update");
 });
 
 test("doctor assignments reject overlapping creates and updates", async () => {
@@ -589,6 +749,53 @@ test("idempotency handles concurrent retries and payload conflicts atomically", 
   assert.equal(count.rows[0].n, 1);
 });
 
+test("idempotency can replay before 48 hours and replaces expired results", async () => {
+  const key = randomUUID();
+  const options = { headers: { "Idempotency-Key": key } };
+  const body = { specialtyCode: "TTL_ORIGINAL", specialtyName: "Original TTL" };
+  const original = await call("createSpecialty", body, options);
+  const expiry = () => pool.query(`SELECT extract(epoch FROM (expires_at-now()))::int AS seconds
+    FROM idempotency_records WHERE idempotency_key=$1`, [key]);
+  assert.ok((await expiry()).rows[0].seconds >= 172790);
+  await pool.query("UPDATE idempotency_records SET expires_at=now()+interval '1 hour' WHERE idempotency_key=$1", [key]);
+  assert.deepEqual(await call("createSpecialty", body, options), original);
+  await pool.query("UPDATE idempotency_records SET expires_at=now()-interval '1 second' WHERE idempotency_key=$1", [key]);
+  const replacement = await call("createSpecialty", { ...body, specialtyCode: "TTL_REPLACEMENT" }, options);
+  assert.notEqual(replacement.data.specialtyId, original.data.specialtyId);
+  assert.ok((await expiry()).rows[0].seconds >= 172790);
+});
+
+test("TTL migration extends only replay records still active on upgrade", async () => {
+  const upgradeDatabase = database + "_ttl";
+  const upgradeUrl = new URL(url);
+  upgradeUrl.pathname = "/" + upgradeDatabase;
+  await adminPool.query("CREATE DATABASE " + upgradeDatabase);
+  const upgradePool = new Pool({ connectionString: upgradeUrl.toString() });
+  try {
+    await upgradePool.query(await readFile(new URL("../provider_resource.sql", import.meta.url), "utf8"));
+    const baseline = "001_provider_runtime.sql";
+    const sql = await readFile(new URL(`../migrations/${baseline}`, import.meta.url), "utf8");
+    await upgradePool.query(sql);
+    await upgradePool.query(`CREATE TABLE schema_migrations (
+      version TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+    await upgradePool.query("INSERT INTO schema_migrations (version, checksum) VALUES ($1, $2)", [baseline, createHash("sha256").update(sql).digest("hex")]);
+    await upgradePool.query(`INSERT INTO idempotency_records
+      (principal_key, operation_id, idempotency_key, payload_hash, response_status, expires_at)
+      VALUES ('p', 'create', 'active', 'hash', 201, now()+interval '1 hour'),
+             ('p', 'create', 'expired', 'hash', 201, now()-interval '1 hour')`);
+    const { migrate } = await import("../dist/database/migrate.js");
+    await migrate(upgradePool);
+    await migrate(upgradePool);
+    const { rows } = await upgradePool.query(`SELECT idempotency_key AS key,
+      round(extract(epoch FROM (expires_at-now())) / 3600)::int AS hours
+      FROM idempotency_records ORDER BY idempotency_key`);
+    assert.deepEqual(rows, [{ key: "active", hours: 25 }, { key: "expired", hours: -1 }]);
+  } finally {
+    await upgradePool.end();
+    await adminPool.query("DROP DATABASE " + upgradeDatabase);
+  }
+});
+
 test("Identity failure rolls back creation and the same idempotency key succeeds on recovery", async () => {
   const body = {
     userId: randomUUID(),
@@ -652,11 +859,20 @@ test("schedule lifecycle, overlaps, approved leave splitting, availability and a
   await call("getDoctorSchedule", undefined, {
     params: { doctorScheduleId: id },
   });
+  const versionHeader = { "X-Expected-Schedule-Version": String(created.data.scheduleVersion) };
   await call(
     "updateDoctorSchedule",
     { endsAt: "2030-02-01T04:00:00Z" },
-    { params: { doctorScheduleId: id }, token: selfToken },
+    { params: { doctorScheduleId: id }, token: selfToken, headers: versionHeader },
   );
+  const stale = await call("publishDoctorSchedule", undefined, {
+    params: { scheduleId: id }, token: selfToken, headers: versionHeader, status: 409,
+  });
+  assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  await call("cancelDoctorSchedule", {}, { params: { scheduleId: id }, token: selfToken, status: 422 });
+  await call("updateDoctorSchedule", { status: "CANCELLED" }, {
+    params: { doctorScheduleId: id }, token: selfToken, status: 422,
+  });
   await call("publishDoctorSchedule", undefined, {
     params: { scheduleId: id },
     token: selfToken,
