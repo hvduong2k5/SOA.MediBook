@@ -366,9 +366,11 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
       frame.includes('event: queue.ticket.updated') && frame.includes(reprioritizedTicketId));
     const eventDataLine = eventFrame?.split(/\r?\n/).find((line) => line.startsWith('data: '));
     assert.ok(eventDataLine);
-    const projection = JSON.parse(eventDataLine.slice('data: '.length)) as { queueTicketId: string; position: number };
-    assert.equal(projection.queueTicketId, reprioritizedTicketId);
-    assert.equal(projection.position, 1);
+    const projection = JSON.parse(eventDataLine.slice('data: '.length)) as {
+      data: { queueTicketId: string; position: number };
+    };
+    assert.equal(projection.data.queueTicketId, reprioritizedTicketId);
+    assert.equal(projection.data.position, 1);
 
     await streamReader.cancel();
     streamController.abort();
@@ -397,7 +399,7 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
       [[earlierTicketId, 2, 12], [reprioritizedTicketId, 1, 0]]
         .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     );
-    assert.equal(snapshotBody.data.find((item) => item.queueTicketId === reprioritizedTicketId)?.position, projection.position);
+    assert.equal(snapshotBody.data.find((item) => item.queueTicketId === reprioritizedTicketId)?.position, projection.data.position);
 
     await reconnectedReader.cancel();
     reconnectedController.abort();
