@@ -10,7 +10,6 @@ import { DataSource } from 'typeorm';
 import { SignJWT } from 'jose';
 import { AppModule } from '../src/app.module';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
-import { startInternalAccountStub } from './internal-account-stub';
 
 const userId = randomUUID();
 const patientId = randomUUID();
@@ -29,7 +28,6 @@ let dataSource: DataSource;
 let connection: Awaited<ReturnType<typeof amqp.connect>> | undefined;
 let publisher: ConfirmChannel | undefined;
 let baseUrl: string;
-let accountStub: Awaited<ReturnType<typeof startInternalAccountStub>> | undefined;
 
 async function waitFor(check: () => Promise<boolean>, description: string, timeoutMs = 12_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -49,9 +47,6 @@ before(async () => {
   process.env.REMINDER_JWT_ISSUER = 'https://identity.messaging.integration.test';
   process.env.REMINDER_JWT_AUDIENCE = 'reminder-service';
   process.env.REMINDER_JWT_HS256_SECRET = Buffer.from(signingKey).toString('base64url');
-  accountStub = await startInternalAccountStub({ [patientId]: userId });
-  process.env.REMINDER_CONSUMER_API_URL = accountStub.baseUrl;
-  process.env.REMINDER_CONSUMER_API_TOKEN = 'integration-consumer-token';
 
   app = await NestFactory.create(AppModule, { logger: false });
   app.setGlobalPrefix('api/v1');
@@ -60,6 +55,10 @@ before(async () => {
   const address = app.getHttpServer().address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${address.port}`;
   dataSource = app.get(DataSource);
+  await dataSource.query(
+    'INSERT INTO patient_account_links (patient_id, user_id) VALUES ($1, $2) ON CONFLICT (patient_id) DO UPDATE SET user_id = EXCLUDED.user_id',
+    [patientId, userId],
+  );
   assert.equal(app.get(ConfigService).get<string>('REMINDER_RABBITMQ_ENABLED'), 'true');
 
   connection = await amqp.connect(rabbitUrl);
@@ -79,11 +78,11 @@ after(async () => {
     await dataSource.query('DELETE FROM reminder_jobs WHERE source_event_id = $1', [eventId]);
     await dataSource.query("DELETE FROM processed_events WHERE consumer_name = 'reminder-service' AND event_id = $1", [eventId]);
     await dataSource.query('DELETE FROM reminder_event_aggregate_versions WHERE aggregate_id = $1', [appointmentId]);
+    await dataSource.query('DELETE FROM patient_account_links WHERE patient_id = $1', [patientId]);
   }
   await publisher?.close().catch(() => undefined);
   await connection?.close().catch(() => undefined);
   await app?.close();
-  if (accountStub) await new Promise<void>((resolve, reject) => accountStub!.server.close((error) => error ? reject(error) : resolve()));
 });
 
 test('RabbitMQ duplicate events persist once and reach the authorized SSE client and REST inbox', async () => {

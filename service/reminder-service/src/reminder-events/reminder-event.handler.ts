@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, EntityManager } from 'typeorm';
-import { DomainEvent } from './domain-event';
+import { DomainEvent, UUID_PATTERN } from './domain-event';
 import { RecipientAccountResolver } from './recipient-account.resolver';
 import { RealtimeNotification } from '../realtime/realtime-projection';
 
@@ -48,14 +48,6 @@ export class ReminderEventHandler {
   }
 
   async handle(event: DomainEvent): Promise<EventHandlingResult> {
-    const patientAccountId = PATIENT_RECIPIENT_EVENTS.has(event.eventType)
-      ? await this.recipientAccounts.patientAccountId(this.asId(event.data.patientId))
-      : undefined;
-    const doctorId = DOCTOR_RECIPIENT_EVENTS.has(event.eventType)
-      ? this.asId(event.data.doctorId)
-      : undefined;
-    const doctorAccountId = doctorId ? await this.recipientAccounts.doctorAccountId(doctorId) : undefined;
-
     return this.dataSource.transaction(async (manager) => {
       const inserted = await manager.query(
         `INSERT INTO processed_events (consumer_name, event_id, event_type, status)
@@ -92,6 +84,18 @@ export class ReminderEventHandler {
       }
 
       const d = event.data;
+      // Resolve recipients only after the duplicate claim and version check,
+      // so redelivered events are acknowledged without external lookups.
+      const patientAccountId = PATIENT_RECIPIENT_EVENTS.has(event.eventType)
+        ? await this.recipientAccounts.patientAccountId(manager, this.asId(d.patientId))
+        : undefined;
+      if (patientAccountId === undefined && PATIENT_RECIPIENT_EVENTS.has(event.eventType)
+        && (event.eventType.startsWith('scheduling.') || event.eventType.startsWith('clinical.'))) {
+        throw new Error('patient_account_link_not_available');
+      }
+      const doctorAccountId = DOCTOR_RECIPIENT_EVENTS.has(event.eventType)
+        ? await this.recipientAccounts.doctorAccountId(manager, this.asId(d.doctorId))
+        : undefined;
       const reminders: ReminderTarget[] = [];
       const notices: Notice[] = [];
       const appointmentId = () => this.asId(d.appointmentId);
@@ -99,8 +103,28 @@ export class ReminderEventHandler {
 
       switch (event.eventType) {
         case 'consumer.patient.profile.created.v1':
+          await manager.query(
+            `INSERT INTO patient_account_links (patient_id, user_id) VALUES ($1, $2)
+             ON CONFLICT (patient_id) DO UPDATE SET user_id = EXCLUDED.user_id, updated_at = now()
+             WHERE patient_account_links.user_id <> EXCLUDED.user_id`,
+            [this.asId(d.patientId), this.asId(d.userId)],
+          );
           notices.push({ userId: this.asId(d.userId), type: 'PATIENT_WELCOME' });
           break;
+        case 'provider.doctor.account-linked.v1': {
+          const linkedUserId = d.userId === null || d.userId === undefined ? undefined : this.asId(d.userId);
+          if (linkedUserId) {
+            await manager.query(
+              `INSERT INTO doctor_account_links (doctor_id, user_id) VALUES ($1, $2)
+               ON CONFLICT (doctor_id) DO UPDATE SET user_id = EXCLUDED.user_id, updated_at = now()
+               WHERE doctor_account_links.user_id <> EXCLUDED.user_id`,
+              [this.asId(d.doctorId), linkedUserId],
+            );
+          } else {
+            await manager.query('DELETE FROM doctor_account_links WHERE doctor_id = $1', [this.asId(d.doctorId)]);
+          }
+          break;
+        }
         case 'scheduling.appointment.created.v1': {
           if (patientAccountId) {
             notices.push({ userId: patientAccountId, type: 'APPOINTMENT_CONFIRMED', appointmentId: appointmentId() });
@@ -262,7 +286,7 @@ export class ReminderEventHandler {
   }
 
   private asId(value: unknown): string {
-    if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) throw new Error('invalid_event_identifier');
+    if (typeof value !== 'string' || !UUID_PATTERN.test(value)) throw new Error('invalid_event_identifier');
     return value;
   }
 

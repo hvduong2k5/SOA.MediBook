@@ -9,7 +9,6 @@ import { AppModule } from '../src/app.module';
 import { ReminderEventHandler } from '../src/reminder-events/reminder-event.handler';
 import { ReminderWorker } from '../src/reminder-events/reminder.worker';
 import { DomainEvent } from '../src/reminder-events/domain-event';
-import { startInternalAccountStub } from './internal-account-stub';
 
 const patientId = randomUUID();
 const patientAccountId = randomUUID();
@@ -22,7 +21,6 @@ let handler: ReminderEventHandler;
 let worker: ReminderWorker;
 const eventIds: string[] = [];
 const aggregateIds: string[] = [];
-let accountStub: Awaited<ReturnType<typeof startInternalAccountStub>> | undefined;
 
 function domainEvent(aggregateId: string, aggregateVersion: number, eventType: string, data: Record<string, unknown>): DomainEvent {
   if (!aggregateIds.includes(aggregateId)) aggregateIds.push(aggregateId);
@@ -46,14 +44,17 @@ before(async () => {
   process.env.REMINDER_RABBITMQ_ENABLED = 'false';
   process.env.REMINDER_WORKER_ENABLED = 'false';
   process.env.REMINDER_OFFSETS = '3s,2s';
-  accountStub = await startInternalAccountStub({ [patientId]: patientAccountId, [doctorId]: doctorAccountId });
-  process.env.REMINDER_CONSUMER_API_URL = accountStub.baseUrl;
-  process.env.REMINDER_CONSUMER_API_TOKEN = 'integration-consumer-token';
-  process.env.REMINDER_PROVIDER_API_URL = accountStub.baseUrl;
-  process.env.REMINDER_PROVIDER_API_TOKEN = 'integration-provider-token';
   app = await NestFactory.create(AppModule, { logger: false });
   await app.init();
   dataSource = app.get(DataSource);
+  await dataSource.query(
+    'INSERT INTO patient_account_links (patient_id, user_id) VALUES ($1, $2) ON CONFLICT (patient_id) DO UPDATE SET user_id = EXCLUDED.user_id',
+    [patientId, patientAccountId],
+  );
+  await dataSource.query(
+    'INSERT INTO doctor_account_links (doctor_id, user_id) VALUES ($1, $2) ON CONFLICT (doctor_id) DO UPDATE SET user_id = EXCLUDED.user_id',
+    [doctorId, doctorAccountId],
+  );
   handler = app.get(ReminderEventHandler);
   worker = app.get(ReminderWorker);
   assert.equal(app.get(ConfigService).get<string>('REMINDER_WORKER_ENABLED'), 'false');
@@ -70,10 +71,11 @@ after(async () => {
       await manager.query('DELETE FROM reminder_jobs WHERE source_event_id = ANY($1::varchar[])', [eventIds]);
       await manager.query("DELETE FROM processed_events WHERE consumer_name = 'reminder-service' AND event_id = ANY($1::varchar[])", [eventIds]);
       await manager.query('DELETE FROM reminder_event_aggregate_versions WHERE aggregate_id = ANY($1::uuid[])', [aggregateIds]);
+      await manager.query('DELETE FROM patient_account_links WHERE patient_id = $1', [patientId]);
+      await manager.query('DELETE FROM doctor_account_links WHERE doctor_id = $1', [doctorId]);
     });
   }
   await app?.close();
-  if (accountStub) await new Promise<void>((resolve, reject) => accountStub!.server.close((error) => error ? reject(error) : resolve()));
 });
 
 test('appointment event is deduplicated and due jobs create one in-app delivery per reminder', async () => {

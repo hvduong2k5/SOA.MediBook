@@ -79,4 +79,10 @@ export const reminderEntities = [
     audit_id: { type: 'bigint', primary: true, generated: 'increment' }, actor_user_id: { type: 'uuid', nullable: true }, entity_type: { type: 'varchar', length: 80 },
     entity_id: { type: 'uuid', nullable: true }, action_code: { type: 'varchar', length: 100 }, metadata: json(), occurred_at: ts(),
   } }),
+  model({ name: 'PatientAccountLink', tableName: 'patient_account_links', columns: {
+    patient_id: { type: 'uuid', primary: true }, user_id: uuid(), linked_at: ts(), updated_at: ts(),
+  } }),
+  model({ name: 'DoctorAccountLink', tableName: 'doctor_account_links', columns: {
+    doctor_id: { type: 'uuid', primary: true }, user_id: uuid(), linked_at: ts(), updated_at: ts(),
+  } }),
 ];
