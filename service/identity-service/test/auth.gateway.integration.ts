@@ -382,12 +382,15 @@ async function waitForGateway(child: ChildProcess, baseUrl: string): Promise<voi
 async function waitForIdentityQueue(connection: ChannelModel, queue: string): Promise<void> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const channel = await connection.createChannel();
+    // A passive declare for a queue that is not ready closes this AMQP channel.
+    // Handle the channel error so the expected 404 can be retried without
+    // becoming an uncaught EventEmitter error that skips test cleanup.
+    channel.on('error', () => undefined);
     try {
       await channel.checkQueue(queue);
       await channel.close();
       return;
     } catch {
-      await channel.close().catch(() => undefined);
       await delay(50);
     }
   }
