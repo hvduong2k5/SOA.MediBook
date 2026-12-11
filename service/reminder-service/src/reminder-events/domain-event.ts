@@ -1,5 +1,8 @@
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export const REMINDER_EVENT_QUEUES: Record<string, string[]> = {
   'consumer.patient.profile.created.v1': ['q.notification.patient-profile-created'],
+  'provider.doctor.account-linked.v1': ['q.reminder.doctor-account-linked'],
   'scheduling.appointment.created.v1': ['q.reminder.appointment-created', 'q.notification.appointment-created'],
   'scheduling.appointment.confirmed.v1': ['q.notification.appointment-confirmed'],
   'scheduling.appointment.rescheduled.v1': ['q.reminder.appointment-rescheduled', 'q.notification.appointment-rescheduled'],
@@ -31,6 +34,7 @@ export interface DomainEvent {
 
 const REQUIRED_DATA: Record<string, string[]> = {
   'consumer.patient.profile.created.v1': ['patientId', 'userId', 'profileCreatedAt', 'profileStatus'],
+  'provider.doctor.account-linked.v1': ['doctorId', 'linkedAt'],
   'scheduling.appointment.created.v1': ['appointmentId', 'patientId', 'doctorId', 'branchId', 'startsAt', 'endsAt', 'timezone', 'bookingSource', 'appointmentStatus'],
   'scheduling.appointment.confirmed.v1': ['appointmentId', 'patientId', 'doctorId', 'confirmedAt'],
   'scheduling.appointment.rescheduled.v1': ['appointmentId', 'patientId', 'doctorId', 'oldStartsAt', 'oldEndsAt', 'newStartsAt', 'newEndsAt', 'branchId', 'changedByUserId'],
@@ -50,6 +54,7 @@ const REQUIRED_DATA: Record<string, string[]> = {
 
 const EXPECTED_PRODUCER: Record<string, string> = {
   'consumer.patient.profile.created.v1': 'CONSUMER_SERVICE',
+  'provider.doctor.account-linked.v1': 'PROVIDER_RESOURCE_SERVICE',
   'provider.doctor.schedule.changed.v1': 'PROVIDER_RESOURCE_SERVICE',
   ...Object.fromEntries(Object.keys(REMINDER_EVENT_QUEUES).filter((key) => key.startsWith('scheduling.') || key.startsWith('queue.')).map((key) => [key, 'SCHEDULING_QUEUE_SERVICE'])),
   'clinical.encounter.published.v1': 'CLINICAL_SERVICE',
@@ -64,11 +69,10 @@ export function validateDomainEvent(routingKey: string, value: unknown, headers?
     throw new Error('unsupported_event');
   }
   const event = value as unknown as DomainEvent;
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if (event.eventType !== routingKey || !uuid.test(String(event.eventId)) ||
+  if (event.eventType !== routingKey || !UUID_PATTERN.test(String(event.eventId)) ||
     typeof event.correlationId !== 'string' || event.correlationId.trim().length === 0 ||
     event.correlationId.length > 128 || /[\r\n]/.test(event.correlationId) ||
-    !uuid.test(String(event.aggregateId)) ||
+    !UUID_PATTERN.test(String(event.aggregateId)) ||
     event.eventVersion !== 1 || !Number.isInteger(event.aggregateVersion) ||
     !Number.isFinite(Date.parse(event.occurredAt)) || event.producer !== EXPECTED_PRODUCER[routingKey] ||
     (event.data !== null && event.data !== undefined && !isRecord(event.data))) {
@@ -83,7 +87,7 @@ export function validateDomainEvent(routingKey: string, value: unknown, headers?
     throw new Error('event_headers_mismatch');
   }
   for (const [key, fieldValue] of Object.entries(event.data ?? {})) {
-    if (key.endsWith('Id') && fieldValue != null && (typeof fieldValue !== 'string' || !uuid.test(fieldValue))) {
+    if (key.endsWith('Id') && fieldValue != null && (typeof fieldValue !== 'string' || !UUID_PATTERN.test(fieldValue))) {
       throw new Error('invalid_event_identifier');
     }
   }

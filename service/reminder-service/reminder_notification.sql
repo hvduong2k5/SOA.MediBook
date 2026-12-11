@@ -149,6 +149,22 @@ CREATE TABLE processed_events (
 );
 CREATE INDEX ix_processed_events_processed_at ON processed_events (processed_at DESC);
 
+-- Read projections of external account links, maintained from
+-- consumer.patient.profile.created.v1 and provider.doctor.account-linked.v1.
+CREATE TABLE patient_account_links (
+    patient_id UUID PRIMARY KEY,
+    user_id    UUID NOT NULL,
+    linked_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE doctor_account_links (
+    doctor_id  UUID PRIMARY KEY,
+    user_id    UUID NOT NULL,
+    linked_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE reminder_event_aggregate_versions (
     aggregate_id UUID PRIMARY KEY,
     event_type VARCHAR(160) NOT NULL,

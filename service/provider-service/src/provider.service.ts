@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { OnApplicationShutdown, OnModuleInit } from "@nestjs/common";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import type { Request } from "express";
 import { DatabaseService } from "./database/database.service.js";
@@ -669,6 +669,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         // service_prices intentionally has no updated_at column in the schema.
       ];
       if (timestamps.includes(resource.table))
+        // Public timestamps use millisecond precision; every write must advance that value.
         sets.push(
           "updated_at=GREATEST(clock_timestamp(), date_trunc('milliseconds', updated_at) + interval '1 millisecond')",
         );
@@ -700,7 +701,46 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       row.branch_ids = serviceBranches ? [...serviceBranches].sort() : before?.branch_ids ?? [];
     }
     await audit(client, resource, before, row, context, body.reason);
+    if (resource.table === "doctors") {
+      await this.enqueueDoctorAccountLinked(client, before, row, context);
+    }
     return row ? project(row, resource, true) : undefined;
+  }
+
+  private async enqueueDoctorAccountLinked(
+    client: PoolClient,
+    before: Row | undefined,
+    row: Row | undefined,
+    context: RequestContext,
+  ) {
+    const previousUserId = before?.user_id ?? null;
+    const nextUserId = row?.user_id ?? null;
+    if (previousUserId === nextUserId) return;
+    const doctorId = (row ?? before)!.doctor_id;
+    const versionRows = await client.query<{ next_version: number }>(
+      `SELECT COALESCE(MAX(aggregate_version), 0) + 1 AS next_version
+       FROM outbox_events WHERE aggregate_type = 'Doctor' AND aggregate_id = $1`,
+      [doctorId],
+    );
+    const aggregateVersion = Number(versionRows.rows[0].next_version);
+    const occurredAt = new Date().toISOString();
+    const payload = {
+      eventId: randomUUID(),
+      eventType: "provider.doctor.account-linked.v1",
+      eventVersion: 1,
+      occurredAt,
+      producer: "PROVIDER_RESOURCE_SERVICE",
+      correlationId: context.correlationId,
+      aggregateId: doctorId,
+      aggregateVersion,
+      data: { doctorId, userId: nextUserId, linkedAt: occurredAt },
+    };
+    await client.query(
+      `INSERT INTO outbox_events(event_id,aggregate_type,aggregate_id,aggregate_version,
+      event_type,routing_key,payload,occurred_at)
+      VALUES($1,'Doctor',$2,$3,'provider.doctor.account-linked.v1','provider.doctor.account-linked.v1',$4,$5)`,
+      [payload.eventId, doctorId, aggregateVersion, payload, occurredAt],
+    );
   }
 
   private async validateRelations(

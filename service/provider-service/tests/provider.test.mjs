@@ -268,6 +268,46 @@ test("demo seed fills the catalog and 14 future days after two runs", async () =
     count(DISTINCT aggregate_id)::int AS schedules FROM outbox_events
     WHERE payload->>'correlationId'='provider-demo-seed' AND payload->'data'->>'changeType'='PUBLISHED'`);
   assert.deepEqual(events, { total: 56, schedules: 56 });
+
+});
+
+test("seed reruns exclude branch and global holidays in the upcoming window", async () => {
+  const holidayDatabase = database + "_holidays";
+  await adminPool.query("CREATE DATABASE " + holidayDatabase);
+  const holidayUrl = new URL(url);
+  holidayUrl.pathname = "/" + holidayDatabase;
+  const holidayPool = new Pool({ connectionString: holidayUrl.toString() });
+  try {
+    const { migrate } = await import("../dist/database/migrate.js");
+    await migrate(holidayPool);
+    const seed = await readFile(new URL("../seeds/demo.sql", import.meta.url), "utf8");
+    await holidayPool.query(seed);
+    await holidayPool.query("DELETE FROM doctor_schedules");
+    await holidayPool.query(`INSERT INTO holidays (branch_id, holiday_date, holiday_name)
+      SELECT branch_id, (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 7, 'Branch holiday test'
+      FROM branches WHERE branch_code='DEMO_BRANCH'
+      UNION ALL
+      SELECT NULL::uuid, (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 10, 'Global holiday test'`);
+    await holidayPool.query(seed);
+    await holidayPool.query(seed);
+    const { rows } = await holidayPool.query(`SELECT
+      (starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+      count(*)::int AS schedules FROM doctor_schedules GROUP BY 1 ORDER BY 1`);
+    assert.deepEqual(rows, Array.from({ length: 14 }, (_, i) => ({
+      day: i + 1, schedules: i + 1 === 7 ? 2 : 4,
+    })).filter(({ day }) => day !== 10));
+    const { rows: [counts] } = await holidayPool.query(`SELECT
+      (SELECT count(*)::int FROM doctor_schedules) AS schedules,
+      (SELECT count(*)::int FROM holidays) AS holidays,
+      (SELECT count(*)::int FROM doctor_schedules s JOIN holidays h
+        ON h.holiday_date=(s.starts_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
+        AND (h.branch_id IS NULL OR h.branch_id=s.branch_id)) AS blocked`);
+    assert.deepEqual(counts, { schedules: 50, holidays: 4, blocked: 0 });
+    await holidayPool.query(await readFile(new URL("./database-smoke.sql", import.meta.url), "utf8"));
+  } finally {
+    await holidayPool.end();
+    await adminPool.query("DROP DATABASE " + holidayDatabase);
+  }
 });
 
 test("credentials require consistent verification and remain internal", async () => {
@@ -449,6 +489,88 @@ test("catalog, doctor, assignment, shift CRUD cover their contract operations", 
   });
 });
 
+test("catalog mutations reject missing reasons, active room dependencies and stale edits", async () => {
+  const params = { branchId: ids.branchId };
+  for (const operation of ["changeBranchStatus", "updateBranch"]) {
+    await call(operation, { status: "INACTIVE" }, { params, status: 422 });
+    await call(operation, { status: "INACTIVE", reason: "   " }, { params, status: 422 });
+    const conflict = await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params, status: 409 });
+    assert.equal(conflict.error.code, "ACTIVE_ROOM_DEPENDENCY");
+  }
+  const roomParams = { roomId: ids.roomId };
+  const { data: before } = await call("getRoom", undefined, { params: roomParams });
+  const headers = { "X-Expected-Updated-At": before.updatedAt };
+  await call("changeRoomStatus", { status: "INACTIVE", reason: "Room maintenance" }, { params: roomParams, headers });
+  const stale = await call("updateRoom", { roomName: "Stale edit" }, { params: roomParams, headers, status: 409 });
+  assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  const { rows: [audit] } = await pool.query(`SELECT actor_user_id, reason, before_data, after_data
+    FROM provider_audit_logs WHERE entity_id=$1 ORDER BY audit_id DESC LIMIT 1`, [ids.roomId]);
+  assert.equal(audit.actor_user_id, userId);
+  assert.equal(audit.reason, "Room maintenance");
+  assert.equal(audit.before_data.status, "ACTIVE");
+  assert.equal(audit.after_data.status, "INACTIVE");
+  await call("changeRoomStatus", { status: "ACTIVE", reason: "Maintenance complete" }, { params: roomParams });
+});
+
+test("catalog deactivation rejects future published schedules without active rooms", async () => {
+  const { data: hospital } = await call("createHospital", {
+    hospitalCode: "SCHEDULE_DEPENDENCY_H", hospitalName: "Schedule dependency hospital",
+  });
+  const { data: branch } = await call("createBranch", {
+    hospitalId: hospital.hospitalId, branchCode: "SCHEDULE_DEPENDENCY_B", branchName: "Schedule dependency branch",
+  });
+  await call("createDoctorAssignment", {
+    doctorId: ids.doctorId, specialtyId: ids.specialtyId, branchId: branch.branchId,
+    validFrom: "2020-01-01",
+  });
+  const startsAt = new Date(Date.now() + 30 * 86400000);
+  startsAt.setUTCHours(1, 0, 0, 0);
+  const { data: schedule } = await call("createDoctorSchedule", {
+    doctorId: ids.doctorId, specialtyId: ids.specialtyId, branchId: branch.branchId,
+    startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 3600000).toISOString(),
+    status: "PUBLISHED",
+  });
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM rooms WHERE branch_id=$1", [branch.branchId])).rows[0].n, 0);
+  const auditCount = async () => (await pool.query(`SELECT count(*)::int AS n FROM provider_audit_logs
+    WHERE entity_id=ANY($1::uuid[])`, [[hospital.hospitalId, branch.branchId]])).rows[0].n;
+  const beforeAudits = await auditCount();
+  const mutations = [
+    ["changeHospitalStatus", { hospitalId: hospital.hospitalId }],
+    ["updateHospital", { hospitalId: hospital.hospitalId }],
+    ["changeBranchStatus", { branchId: branch.branchId }],
+    ["updateBranch", { branchId: branch.branchId }],
+  ];
+  for (const [operation, params] of mutations) {
+    const conflict = await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params, status: 409 });
+    assert.equal(conflict.error.code, "PUBLISHED_SCHEDULE_DEPENDENCY");
+  }
+  assert.equal(await auditCount(), beforeAudits);
+  assert.equal((await call("getHospital", undefined, { params: { hospitalId: hospital.hospitalId } })).data.status, "ACTIVE");
+  assert.equal((await call("getBranch", undefined, { params: { branchId: branch.branchId } })).data.status, "ACTIVE");
+  await call("cancelDoctorSchedule", { reason: "Dependency test complete" }, { params: { scheduleId: schedule.scheduleId } });
+  for (const [operation, params] of mutations) {
+    await call(operation, { status: "INACTIVE", reason: "Maintenance" }, { params });
+  }
+});
+
+test("catalog timestamps advance beyond millisecond versions and reject malformed headers", async () => {
+  const params = { roomId: ids.roomId };
+  await pool.query("UPDATE rooms SET updated_at=date_trunc('milliseconds', now()+interval '1 hour') WHERE room_id=$1", [ids.roomId]);
+  const { data: before } = await call("getRoom", undefined, { params });
+  const { data: after } = await call("updateRoom", { roomName: "Version update" }, {
+    params, headers: { "X-Expected-Updated-At": before.updatedAt },
+  });
+  assert.equal(Date.parse(after.updatedAt) - Date.parse(before.updatedAt), 1);
+  const stale = await call("updateRoom", { roomName: "Lost update" }, {
+    params, headers: { "X-Expected-Updated-At": before.updatedAt }, status: 409,
+  });
+  assert.equal(stale.error.code, "STALE_RESOURCE_VERSION");
+  await call("updateRoom", { roomName: "Invalid header" }, {
+    params, headers: { "X-Expected-Updated-At": "invalid-date" }, status: 400,
+  });
+  assert.equal((await call("getRoom", undefined, { params })).data.roomName, "Version update");
+});
+
 test("doctor assignments reject overlapping creates and updates", async () => {
   const assignment = {
     doctorId: ids.doctorId,
@@ -610,11 +732,24 @@ test("effective period constraints serialize conflicting writes on a fresh DB", 
           SELECT medical_service_id, 100, $1::date FROM medical_services WHERE service_code='CONCURRENT_TEST'`, [start]),
       ];
       for (const write of writes) {
-        const results = await Promise.allSettled([write(first, "2026-01-01"), write(second, "2026-01-02")]);
-        const failed = results.filter(({ status }) => status === "rejected");
-        assert.equal(failed.length, 1);
-        assert.equal(failed[0].reason.code, "23P01");
-        assert.equal(results.find(({ status }) => status === "fulfilled").value.rowCount, 1);
+        let competing;
+        let transactionOpen = false;
+        try {
+          await first.query("BEGIN");
+          transactionOpen = true;
+          const inserted = await write(first, "2026-01-01");
+          assert.equal(inserted.rowCount, 1);
+          // Establish the first uncommitted row before the competing insert to avoid an exclusion-index deadlock.
+          competing = Promise.allSettled([write(second, "2026-01-02")]);
+          await first.query("COMMIT");
+          transactionOpen = false;
+          const [failed] = await competing;
+          assert.equal(failed.status, "rejected");
+          assert.equal(failed.reason.code, "23P01");
+        } finally {
+          if (transactionOpen) await first.query("ROLLBACK");
+          await competing;
+        }
       }
     } finally {
       second.release();
@@ -959,7 +1094,7 @@ test("schedule lifecycle, overlaps, approved leave splitting, availability and a
   });
   await call("listProviderAuditLogs");
   const events = await pool.query(
-    "SELECT payload FROM outbox_events ORDER BY created_at",
+    "SELECT payload FROM outbox_events WHERE event_type = 'provider.doctor.schedule.changed.v1' ORDER BY created_at",
   );
   assert.ok(events.rowCount >= 5);
   for (const { payload } of events.rows) {
@@ -1016,6 +1151,12 @@ test(
         "clinic.events",
         "provider.doctor.schedule.changed.v1",
       );
+      const linkedQueue = await channel.assertQueue("", { exclusive: true });
+      await channel.bindQueue(
+        linkedQueue.queue,
+        "clinic.events",
+        "provider.doctor.account-linked.v1",
+      );
       while (
         (await Promise.all([publisher.tick(), second.tick()])).some(Boolean)
       ) {}
@@ -1023,6 +1164,18 @@ test(
         "SELECT 1 FROM outbox_events WHERE published_at IS NULL",
       );
       assert.equal(pending.rowCount, 0);
+      const linkedMessages = [];
+      let linkedMessage;
+      while ((linkedMessage = await channel.get(linkedQueue.queue, { noAck: false }))) {
+        linkedMessages.push(JSON.parse(linkedMessage.content.toString()));
+        channel.ack(linkedMessage);
+      }
+      assert.ok(linkedMessages.length >= 1);
+      assert.ok(
+        linkedMessages.every(
+          (message) => message.eventType === "provider.doctor.account-linked.v1",
+        ),
+      );
       const messages = [];
       let message;
       while ((message = await channel.get(queue.queue, { noAck: false }))) {

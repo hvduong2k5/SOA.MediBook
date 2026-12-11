@@ -122,6 +122,25 @@ Copy-Item .env.example .env
 Để chạy ứng dụng NestJS, nạp seed và kiểm thử dữ liệu mẫu của Provider, xem
 [README Provider Service](service/provider-service/readme.md). Mỗi service có thể chọn stack riêng và tích hợp qua các hợp đồng chung. [Quyết định về runtime Provider](docs/adr/0001-provider-service-runtime.md)
 
+### RabbitMQ dùng chung cho local dev
+
+Một broker RabbitMQ cho toàn bộ service, đúng khai báo trong
+`api-contract/event-api.yaml` (exchange `clinic.events`, cổng AMQP `5672`):
+
+```powershell
+# 1. Dựng broker (đọc RABBITMQ_DEFAULT_USER/PASS, BROKER_PORT từ .env)
+docker compose -f compose.broker.yaml up -d --wait
+
+# 2. Kiểm tra nhanh: publish/consume thử một event qua management API
+node scripts/broker-smoke.mjs
+```
+
+- Management UI: `http://localhost:15672` (đăng nhập bằng `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` trong `.env`).
+- Compose chỉ provision exchange durable (`clinic.events`, `clinic.realtime`, `reminder.retry.return`, `reminder.dlx`) từ `deploy/broker/definitions.json`. Queue do từng service tự khai báo khi khởi động với argument riêng — không khai báo queue trong compose để tránh `PRECONDITION_FAILED`.
+- Chạy service với `.env` đã trỏ về `localhost:5672` là đủ; không cần sửa code. Smoke test cần Reminder đã chạy ít nhất một lần để queue `q.notification.patient-profile-created` tồn tại.
+- Broker riêng trong `service/provider-service/compose.events.yaml` (cổng `56739`) và `service/reminder-service/docker-compose.yml` (cổng `5673`) chỉ dùng cho integration test isolated, không phải broker chung.
+- Reset sạch: `docker compose -f compose.broker.yaml down -v` rồi `up -d --wait` lại.
+
 ## 8. Tài liệu
 
 - [API contract](api-contract/api-contract.yaml)

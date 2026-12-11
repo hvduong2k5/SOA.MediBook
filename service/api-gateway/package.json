@@ -1,0 +1,8 @@
+{
+  "name": "@medibook/api-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": { "build": "tsc -p tsconfig.json", "start": "node dist/main.js", "dev": "ts-node src/main.ts", "test": "node -r ts-node/register --test test/*.test.js" },
+  "dependencies": { "express": "^5.1.0", "http-proxy": "^1.18.1", "jose": "^6.2.18" },
+  "devDependencies": { "@types/express": "^5.0.6", "@types/http-proxy": "^1.17.16", "@types/node": "^24.10.0", "ts-node": "^10.9.2", "typescript": "^5.9.3" }
+}

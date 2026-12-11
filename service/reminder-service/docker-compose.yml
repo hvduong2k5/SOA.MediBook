@@ -1,3 +1,5 @@
+# TEST-ONLY stack cho integration test isolated của Reminder (broker cổng 5673).
+# Broker chung cho local dev nằm ở root: compose.broker.yaml (issue #208).
 services:
   postgres:
     image: postgres:16-alpine

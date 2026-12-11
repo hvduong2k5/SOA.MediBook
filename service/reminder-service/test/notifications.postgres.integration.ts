@@ -33,7 +33,12 @@ before(async () => {
   app.useGlobalFilters(new ProblemDetailsFilter());
   await app.listen(0, '127.0.0.1');
   dataSource = app.get(DataSource);
-  authToken = await new SignJWT({ permissions: ['notification.read.self', 'notification.preference.manage.self', 'channel.manage', 'template.manage'], dataScopes: ['SELF', 'GLOBAL'] })
+  authToken = await new SignJWT({ grants: [
+    { permission: 'notification.read.self', scope: 'SELF' },
+    { permission: 'notification.preference.manage.self', scope: 'SELF' },
+    { permission: 'channel.manage', scope: 'GLOBAL' },
+    { permission: 'template.manage', scope: 'GLOBAL' },
+  ] })
     .setProtectedHeader({ alg: 'HS256' }).setIssuer(process.env.REMINDER_JWT_ISSUER!).setAudience(process.env.REMINDER_JWT_AUDIENCE!)
     .setSubject(userId).setExpirationTime('5m').sign(signingKey);
 });

@@ -23,7 +23,7 @@ servers:
       - rabbitmqUserPassword: []
 channels:
   consumer.patient.profile.created.v1:
-    description: 'Routing key `consumer.patient.profile.created.v1`. Publisher: Consumer Service. Trigger: Hồ sơ bệnh nhân được tạo và liên kết thành công với tài khoản IAM. Consumers: Reminder & Notification Service.'
+    description: 'Routing key `consumer.patient.profile.created.v1`. Publisher: Consumer Service. Trigger: Hồ sơ bệnh nhân được tạo và liên kết thành công với tài khoản IAM. Consumers: Reminder & Notification Service; Identity & Access Service.'
     bindings:
       amqp:
         is: routingKey
@@ -47,14 +47,16 @@ channels:
     x-producer-service: Consumer Service
     x-consumer-services:
       - Reminder & Notification Service
+      - identity-service
     x-consumer-queues:
       - q.notification.patient-profile-created
+      - q.identity.patient-profile-created
     x-delivery-guarantee: at-least-once
     x-idempotency: eventId; consumer lưu inbox/processed event trước khi ACK.
     subscribe:
       operationId: consumePatientProfileCreated
       summary: Consume consumer.patient.profile.created.v1
-      description: 'Consumer queues: q.notification.patient-profile-created. Each subscriber must use an independent durable queue for fan-out delivery.'
+      description: 'Consumer queues: q.notification.patient-profile-created and q.identity.patient-profile-created. Each subscriber must use an independent durable queue for fan-out delivery.'
       message:
         $ref: '#/components/messages/PatientProfileCreated'
       bindings:
@@ -97,6 +99,44 @@ channels:
       description: 'Consumer queues: q.scheduling.doctor-schedule-changed. Each subscriber must use an independent durable queue for fan-out delivery.'
       message:
         $ref: '#/components/messages/DoctorScheduleChanged'
+      bindings:
+        amqp:
+          ack: true
+  provider.doctor.account-linked.v1:
+    description: 'Routing key `provider.doctor.account-linked.v1`. Publisher: Provider / Resource Service. Trigger: Bác sĩ được liên kết, đổi liên kết hoặc gỡ liên kết với tài khoản IAM. Consumers: Reminder & Notification Service.'
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: clinic.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+    publish:
+      operationId: publishDoctorAccountLinked
+      summary: Publish provider.doctor.account-linked.v1
+      description: Đồng bộ liên kết tài khoản IAM của bác sĩ để Reminder phân giải người nhận thông báo.
+      message:
+        $ref: '#/components/messages/DoctorAccountLinked'
+      bindings:
+        amqp:
+          deliveryMode: 2
+          mandatory: true
+          timestamp: true
+    x-producer-service: Provider / Resource Service
+    x-consumer-services:
+      - Reminder & Notification Service
+    x-consumer-queues:
+      - q.reminder.doctor-account-linked
+    x-delivery-guarantee: at-least-once
+    x-idempotency: eventId; consumer lưu inbox/processed event trước khi ACK.
+    subscribe:
+      operationId: consumeDoctorAccountLinked
+      summary: Consume provider.doctor.account-linked.v1
+      description: 'Consumer queues: q.reminder.doctor-account-linked. Each subscriber must use an independent durable queue for fan-out delivery.'
+      message:
+        $ref: '#/components/messages/DoctorAccountLinked'
       bindings:
         amqp:
           ack: true
@@ -720,9 +760,46 @@ components:
             aggregateVersion: 1
             data:
               patientId: 00000000-0000-4000-8000-000000000010
-              userId: 00000000-0000-4000-8000-000000000010
+              userId: 00000000-0000-4000-8000-000000000011
               profileCreatedAt: '2026-11-21T09:00:00Z'
               profileStatus: ACTIVE
+    DoctorAccountLinked:
+      name: DoctorAccountLinked
+      title: provider.doctor.account-linked.v1
+      summary: Bác sĩ được liên kết, đổi liên kết hoặc gỡ liên kết với tài khoản IAM.
+      contentType: application/json
+      headers:
+        type: object
+        properties:
+          x-event-id:
+            type: string
+            format: uuid
+          x-correlation-id:
+            type: string
+          content-type:
+            type: string
+            enum:
+              - application/json
+        required:
+          - x-event-id
+          - x-correlation-id
+      payload:
+        $ref: '#/components/schemas/DoctorAccountLinkedEvent'
+      examples:
+        - name: DoctorAccountLinkedExample
+          payload:
+            eventId: 00000000-0000-4000-8000-000000000001
+            eventType: provider.doctor.account-linked.v1
+            eventVersion: 1
+            occurredAt: '2026-11-20T09:00:00Z'
+            producer: PROVIDER_RESOURCE_SERVICE
+            correlationId: 00000000-0000-4000-8000-000000000002
+            aggregateId: 00000000-0000-4000-8000-000000000003
+            aggregateVersion: 1
+            data:
+              doctorId: 00000000-0000-4000-8000-000000000010
+              userId: 00000000-0000-4000-8000-000000000011
+              linkedAt: '2026-11-21T09:00:00Z'
     DoctorScheduleChanged:
       name: DoctorScheduleChanged
       title: provider.doctor.schedule.changed.v1
@@ -1471,6 +1548,51 @@ components:
             - CONSUMER_SERVICE
           data:
             $ref: '#/components/schemas/PatientProfileCreatedData'
+        required:
+        - eventType
+        - eventVersion
+        - producer
+        - data
+    DoctorAccountLinkedData:
+      type: object
+      additionalProperties: false
+      properties:
+        doctorId:
+          type: string
+          description: ID hồ sơ bác sĩ
+          format: uuid
+        userId:
+          type:
+          - string
+          - 'null'
+          description: ID tài khoản IAM liên kết; null khi bác sĩ bị gỡ liên kết
+          format: uuid
+        linkedAt:
+          type: string
+          description: Thời điểm thay đổi liên kết
+          format: date-time
+      required:
+      - doctorId
+      - linkedAt
+    DoctorAccountLinkedEvent:
+      allOf:
+      - $ref: '#/components/schemas/EventEnvelopeBase'
+      - type: object
+        properties:
+          eventType:
+            type: string
+            enum:
+            - provider.doctor.account-linked.v1
+          eventVersion:
+            type: integer
+            enum:
+            - 1
+          producer:
+            type: string
+            enum:
+            - PROVIDER_RESOURCE_SERVICE
+          data:
+            $ref: '#/components/schemas/DoctorAccountLinkedData'
         required:
         - eventType
         - eventVersion

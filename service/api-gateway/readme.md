@@ -1,88 +1,65 @@
-# api-gateway
+# API Gateway
 
-> Trạng thái: 🚧 Khung - chưa triển khai
-> Vai trò: cửa ngõ duy nhất của toàn bộ API MediBook
-> Health check: `/health`. Đường dẫn nghiệp vụ theo OpenAPI.
+## Client rate limiting
 
-## 1. Trách nhiệm
+The Gateway applies a fixed-window limit to routed API requests per client address. The default is 120 requests per 60 seconds. Configure it with `GATEWAY_RATE_LIMIT_MAX_REQUESTS` and `GATEWAY_RATE_LIMIT_WINDOW_MS`. A limit response is Problem Details with code `RATE_LIMITED`, `Retry-After`, and `RateLimit-*` headers.
 
-- Là điểm vào duy nhất cho web/mobile; terminate TLS khi triển khai.
-- Routing request tới đúng service theo prefix.
-- Xác thực Bearer JWT (kiểm tra chữ ký qua JWKS của `identity-service`), gắn thông tin
-  chủ thể (`sub`, `roles`) vào header nội bộ cho downstream.
-- Rate limit theo user/IP và theo route nhạy cảm (login, đặt lịch).
-- CORS cho domain web được cấu hình.
-- Sinh/truyền `X-Correlation-Id`, ghi access log, metrics, tracing.
-- Chuẩn hoá lỗi hạ tầng (401, 429, 502/503/504) theo Problem Details.
-- Có thể aggregate/BFF cho một số màn hình frontend nếu thực sự cần; mặc định không.
+When the Gateway is behind a trusted reverse proxy, set `GATEWAY_TRUST_PROXY=true` to use the first `X-Forwarded-For` address. Leave it disabled when clients connect directly. Counters are held per Gateway process.
 
-## 2. Không thuộc trách nhiệm
+API Gateway là điểm vào HTTP cho các service MediBook. Gateway định tuyến theo `api-contract/api-contract.yaml`, kiểm tra JWT cho route cần xác thực, kiểm tra trạng thái session với Identity và chuyển tiếp correlation ID.
 
-- Không chứa quy tắc nghiệp vụ (giá, trạng thái lịch hẹn, quyền theo resource...).
-- Không lưu dữ liệu nghiệp vụ hoặc database riêng.
-- Không thay thế phân quyền chi tiết của service sở hữu tài nguyên.
+## Định tuyến
 
-## 3. Bảng route dự kiến
+| Nhóm endpoint | Service đích |
+| --- | --- |
+| `/api/v1/auth`, `/api/v1/admin/{users,roles,permissions,data-scopes,sessions,identity-audit-logs}`, `/.well-known/jwks.json` | Identity |
+| `/api/v1/patients`, `/api/v1/statistics/patients` | Consumer |
+| `/api/v1/provider` | Provider |
 
-| Prefix | Service đích | Ghi chú xác thực |
-| --- | --- | --- |
-| `/health` | Gateway | Public |
-| `/v1/identity/*` | `identity-service` | Public cho register/login/refresh; còn lại yêu cầu token |
-| `/v1/consumers/*` | `consumer-service` | Yêu cầu token |
-| `/api/v1/provider/*` | `provider-service` | Gateway tra `security` theo từng operation. Route `/resources/availability` dùng service JWT trong mạng nội bộ. Provider kiểm tra permission và data scope. |
-| `/v1/availability/*` | `scheduling-service` | Yêu cầu token |
-| `/v1/appointments/*` | `scheduling-service` | Yêu cầu token |
-| `/v1/clinical/*` | `clinical-service` | Yêu cầu token + role phù hợp |
-| `/v1/reminders/*` | `reminder-service` | Yêu cầu token |
+Các endpoint đánh dấu `x-internal-only` trong contract (ví dụ introspect của Identity và tra cứu tài khoản nội bộ) không được định tuyến qua Gateway công khai; service gọi trực tiếp theo URL nội bộ.
+| `/api/v1/appointments`, `/api/v1/affected-appointments`, `/api/v1/slots`, `/api/v1/slot-reservations`, `/api/v1/queue-tickets`, `/api/v1/check-ins`, `/api/v1/walk-ins`, `/api/v1/queue-transfer-histories`, `/api/v1/statistics` (trừ thống kê Consumer và Clinical) | Scheduling |
+| `/api/v1/clinical`, `/api/v1/statistics/clinical` | Clinical |
+| `/api/v1/notifications`, `/api/v1/notification-preferences`, `/api/v1/admin/reminder`, `/api/v1/admin/notification-*`, `/api/v1/realtime` | Reminder & Notification |
 
-## 4. Hành vi lỗi tại Gateway
+Mọi path công khai trong OpenAPI contract được kiểm tra có route tương ứng trong test Gateway. Các route có cùng tiền tố được so khớp theo ranh giới segment để tránh nhận nhầm những path gần giống.
 
-| Tình huống | Status | Ghi chú |
-| --- | --- | --- |
-| Route không tồn tại | `404` | Problem Details |
-| Thiếu/sai/hết hạn token | `401` | Kèm `WWW-Authenticate` |
-| Vượt rate limit | `429` | Kèm `Retry-After`, `X-RateLimit-*` |
-| Downstream timeout | `504` | Không retry mù với POST |
-| Circuit open / service down | `503` | Kèm `Retry-After` |
-| Downstream trả response sai định dạng | `502` | Log kèm correlation id |
-| Lỗi không xác định | `500` | Không lộ stack trace |
+## Xác thực và proxy
 
-## 5. Cấu hình
+- JWKS, đăng ký, đăng nhập, refresh, danh mục Provider công khai và tra cứu slot còn trống được mở theo cấu hình trong `src/main.ts`.
+- Route còn lại yêu cầu Bearer JWT hợp lệ theo issuer, audience và JWKS đã cấu hình; Gateway kiểm tra session còn hiệu lực qua endpoint nội bộ của Identity.
+- Gateway xóa các header danh tính do client tự gửi trước khi proxy.
+- Request thông thường có timeout proxy 10 giây. SSE `GET /api/v1/realtime/stream` không đặt timeout proxy và trả header `X-Accel-Buffering: no`, `Cache-Control: no-cache` để hỗ trợ stream liên tục.
+- Lỗi downstream được trả về dưới dạng Problem Details với correlation ID.
 
-| Biến môi trường | Mô tả |
+## Cấu hình
+
+Các URL service có giá trị mặc định cho môi trường local; có thể ghi đè bằng biến môi trường. JWT bắt buộc cấu hình:
+
+| Biến | Mô tả |
 | --- | --- |
 | `GATEWAY_PORT` | Cổng lắng nghe, mặc định `8080` |
-| `IDENTITY_SERVICE_URL` | URL nội bộ `identity-service` |
-| `CONSUMER_SERVICE_URL` | URL nội bộ `consumer-service` |
-| `PROVIDER_SERVICE_URL` | URL nội bộ `provider-service` |
-| `SCHEDULING_SERVICE_URL` | URL nội bộ `scheduling-service` |
-| `CLINICAL_SERVICE_URL` | URL nội bộ `clinical-service` |
-| `REMINDER_SERVICE_URL` | URL nội bộ `reminder-service` |
-| `JWT_ISSUER` / `JWT_AUDIENCE` | Kiểm tra token |
-| `JWT_JWKS_URL` | Nguồn public key của identity-service |
-| `LOG_LEVEL` | Mức log |
+| `GATEWAY_RATE_LIMIT_MAX_REQUESTS` | Requests per client per window, default `120` |
+| `GATEWAY_RATE_LIMIT_WINDOW_MS` | Rate limit window in milliseconds, default `60000` |
+| `GATEWAY_TRUST_PROXY` | Set `true` only behind a trusted proxy to read `X-Forwarded-For` |
+| `IDENTITY_SERVICE_URL` | URL Identity, mặc định `http://localhost:8081` |
+| `CONSUMER_SERVICE_URL` | URL Consumer, mặc định `http://localhost:8082` |
+| `PROVIDER_SERVICE_URL` | URL Provider, mặc định `http://localhost:8083` |
+| `SCHEDULING_SERVICE_URL` | URL Scheduling, mặc định `http://localhost:8084` |
+| `CLINICAL_SERVICE_URL` | URL Clinical, mặc định `http://localhost:8085` |
+| `REMINDER_SERVICE_URL` | URL Reminder, mặc định `http://localhost:8086` |
+| `JWT_ISSUER` | Issuer mong đợi trong JWT |
+| `JWT_AUDIENCE` | Audience mong đợi trong JWT |
+| `JWT_JWKS_URL` | URL JWKS của Identity; phải dùng HTTPS trong production |
+| `IDENTITY_INTROSPECTION_TOKEN` | Token nội bộ dùng để kiểm tra session tại Identity |
 
-Giá trị mẫu nằm trong `.env.example` ở root repo.
+Mẫu biến môi trường nằm trong [`.env.example`](.env.example).
 
-## 6. Phụ thuộc
+## Chạy và kiểm tra
 
-- `identity-service`: JWKS và thông tin vai trò.
-- Tất cả service downstream: health check và routing.
+```bash
+npm ci
+npm run build
+npm test
+```
 
-## 7. Hợp đồng & kiểm thử
-
-- Contract: [`api-contract.yaml`](../../api-contract/api-contract.yaml), tag `Platform`.
-- Ma trận: [`matrix-api.md`](../../api-contract/matrix-api.md), mục 4.
-- Realtime: [`realtime-contract.md`](../../api-contract/realtime-contract.md), SSE routing qua Gateway.
-- Event: [`event-api.yaml`](../../api-contract/event-api.yaml), API Gateway route stream đến Reminder & Notification Service.
-- Ma trận event: [`event-matrix.md`](../../api-contract/event-matrix.md), Gateway không publish event nghiệp vụ.
-- Phạm vi demo: [`demo-scope.md`](../../demo-scope.md), các route cần kiểm tra permission + data scope.
-
-## 8. Việc cần làm
-
-- [ ] Chọn tech stack (ASP.NET Core / Node / Go...) và scaffold.
-- [ ] Chốt cơ chế service-to-service auth (mTLS hoặc client credentials).
-- [ ] Chốt rate limit store (Redis) và chính sách theo route.
-- [ ] Thiết lập health check tổng hợp và readiness probe.
-- [ ] Viết Dockerfile + cấu hình local.
-- [ ] Xác định route cần bảo vệ theo permission + data scope theo demo-scope.md.
+Workflow `gateway-ci.yml` chạy build và test khi Gateway hoặc API contract thay đổi.

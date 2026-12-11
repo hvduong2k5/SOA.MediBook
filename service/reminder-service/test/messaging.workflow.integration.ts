@@ -12,13 +12,17 @@ import { AppModule } from '../src/app.module';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
 
 const userId = randomUUID();
+const patientId = randomUUID();
 const appointmentId = randomUUID();
 const eventId = randomUUID();
 const correlationId = randomUUID();
 const branchId = randomUUID();
 const doctorId = randomUUID();
 const signingKey = new TextEncoder().encode('local-rabbit-integration-secret-at-least-32-bytes');
-const rabbitUrl = 'amqp://guest:guest@localhost:5673';
+const rabbitUrl = process.env.REMINDER_TEST_RABBITMQ_URL ?? 'amqp://guest:guest@localhost:5673';
+const rabbitManagementUrl = process.env.REMINDER_TEST_RABBITMQ_MANAGEMENT_URL ?? 'http://localhost:15673';
+const rabbitManagementUser = process.env.REMINDER_TEST_RABBITMQ_USER ?? 'guest';
+const rabbitManagementPassword = process.env.REMINDER_TEST_RABBITMQ_PASSWORD ?? 'guest';
 let app: Awaited<ReturnType<typeof NestFactory.create>> | undefined;
 let dataSource: DataSource;
 let connection: Awaited<ReturnType<typeof amqp.connect>> | undefined;
@@ -51,15 +55,19 @@ before(async () => {
   const address = app.getHttpServer().address() as AddressInfo;
   baseUrl = `http://127.0.0.1:${address.port}`;
   dataSource = app.get(DataSource);
+  await dataSource.query(
+    'INSERT INTO patient_account_links (patient_id, user_id) VALUES ($1, $2) ON CONFLICT (patient_id) DO UPDATE SET user_id = EXCLUDED.user_id',
+    [patientId, userId],
+  );
   assert.equal(app.get(ConfigService).get<string>('REMINDER_RABBITMQ_ENABLED'), 'true');
 
   connection = await amqp.connect(rabbitUrl);
   publisher = await connection.createConfirmChannel();
   await publisher.assertExchange('clinic.events', 'topic', { durable: true });
   await waitFor(async () => {
-    const authorization = `Basic ${Buffer.from('guest:guest').toString('base64')}`;
-    const queue = await fetch('http://localhost:15673/api/queues/%2F/q.reminder.appointment-created', { headers: { authorization } });
-    const exchange = await fetch('http://localhost:15673/api/exchanges/%2F/clinic.realtime', { headers: { authorization } });
+    const authorization = `Basic ${Buffer.from(`${rabbitManagementUser}:${rabbitManagementPassword}`).toString('base64')}`;
+    const queue = await fetch(`${rabbitManagementUrl}/api/queues/%2F/q.reminder.appointment-created`, { headers: { authorization } });
+    const exchange = await fetch(`${rabbitManagementUrl}/api/exchanges/%2F/clinic.realtime`, { headers: { authorization } });
     return queue.ok && exchange.ok;
   }, 'Reminder Service RabbitMQ queues and realtime exchange');
 });
@@ -70,6 +78,7 @@ after(async () => {
     await dataSource.query('DELETE FROM reminder_jobs WHERE source_event_id = $1', [eventId]);
     await dataSource.query("DELETE FROM processed_events WHERE consumer_name = 'reminder-service' AND event_id = $1", [eventId]);
     await dataSource.query('DELETE FROM reminder_event_aggregate_versions WHERE aggregate_id = $1', [appointmentId]);
+    await dataSource.query('DELETE FROM patient_account_links WHERE patient_id = $1', [patientId]);
   }
   await publisher?.close().catch(() => undefined);
   await connection?.close().catch(() => undefined);
@@ -78,8 +87,12 @@ after(async () => {
 
 test('RabbitMQ duplicate events persist once and reach the authorized SSE client and REST inbox', async () => {
   const token = await new SignJWT({
-    permissions: ['realtime.patient.subscribe', 'notification.read.self', 'appointment.read.self'],
-    dataScopes: ['SELF'], patientId: userId,
+    grants: [
+      { permission: 'realtime.patient.subscribe', scope: 'SELF' },
+      { permission: 'notification.read.self', scope: 'SELF' },
+      { permission: 'appointment.read.self', scope: 'SELF' },
+    ],
+    patientId: userId,
   }).setProtectedHeader({ alg: 'HS256' })
     .setIssuer(process.env.REMINDER_JWT_ISSUER!)
     .setAudience(process.env.REMINDER_JWT_AUDIENCE!)
@@ -100,7 +113,7 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
     occurredAt: new Date().toISOString(), producer: 'SCHEDULING_QUEUE_SERVICE', correlationId,
     aggregateId: appointmentId, aggregateVersion: 1,
     data: {
-      appointmentId, patientId: userId, doctorId, specialtyId: randomUUID(), branchId,
+      appointmentId, patientId, doctorId, specialtyId: randomUUID(), branchId,
       startsAt, endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(),
       timezone: 'Asia/Ho_Chi_Minh', bookingSource: 'WEB', appointmentStatus: 'CONFIRMED',
       privateContact: 'must-not-appear-in-sse-or-logs',
@@ -121,6 +134,8 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
     const rows = await dataSource.query('SELECT COUNT(*)::int AS count FROM notifications WHERE source_event_id = $1', [eventId]);
     return rows[0]?.count === 1;
   }, 'one persisted notification for three copies of the same event');
+  const persisted = await dataSource.query('SELECT recipient_user_id FROM notifications WHERE source_event_id = $1', [eventId]);
+  assert.equal(persisted[0]?.recipient_user_id, userId, 'notifications target the linked IAM account, not the patient profile');
 
   let eventFrame = '';
   await waitFor(async () => {

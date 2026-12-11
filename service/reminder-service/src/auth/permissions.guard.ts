@@ -10,10 +10,12 @@ export class PermissionsGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const required = this.reflector.getAllAndOverride<string>(REQUIRED_PERMISSION, [context.getHandler(), context.getClass()]);
     const principal = context.switchToHttp().getRequest<Request & { user?: Principal }>().user;
-    if (!principal || !required || !principal.permissions.includes(required)) {
+    const grants = principal?.grants ?? [];
+    if (!principal || !required || !grants.some((grant) => grant.permission === required)) {
       throw new ForbiddenException({ code: 'PERMISSION_DENIED', message: 'The required permission is missing.' });
     }
-    if (['channel.manage', 'template.manage'].includes(required) && !principal.dataScopes.some((scope) => ['GLOBAL', 'REQUIRED'].includes(scope))) {
+    if (['channel.manage', 'template.manage', 'reminder.monitor.read', 'notification.audit.read'].includes(required) &&
+      !grants.some((grant) => grant.permission === required && grant.scope === 'GLOBAL')) {
       throw new ForbiddenException({ code: 'DATA_SCOPE_DENIED', message: 'The required administrative data scope is missing.' });
     }
     return true;

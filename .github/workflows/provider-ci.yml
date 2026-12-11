@@ -46,7 +46,7 @@ jobs:
           --health-retries 20
 
       rabbitmq:
-        image: rabbitmq:3
+        image: rabbitmq:4-management-alpine
         ports:
           - 5672:5672
         options: >-

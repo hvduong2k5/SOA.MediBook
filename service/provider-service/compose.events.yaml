@@ -1,3 +1,5 @@
+# TEST-ONLY broker cho integration test isolated của Provider (cổng 56739).
+# Broker chung cho local dev nằm ở root: compose.broker.yaml (issue #208).
 services:
   broker:
     image: rabbitmq:4-alpine
