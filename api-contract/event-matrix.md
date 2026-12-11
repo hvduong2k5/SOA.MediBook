@@ -16,6 +16,8 @@
 
 ## 2. Danh sách sự kiện toàn hệ thống
 
+Provider bổ sung `provider.doctor.credential.verified.v1` khi admin duyệt VERIFIED một revision chứng chỉ. Chỉ có doctorId, credentialId, credentialVersion, verificationId; không chứa số chứng chỉ, userId, tài liệu hoặc signed URL. Lịch sử, trạng thái, audit và outbox commit cùng transaction; retry/DLQ giữ eventId. Đây là event publish-only cho luồng chứng chỉ, chưa bật consumer/cấp quyền nhận lịch trong v1 theo [ADR chứng chỉ](../docs/adr/0002-provider-professional-credentials.md). Nếu dùng ngoài DB, hạ tầng phải bind queue trước; chưa có consumer thì event có thể chờ retry/DLQ, không được coi là đã cấp quyền ở Scheduling/IAM.
+
 | # | Event / Routing key | Publisher (nguồn chuẩn) | Consumer / Queue | Trigger phát | Mục đích xử lý | Idempotency key |
 |---:|---|---|---|---|---|---|
 | 1 | `consumer.patient.profile.created.v1` | Consumer Service | Reminder & Notification Service<br>`q.notification.patient-profile-created` | Hồ sơ bệnh nhân được tạo và liên kết thành công với tài khoản IAM. | Gửi thông báo chào mừng/xác nhận hồ sơ nếu chính sách bật; không gửi dữ liệu hồ sơ nhạy cảm. | eventId; consumer lưu inbox/processed event trước khi ACK. |

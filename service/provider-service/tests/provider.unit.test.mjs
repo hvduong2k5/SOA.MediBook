@@ -135,9 +135,11 @@ describe("BUG-2: extractResourceId", () => {
     assert.equal(id, "assign-right");
   });
 
-  it("resolves the path parameter for every OpenAPI provider operation that has one", () => {
+  it("resolves the path parameter for every generic Provider resource operation that has one", () => {
     for (const [path, verbs] of Object.entries(contract.paths)) {
       if (!path.startsWith("/api/v1/provider/")) continue;
+      // Credentials use a dedicated controller/service with separate parent/document IDs.
+      if (path.startsWith("/api/v1/provider/credentials")) continue;
       const group = path.split("/")[4];
       const resource =
         group === "resources" ? resources["doctor-schedules"] : resources[group];

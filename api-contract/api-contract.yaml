@@ -19124,6 +19124,432 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/provider/credentials:
+    get:
+      operationId: listCredentials
+      summary: Liệt kê chứng chỉ trong quyền sở hữu
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.read.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 200 data=[]
+      parameters:
+        - &a12
+          in: query
+          name: page
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - &a13
+          in: query
+          name: size
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: doctorId
+          required: false
+          schema: &a10
+            type: string
+            format: uuid
+        - in: query
+          name: verificationStatus
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - VERIFIED
+              - REJECTED
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedCredential"
+        "400": &a1
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401": &a2
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403": &a3
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404": &a4
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409": &a5
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422": &a6
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429": &a7
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500": &a8
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503": &a9
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+    post:
+      operationId: createCredential
+      summary: Nộp chứng chỉ mới
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.update.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: true
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderIdempotencyKey"
+      responses:
+        "201":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCredentialRequest"
+  /api/v1/provider/credentials/{credentialId}:
+    get:
+      operationId: getCredential
+      summary: Đọc chứng chỉ riêng tư
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.read.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - &a11
+          in: path
+          name: credentialId
+          required: true
+          schema: *a10
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+    patch:
+      operationId: updateCredential
+      summary: Sửa metadata, đưa chứng chỉ về PENDING
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.update.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchCredentialRequest"
+  /api/v1/provider/credentials/{credentialId}/verify:
+    post:
+      operationId: verifyCredential
+      summary: Admin duyệt hoặc từ chối chứng chỉ
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - doctor.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: true
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+        - $ref: "#/components/parameters/ProviderIdempotencyKey"
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyCredentialRequest"
+  /api/v1/provider/credentials/{credentialId}/verifications:
+    get:
+      operationId: listCredentialVerifications
+      summary: Đọc lịch sử quyết định xác minh
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.read.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 200 data=[]
+      parameters:
+        - *a11
+        - *a12
+        - *a13
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedCredentialVerification"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+  /api/v1/provider/credentials/{credentialId}/document-uploads:
+    post:
+      operationId: createCredentialDocumentUpload
+      summary: Xin URL upload riêng tư trong 5 phút
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.update.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: true
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+        - $ref: "#/components/parameters/ProviderIdempotencyKey"
+      responses:
+        "201":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialDocumentUploadEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialDocumentUploadRequest"
+  /api/v1/provider/credentials/{credentialId}/documents/{documentId}/complete:
+    post:
+      operationId: completeCredentialDocument
+      summary: Kiểm tra và gắn version tài liệu đã upload
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.update.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: true
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+        - in: path
+          name: documentId
+          required: true
+          schema: *a10
+        - $ref: "#/components/parameters/ProviderIdempotencyKey"
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteCredentialDocumentRequest"
+  /api/v1/provider/credentials/{credentialId}/documents/{documentId}/download:
+    get:
+      operationId: getCredentialDocumentDownload
+      summary: Cấp URL tải đúng version tài liệu, thời hạn 60 giây
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.read.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+        - in: path
+          name: documentId
+          required: true
+          schema: *a10
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialDocumentDownloadEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
 components:
   securitySchemes:
     bearerAuth:
@@ -21355,19 +21781,294 @@ components:
     Credential:
       type: object
       additionalProperties: false
-      description: Schema nội bộ cho bảng credentials theo issue #17/#18; chưa có API quản lý hoặc xác minh chứng chỉ và không nằm trong 67 operation Provider. Danh mục công khai không trả thông tin này.
-      required: [credentialId, doctorId, credentialType, credentialNumber, issuer, issuedAt, verificationStatus]
       properties:
-        credentialId: { type: string, format: uuid }
-        doctorId: { type: string, format: uuid }
-        credentialType: { type: string, maxLength: 80 }
-        credentialNumber: { type: string, maxLength: 100 }
-        issuer: { type: string, maxLength: 200 }
-        issuedAt: { type: string, format: date }
-        expiresAt: { type: string, format: date }
-        verificationStatus: { type: string, enum: [PENDING, VERIFIED, REJECTED] }
-        verifiedByUserId: { type: string, format: uuid }
-        verifiedAt: { type: string, format: date-time }
+        credentialId: &a1
+          type: string
+          format: uuid
+        doctorId: *a1
+        credentialType: &a5
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: \S
+        credentialNumber: &a6
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+        issuer: &a7
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+        issuedAt: &a8
+          type: string
+          format: date
+        expiresAt: &a9
+          type:
+            - string
+            - "null"
+          format: date
+        verificationStatus:
+          type: string
+          enum:
+            - PENDING
+            - VERIFIED
+            - REJECTED
+        verifiedByUserId: &a2
+          type:
+            - string
+            - "null"
+          format: uuid
+        verifiedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        credentialVersion: &a4
+          type: integer
+          minimum: 1
+        activeDocumentId: *a2
+        createdAt: &a3
+          type: string
+          format: date-time
+        updatedAt: *a3
+      required:
+        - credentialId
+        - doctorId
+        - credentialType
+        - credentialNumber
+        - issuer
+        - issuedAt
+        - expiresAt
+        - verificationStatus
+        - verifiedByUserId
+        - verifiedAt
+        - credentialVersion
+        - activeDocumentId
+        - createdAt
+        - updatedAt
+      description: Chứng chỉ hành nghề riêng tư; chỉ chủ sở hữu có permission SELF hoặc admin doctor.manage/GLOBAL được đọc. Public Doctor DTO không chứa chứng chỉ.
+    CredentialVerification:
+      type: object
+      additionalProperties: false
+      properties:
+        verificationId: *a1
+        credentialId: *a1
+        credentialVersion: *a4
+        decision:
+          type: string
+          enum:
+            - VERIFIED
+            - REJECTED
+        reviewedByUserId: *a1
+        reviewedAt: *a3
+        reason: &a10
+          type: string
+          minLength: 3
+          maxLength: 1000
+          pattern: \S
+        documentId: *a2
+      required:
+        - verificationId
+        - credentialId
+        - credentialVersion
+        - decision
+        - reviewedByUserId
+        - reviewedAt
+        - reason
+        - documentId
+    CreateCredentialRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        doctorId: *a1
+        credentialType: *a5
+        credentialNumber: *a6
+        issuer: *a7
+        issuedAt: *a8
+        expiresAt: *a9
+      required:
+        - doctorId
+        - credentialType
+        - credentialNumber
+        - issuer
+        - issuedAt
+    PatchCredentialRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        credentialType: *a5
+        credentialNumber: *a6
+        issuer: *a7
+        issuedAt: *a8
+        expiresAt: *a9
+        expectedVersion: *a4
+        reason: *a10
+      required:
+        - expectedVersion
+        - reason
+      anyOf:
+        - required:
+            - credentialType
+        - required:
+            - credentialNumber
+        - required:
+            - issuer
+        - required:
+            - issuedAt
+        - required:
+            - expiresAt
+    VerifyCredentialRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum:
+            - VERIFIED
+            - REJECTED
+        expectedVersion: *a4
+        reason: *a10
+      required:
+        - decision
+        - expectedVersion
+        - reason
+    CredentialDocumentUploadRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        expectedVersion: *a4
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+        contentType:
+          type: string
+          enum:
+            - application/pdf
+            - image/jpeg
+            - image/png
+        fileSize:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+        sha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      required:
+        - expectedVersion
+        - fileName
+        - contentType
+        - fileSize
+        - sha256
+    CompleteCredentialDocumentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        expectedVersion: *a4
+      required:
+        - expectedVersion
+    CredentialDocumentUpload:
+      type: object
+      additionalProperties: false
+      properties:
+        documentId: *a1
+        uploadUrl:
+          type: string
+          format: uri
+        expiresAt: *a3
+        requiredHeaders:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+        - documentId
+        - uploadUrl
+        - expiresAt
+        - requiredHeaders
+    CredentialDocumentDownload:
+      type: object
+      additionalProperties: false
+      properties:
+        downloadUrl:
+          type: string
+          format: uri
+        expiresAt: *a3
+      required:
+        - downloadUrl
+        - expiresAt
+    CredentialEnvelope:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/Credential"
+        requestId:
+          type: string
+      required:
+        - data
+        - requestId
+    CredentialVerificationEnvelope:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/CredentialVerification"
+        requestId:
+          type: string
+      required:
+        - data
+        - requestId
+    CredentialDocumentUploadEnvelope:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/CredentialDocumentUpload"
+        requestId:
+          type: string
+      required:
+        - data
+        - requestId
+    CredentialDocumentDownloadEnvelope:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/CredentialDocumentDownload"
+        requestId:
+          type: string
+      required:
+        - data
+        - requestId
+    PagedCredential:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Credential"
+        meta:
+          $ref: "#/components/schemas/PageMeta"
+      required:
+        - data
+        - meta
+    PagedCredentialVerification:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/CredentialVerification"
+        meta:
+          $ref: "#/components/schemas/PageMeta"
+      required:
+        - data
+        - meta
     Doctors:
       type: object
       additionalProperties: false

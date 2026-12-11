@@ -22,7 +22,6 @@
 - PATCH cập nhật và đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng hỗ trợ `X-Expected-Updated-At`. Các PATCH Provider khác không hỗ trợ header này. PATCH, publish và cancel lịch làm việc hỗ trợ `X-Expected-Schedule-Version`. Nếu gửi giá trị cũ, trả `409 STALE_RESOURCE_VERSION`; header sai định dạng trả `400`.
 - Chuyển bệnh viện hoặc cơ sở sang `INACTIVE` khi còn phòng `ACTIVE` hoặc lịch tương lai đã công bố trả `409`.
 - Provider giữ kết quả theo `Idempotency-Key` trong 48 giờ cho operation có `x-idempotency-required: true`. DTO bác sĩ công khai không chứa chứng chỉ hành nghề.
-- `Credential` là schema nội bộ và bảng dữ liệu theo #17/#18; không bổ sung API quản lý chứng chỉ vào 67 operation. Nâng cấp client cho yêu cầu `reason` của #19/#22 theo [kế hoạch chuyển đổi Provider](../service/provider-service/readme.md#chuyển-đổi-client-cho-reason).
 - Tạo hoặc cập nhật phân công trả `409` nếu khoảng hiệu lực chồng lấn trong cùng bộ bác sĩ, chi nhánh và phòng. Các phân công không chỉ định phòng được so với nhau.
 - Tạo hoặc cập nhật giá trả `409` nếu khoảng hiệu lực chồng lấn trong cùng dịch vụ, kể cả khi khác tiền tệ. Xóa giá trả `409` nếu ngày bắt đầu bằng hoặc trước ngày hiện tại theo `Asia/Ho_Chi_Minh`. Khoảng hiệu lực của phân công và giá tính cả ngày kết thúc, bỏ trống ngày kết thúc nghĩa là vô thời hạn.
 - Thay đổi `status` của bệnh viện, cơ sở, chuyên khoa hoặc phòng và hủy lịch làm việc cần `reason`. Thiếu lý do hợp lệ trả `422`. Audit mutation ghi actor, lý do, trước và sau.
@@ -284,3 +283,19 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `GET /api/v1/admin/reminder/jobs/{jobId}/attempts`<br>`listReminderJobAttempts` | Reminder & Notification Service | `reminder.monitor.read` | GLOBAL | 200 data.items=[] | 404 reminder job not found | 400 query sai | ✓ | ✓ | ✓ | — | ✓ | ✓ |
 | `GET /api/v1/admin/notification-delivery-logs`<br>`listNotificationDeliveryLogs` | Reminder & Notification Service | `reminder.monitor.read` | GLOBAL | 200 data.items=[] | — | 400 date range/query sai | ✓ | ✓ | — | — | ✓ | ✓ |
 | `GET /api/v1/admin/notification-audit-logs`<br>`listNotificationAuditLogs` | Reminder & Notification Service | `notification.audit.read` | GLOBAL | 200 data.items=[] | — | 400 date range/query sai | ✓ | ✓ | — | — | ✓ | ✓ |
+
+## Chứng chỉ hành nghề Provider (bổ sung theo thiết kế ban đầu)
+
+Quyền và trạng thái theo [ADR chứng chỉ](../docs/adr/0002-provider-professional-credentials.md). SELF chỉ đọc/sửa/nộp tài liệu của mình; quyết định cần doctor.manage/GLOBAL, cấm tự duyệt. GET ghi audit an toàn và no-store; metadata/document revision dùng expectedVersion, stale 409. VERIFIED cần tài liệu hoàn tất, chưa hết hạn và đã được cấp; sai điều kiện 422. Storage lỗi hoặc bucket không versioning trả 503, không thay đổi chứng chỉ. Lịch sử bất biến; public Doctor không chứa chứng chỉ. Không thay đổi điều kiện publish lịch v1.
+
+| Operation | Service | Permission | Scope | Success | Empty | Validation | 401 | 403 | 404 | 409 | 429 | 500 | 503 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `GET /api/v1/provider/credentials`<br>`listCredentials` | Provider / Resource Service | doctor.manage OR doctor.profile.read.self | GLOBAL/SELF | 200 | 200 data=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /api/v1/provider/credentials`<br>`createCredential` | Provider / Resource Service | doctor.manage OR doctor.profile.update.self | GLOBAL/SELF | 201 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/credentials/{credentialId}`<br>`getCredential` | Provider / Resource Service | doctor.manage OR doctor.profile.read.self | GLOBAL/SELF | 200 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v1/provider/credentials/{credentialId}`<br>`updateCredential` | Provider / Resource Service | doctor.manage OR doctor.profile.update.self | GLOBAL/SELF | 200 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /api/v1/provider/credentials/{credentialId}/verify`<br>`verifyCredential` | Provider / Resource Service | doctor.manage | GLOBAL | 200 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/credentials/{credentialId}/verifications`<br>`listCredentialVerifications` | Provider / Resource Service | doctor.manage OR doctor.profile.read.self | GLOBAL/SELF | 200 | 200 data=[] | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /api/v1/provider/credentials/{credentialId}/document-uploads`<br>`createCredentialDocumentUpload` | Provider / Resource Service | doctor.manage OR doctor.profile.update.self | GLOBAL/SELF | 201 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /api/v1/provider/credentials/{credentialId}/documents/{documentId}/complete`<br>`completeCredentialDocument` | Provider / Resource Service | doctor.manage OR doctor.profile.update.self | GLOBAL/SELF | 200 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /api/v1/provider/credentials/{credentialId}/documents/{documentId}/download`<br>`getCredentialDocumentDownload` | Provider / Resource Service | doctor.manage OR doctor.profile.read.self | GLOBAL/SELF | 200 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

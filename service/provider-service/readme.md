@@ -1,6 +1,6 @@
 # Provider Service
 
-Provider dùng NestJS 12, TypeScript ESM và PostgreSQL 17. Source triển khai 67 operation dưới `/api/v1/provider`, gồm 65 operation ban đầu và hai operation `GET/PATCH /doctors/me`. Request được xác thực và kiểm tra theo OpenAPI tại runtime. [OpenAPI](../../api-contract/api-contract.yaml) · [Quy tắc](AGENTS.md) · [Trạng thái và quyết định triển khai](implementation.md)
+Provider dùng NestJS 12, TypeScript ESM và PostgreSQL 17. Source triển khai 76 operation dưới `/api/v1/provider`: 67 operation hiện hữu và 9 operation chứng chỉ hành nghề. Request được xác thực và kiểm tra theo OpenAPI tại runtime. [OpenAPI](../../api-contract/api-contract.yaml) · [Quy tắc](AGENTS.md) · [Trạng thái và quyết định triển khai](implementation.md)
 
 ## Khởi chạy
 
@@ -20,7 +20,19 @@ npm start
 
 Migration tự nhận diện DB trống để chạy bootstrap. Với volume đã có schema, migration thêm bảng `credentials`, giữ dữ liệu và nâng TTL idempotency lên 48 giờ. Lần nâng cấp gia hạn 24 giờ cho các bản ghi còn hiệu lực. Seed tạo danh mục mẫu và lịch `PUBLISHED` cho 14 ngày tiếp theo theo `Asia/Ho_Chi_Minh`. Chạy lại để bổ sung các ngày còn thiếu trong cửa sổ demo.
 
-`Credential` trong OpenAPI mô tả dữ liệu nội bộ của bảng `credentials`, chưa có API quản lý hoặc xác minh chứng chỉ và không nằm trong 67 operation. Seed không tạo chứng chỉ. Hai ngày nghỉ năm 2025 là dữ liệu lịch sử; test riêng đặt ngày nghỉ trong cửa sổ 14 ngày để kiểm tra seed loại lịch tương ứng. Khi có ngày nghỉ hoặc nghỉ phép thực tế, số lịch có thể ít hơn 56.
+Chứng chỉ có API riêng tư và lịch sử xác minh theo [ADR chứng chỉ](../../docs/adr/0002-provider-professional-credentials.md). Seed không tạo chứng chỉ hoặc xác minh giả cho bác sĩ demo. Hai ngày nghỉ năm 2025 là dữ liệu lịch sử; test riêng đặt ngày nghỉ trong cửa sổ 14 ngày để kiểm tra seed loại lịch tương ứng. Khi có ngày nghỉ hoặc nghỉ phép thực tế, số lịch có thể ít hơn 56.
+
+## Chứng chỉ hành nghề
+
+`/api/v1/provider/credentials` hỗ trợ list/create, `/{credentialId}` hỗ trợ detail/PATCH, `/{credentialId}/verify` duyệt/từ chối và `/verifications` đọc lịch sử. Admin dùng doctor.manage/GLOBAL; bác sĩ dùng doctor.profile.read.self/SELF để đọc và doctor.profile.update.self/SELF để nộp/sửa của mình. BRANCH/ASSIGNED không được xem chứng chỉ. Chỉ admin GLOBAL được quyết định, cấm tự duyệt. Metadata thay đổi đưa trạng thái về PENDING, giữ lịch sử bất biến. expectedVersion chặn stale write. VERIFIED cần tài liệu đã hoàn tất, đã được cấp và chưa hết hạn; reason bắt buộc khi sửa/duyệt.
+
+POST `/{credentialId}/document-uploads` nhận metadata file, SHA-256 dạng hex và expectedVersion, trả URL PUT 5 phút cùng requiredHeaders. POST `/documents/{documentId}/complete` kiểm tra file/version và gắn tài liệu vào credential; GET `/documents/{documentId}/download` trả URL 60 giây sau kiểm tra quyền và audit. PDF/JPEG/PNG tối đa 10 MiB, bucket private/versioning bắt buộc; download khóa theo version đã hoàn tất. Các URL phải được giữ kín như bearer capability. Replay upload key trả URL gốc; nếu URL hết hạn dùng key mới. Create/verify/upload/complete yêu cầu Idempotency-Key.
+
+Cấu hình `PROVIDER_STORAGE_ENDPOINT` (S3-compatible; HTTPS trừ localhost), `PROVIDER_STORAGE_REGION` (mặc định us-east-1), `PROVIDER_STORAGE_BUCKET`, `PROVIDER_STORAGE_ACCESS_KEY`, `PROVIDER_STORAGE_SECRET_KEY`. Bucket cần bật versioning và chặn public access; runtime cần GetBucketVersioning, PutObject, Head/GetObject/GetObjectVersion trong prefix credentials. Browser upload cần CORS cho origin của ứng dụng và checksum/content-type headers. Không có cấu hình storage vẫn chạy API cũ; thao tác tài liệu trả 503. Local/CI dùng RustFS S3-compatible; kiểm thử qua SDK và HTTP thật, không dùng dữ liệu chứng chỉ thật.
+
+Local: đặt access/secret riêng rồi chạy `docker compose -f compose.yaml -f compose.credentials.yaml up -d`; đặt endpoint `http://127.0.0.1:59066`, bucket riêng và chạy `npm run storage:init` để tạo bucket/bật versioning. Script dùng quyền provisioning, không chạy tự động khi start service. Production dùng bucket private do hạ tầng cấp và credential runtime giới hạn quyền; không dùng các credential test trong triển khai thật.
+
+Kết quả VERIFIED ghi lịch sử, snapshot, audit và outbox `provider.doctor.credential.verified.v1` cùng transaction. Event chỉ có ID/version, không chứa số chứng chỉ hoặc URL. Quyết định đã chốt với người dùng: giữ tương thích v1, chưa bắt chứng chỉ VERIFIED để publish lịch/đặt lịch hiện hữu. Consumer/quy tắc cấp quyền phải triển khai riêng theo ADR; không coi event là một quyền IAM.
 
 Migration `003_effective_periods.sql` kiểm tra dữ liệu cũ trước khi thêm ràng buộc phân công và giá. Nếu có xung đột, migration rollback và báo ID của cặp bản ghi đầu tiên trong trường `DETAIL` của PostgreSQL. Đối soát các khoảng hiệu lực với dữ liệu nghiệp vụ rồi chạy lại migration. Migration khóa ghi và đọc hai bảng trong lúc đối soát và tạo ràng buộc, nên lên lịch chạy phù hợp với thời gian bảo trì của DB.
 
@@ -111,7 +123,9 @@ npm test
 
 Suite tự tạo DB tên `provider_test_*` rồi xóa đúng DB đó sau khi chạy. Chạy bootstrap, seed hai lần, migration hai lần, HTTP qua NestJS và validate response với OpenAPI. Test có JWKS và IAM fixture riêng.
 
-Suite kiểm tra success cho đủ 67 operation, xác thực trên mọi route protected, phạm vi SELF/BRANCH, DTO public, query lỗi, replay đồng thời, rollback, lịch chồng giờ, tách nghỉ một phần, availability và audit. Khi có RabbitMQ URL, kiểm tra confirm, thiếu route, connection lỗi, lease hết hạn và duplicate sau confirm. Test broker hiển thị skip nếu thiếu URL.
+Suite kiểm tra success cho 67 operation hiện hữu và 9 operation chứng chỉ trong `credentials.test.mjs`, xác thực trên mọi route protected, phạm vi SELF/BRANCH, DTO public, query lỗi, replay đồng thời, rollback, lịch chồng giờ, tách nghỉ một phần, availability và audit. Khi có RabbitMQ URL, kiểm tra confirm, thiếu route, connection lỗi, lease hết hạn và duplicate sau confirm. Test broker hiển thị skip nếu thiếu URL.
+
+Đặt `PROVIDER_TEST_STORAGE_URL` tới RustFS/S3-compatible test instance để chạy cả upload/download, checksum, version pinning, expiry và rollback chứng chỉ; user test mặc định `provider-test-storage`, secret test `local-test-storage-password` chỉ dành cho instance local/CI. Có thể override bằng `PROVIDER_TEST_STORAGE_ACCESS_KEY`/`PROVIDER_TEST_STORAGE_SECRET_KEY`. Suite tạo bucket riêng, bật versioning và xóa đúng bucket/test DB đó. Thiếu URL chỉ bỏ qua test storage; CI luôn đặt cả ba dependency URL.
 
 Kiểm thử PostgreSQL seed riêng:
 

@@ -17,8 +17,8 @@ const operations = Object.entries(contract.paths)
       ...operation,
     })),
   );
-assert.equal(operations.length, 67);
-assert.equal(new Set(operations.map((op) => op.operationId)).size, 67);
+assert.equal(operations.length, 76);
+assert.equal(new Set(operations.map((op) => op.operationId)).size, 76);
 const matrix = readFileSync(
   new URL("../../../api-contract/matrix-api.md", import.meta.url),
   "utf8",
@@ -28,7 +28,7 @@ assert.deepEqual(
   providerRows.map(([, method, path, id]) => `${method} ${path} ${id}`).sort(),
   operations.map(({ method, path, operationId }) => `${method.toUpperCase()} ${path} ${operationId}`).sort(),
 );
-const files = ["catalog", "doctors", "schedules"]
+const files = ["catalog", "doctors", "schedules", "credentials"]
   .map((name) =>
     readFileSync(
       new URL(
@@ -63,5 +63,5 @@ assert.ok(
     .replacesScheduleId,
 );
 console.log(
-  "67 operation IDs have controllers; all OpenAPI references resolve; schedule event additions present.",
+  "76 operation IDs have controllers; all OpenAPI references resolve; schedule event additions present.",
 );

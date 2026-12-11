@@ -1,12 +1,12 @@
 # Trạng thái hoàn thiện Provider Service
 
-Triển khai trên nhánh `feat/provider-service-nestjs`, NestJS 12, TypeScript ESM, PostgreSQL qua `pg`. Phạm vi hiện tại có 67 operation, gồm 65 operation ban đầu và hai operation hồ sơ bác sĩ tự quản lý.
+Triển khai Provider dùng NestJS 12, TypeScript ESM, PostgreSQL qua `pg`. Phạm vi hiện tại có 76 operation: 67 operation đã có và 9 operation quản lý/xác minh chứng chỉ hành nghề theo ADR 0002.
 
 ## Kết quả đã triển khai
 
 | Phần | Trạng thái và bằng chứng |
 | --- | --- |
-| HTTP và contract | Có controller cho 67 operation, validation request từ OpenAPI và mapper ErrorEnvelope. Suite có response thành công được kiểm tra schema cho từng operation. |
+| HTTP và contract | Có controller cho 76 operation, validation request từ OpenAPI và mapper ErrorEnvelope. Suite hiện hữu và suite chứng chỉ riêng kiểm tra response thành công cho từng operation. |
 | Migration | Có baseline nhận diện DB hiện có, migration có checksum và advisory lock. Suite chạy bootstrap, seed lặp, nâng cấp và chạy migration lại. |
 | Auth và scope | RS256/JWKS, issuer/audience, token use, permission ALL/ANY, scope SELF/ASSIGNED/BRANCH/GLOBAL. Suite kiểm tra mọi route protected thiếu token và thiếu quyền. |
 | Hồ sơ cá nhân | GET/PATCH `/doctors/me`, sửa displayName, biography và avatarUrl. Test kiểm tra field ngoài DTO và user chưa liên kết. |
@@ -98,3 +98,13 @@ Xác minh local với PostgreSQL 17 và RabbitMQ: build + toàn bộ 25/25 test 
 - Test hồi quy đã xác nhận thất bại trước sửa và pass sau sửa: link chỉ có bác sĩ/ngày vẫn thấy slot chuyên khoa phụ, link chỉ định chuyên khoa giữ đúng bộ lọc, link từ hồ sơ mang chuyên khoa của slot.
 - Local: check:contract pass 67 operation; npm test Provider có PostgreSQL 17, RabbitMQ 4 và PROVIDER_TEST_SCHEDULING=1 pass 39/39, 0 skip. Scheduling build thành công. Web có 3 test hồi quy pass; build/typecheck và lint pass với 7 warning ở file không sửa. Kết quả full Web và CI được cập nhật trong PR.
 - Logic retry/DLQ giữ nguyên: một lần gửi đầu và ba retry (5/30/300 giây), sau đó chuyển DLQ; lỗi gửi DLQ giữ bản ghi chờ broker confirm.
+
+## Hoàn thiện luồng chứng chỉ theo thiết kế ban đầu (11/12/2026)
+
+- Khôi phục phần nghiệp vụ đã dự kiến trong README gốc 6c387a1: nộp/sửa chứng chỉ, admin duyệt hoặc từ chối, lịch sử quyết định, tài liệu riêng tư và event kết quả. ADR 0002 ghi quyết định giữ tương thích v1 theo lựa chọn của người dùng: chưa dùng chứng chỉ để chặn lịch/đặt lịch hiện hữu.
+- Bổ sung 9 operation protected, tổng Provider 76. SELF chỉ thao tác bản ghi của mình theo permission đọc/sửa; doctor.manage/GLOBAL quản trị, cấm tự duyệt. Không mở dữ liệu chứng chỉ trong Doctor public DTO. Có controller/service riêng; generic resource ID tests không áp dụng cho route lồng document của module này, được kiểm tra trong suite credential riêng.
+- Migration 007 giữ bảng credentials và dữ liệu cũ, thêm revision, tài liệu/version ID và lịch sử snapshot bất biến; import kết quả legacy một lần. Check readiness kiểm tra các bảng/cột mới. Metadata sửa đưa về PENDING; expectedVersion chặn mất cập nhật; idempotency kiểm tra quyền trước replay và bao gồm path trong hash.
+- Dùng AWS SDK S3/presigner 3.1189.0 cho URL PUT 5 phút, SHA-256/kích thước/type và URL download 60 giây khóa theo object version. Bộ test chạy trên RustFS S3-compatible thật, xác minh anonymous/tampered/expired URL bị chặn và overwrite object không đổi bản tài liệu đã hoàn tất. Tài liệu hoàn tất và lịch sử được khóa bất biến bằng trigger DB.
+- Quyết định VERIFIED ghi lịch sử, trạng thái, audit và outbox cùng transaction; broker confirm giữ eventId. Audit loại bỏ số chứng chỉ khỏi reason và chỉ ghi ID/version/trạng thái, không copy metadata/tài liệu/signed URL. Event provider.doctor.credential.verified.v1 chỉ có 4 ID/version; chưa bật consumer/gate trong IAM/Scheduling.
+- Local check:contract pass 76 operation; npm test với PostgreSQL 17, RabbitMQ 4, Scheduling và RustFS pass 51/51, 0 fail, 0 skip. Trong đó 12 test của module mới phủ cả 9 operation success với response schema, 401/403/400/409/422/503, rollback, nâng cấp legacy, race, idempotency và storage. npm audit --omit=dev báo 0 lỗ hổng.
+- CI Provider khởi động storage bằng image digest cố định và luôn bật test storage; compose.credentials.yaml và storage:init phục vụ setup local. Không seed chứng chỉ VERIFIED giả cho bác sĩ demo. UI quản trị chứng chỉ chưa được bổ sung; đây là luồng HTTP/API theo contract.

@@ -1144,9 +1144,9 @@ test("schedule lifecycle, overlaps, approved leave splitting, availability and a
   );
 });
 
-test("all 67 operations have a schema-validated successful HTTP example", () => {
+test("all 67 existing operations have a schema-validated successful HTTP example (9 credential operations have a dedicated suite)", () => {
   assert.deepEqual(
-    ops.map((op) => op.operationId).filter((name) => !successful.has(name)),
+    ops.filter((op) => !op.path.startsWith("/api/v1/provider/credentials")).map((op) => op.operationId).filter((name) => !successful.has(name)),
     [],
   );
 });
