@@ -84,6 +84,12 @@ before(async () => {
       response.end(JSON.stringify({ data: { gatewayValidated: true } }));
       return;
     }
+    if (request.url === '/api/v1/auth/logout') {
+      introspectionStatus = 401;
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ data: {}, message: 'Signed out.' }));
+      return;
+    }
     response.writeHead(404);
     response.end();
   });
@@ -130,11 +136,35 @@ test('gateway verifies a real RS256 token via JWKS and introspects its active Id
   assert.deepEqual(await response.json(), { data: { gatewayValidated: true } });
 });
 
+test('gateway rejects a repeated logout after Identity revokes the session', async () => {
+  introspectionStatus = 200;
+  const token = await signedToken(testSigningKeys[0]);
+  const logout = () => fetch(`${gatewayUrl}/api/v1/auth/logout`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ refreshToken: 'logout-retry-refresh-token' }),
+  });
+  const firstLogout = await logout();
+  assert.equal(firstLogout.status, 200);
+  assert.deepEqual(await firstLogout.json(), { data: {}, message: 'Signed out.' });
+  const repeatedLogout = await logout();
+  assert.equal(repeatedLogout.status, 401);
+  assert.equal((await repeatedLogout.json()).code, 'SESSION_REVOKED');
+
+  const protectedRequest = await fetch(`${gatewayUrl}/api/v1/auth/me`, { headers: { authorization: `Bearer ${token}` } });
+  assert.equal(protectedRequest.status, 401);
+  assert.equal((await protectedRequest.json()).code, 'SESSION_REVOKED');
+  introspectionStatus = 200;
+});
+
 test('gateway rejects expired, wrong-audience, and unknown-kid tokens with 401', async () => {
   const wrongAudience = await signedToken(testSigningKeys[0], { audience: 'another-service' });
   const expired = await signedToken(testSigningKeys[0], { expired: true });
   const unknownKey = { ...testSigningKeys[0], kid: 'not-published' };
-  for (const token of [wrongAudience, expired, await signedToken(unknownKey)]) {
+  const unsigned = `${Buffer.from(JSON.stringify({ alg: 'none', typ: 'JWT' })).toString('base64url')}.${Buffer.from(JSON.stringify({
+    iss: issuer, aud: audience, sub: randomUUID(), sid: randomUUID(), exp: Math.floor(Date.now() / 1000) + 60,
+  })).toString('base64url')}.`;
+  for (const token of [wrongAudience, expired, await signedToken(unknownKey), unsigned]) {
     const response = await fetch(`${gatewayUrl}/api/v1/auth/me`, { headers: { authorization: `Bearer ${token}` } });
     assert.equal(response.status, 401);
     assert.equal((await response.json()).code, 'INVALID_TOKEN');
