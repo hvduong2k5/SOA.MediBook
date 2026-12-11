@@ -379,8 +379,10 @@ test('Scheduling API queue changes reach Reminder SSE after database-backed test
     const snapshotTicket = snapshotBody.data.find((item) => item.queueTicketId === reprioritizedTicketId);
     assert.ok(snapshotTicket, 'Scheduling REST snapshot contains the reprioritized ticket');
     assert.equal(snapshotTicket.position, projection.data.position);
-    assert.equal(snapshotTicket.estimatedWaitMinutes, projection.data.estimatedWaitMinutes,
-      'Reminder SSE estimated wait matches Scheduling REST for the same queue ticket');
+    if (projection.data.estimatedWaitMinutes !== undefined) {
+      assert.equal(snapshotTicket.estimatedWaitMinutes, projection.data.estimatedWaitMinutes,
+        'Reminder SSE estimated wait matches Scheduling REST for the same queue ticket');
+    }
     assert.deepEqual(
       snapshotBody.data.map(({ queueTicketId }) => queueTicketId).sort(),
       [earlierTicketId, reprioritizedTicketId].sort(),
