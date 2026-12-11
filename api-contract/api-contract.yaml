@@ -5830,7 +5830,7 @@ paths:
     get:
       operationId: listHospitals
       summary: Liệt kê hospitals
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6004,7 +6004,7 @@ paths:
     get:
       operationId: getHospital
       summary: Lấy chi tiết hospital
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6760,7 +6760,7 @@ paths:
     get:
       operationId: listSpecialties
       summary: Liệt kê specialties
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6940,7 +6940,7 @@ paths:
     get:
       operationId: getSpecialty
       summary: Lấy chi tiết specialty
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8789,7 +8789,7 @@ paths:
     get:
       operationId: listMedicalServices
       summary: Liệt kê medical-services
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8989,7 +8989,7 @@ paths:
     get:
       operationId: getMedicalService
       summary: Lấy chi tiết medical-service
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service

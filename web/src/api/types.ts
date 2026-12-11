@@ -1023,6 +1023,7 @@ export interface EncounterSummary {
 export interface SlotAvailabilityItem {
   slotId: string;
   doctorId: string;
+  specialtyId?: string | null;
   branchId: string;
   roomId?: string | null;
   date: string; // YYYY-MM-DD (ICT)

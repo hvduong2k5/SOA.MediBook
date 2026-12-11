@@ -88,3 +88,13 @@ Xác minh local với PostgreSQL 17 và RabbitMQ: build + toàn bộ 25/25 test 
 - Test timestamp xác minh phiên bản tăng ở độ chính xác millisecond kể cả khi đồng hồ DB nhỏ hơn updatedAt; stale trả 409, header sai định dạng trả 400.
 - Test DB mới đặt ngày nghỉ cơ sở ở ngày +7 và toàn hệ thống ở ngày +10 trong cửa sổ demo, chạy seed hai lần: 50 lịch, không có lịch vào ngày nghỉ tương ứng, không trùng. Seed mặc định vẫn có 56 lịch và hai ngày nghỉ lịch sử. Smoke SQL chạy trên DB test này thành công.
 - npm run check:contract: 67 operation khớp Matrix, controller và $ref. npm test gồm build TypeScript, PostgreSQL 17 và RabbitMQ 4: 33/33 pass, 0 fail, 0 skip.
+
+## Sửa lỗi sau review PR #166 (11/12/2026)
+
+- Gộp dev và xử lý sáu file conflict, giữ account-linked event/internal account API, kế hoạch migrate reason, seed phát event và kiểm thử lịch/constraint từ #146.
+- Nguồn lực toàn hệ thống (hospital, specialty, medical service) chỉ mở private view với catalog.manage/GLOBAL. Token BRANCH đọc public view ACTIVE thay vì bị scope FALSE làm rỗng danh mục. Quyền mutation và scope cho nguồn lực gắn chi nhánh/bác sĩ giữ nguyên. Đồng bộ OpenAPI, Matrix và README.
+- Test HTTP mới xác minh BRANCH và Guest nhận cùng public list/detail, GLOBAL vẫn thấy bản ghi INACTIVE và branchIds quản trị, BRANCH không thấy các dữ liệu đó và không được sửa tài nguyên toàn hệ thống.
+- Web chỉ lọc specialtyId khi người dùng đã chọn hoặc link truyền rõ chuyên khoa. Không tự chọn chuyên khoa chính của bác sĩ. Mapper slot giữ specialtyId từ nhóm Scheduling; link tiếp tục đặt lịch trên hồ sơ bác sĩ giữ chuyên khoa của slot đã chọn.
+- Test hồi quy đã xác nhận thất bại trước sửa và pass sau sửa: link chỉ có bác sĩ/ngày vẫn thấy slot chuyên khoa phụ, link chỉ định chuyên khoa giữ đúng bộ lọc, link từ hồ sơ mang chuyên khoa của slot.
+- Local: check:contract pass 67 operation; npm test Provider có PostgreSQL 17, RabbitMQ 4 và PROVIDER_TEST_SCHEDULING=1 pass 39/39, 0 skip. Scheduling build thành công. Web có 3 test hồi quy pass; build/typecheck và lint pass với 7 warning ở file không sửa. Kết quả full Web và CI được cập nhật trong PR.
+- Logic retry/DLQ giữ nguyên: một lần gửi đầu và ba retry (5/30/300 giây), sau đó chuyển DLQ; lỗi gửi DLQ giữ bản ghi chờ broker confirm.

@@ -107,37 +107,17 @@ export function BookAppointmentPage() {
     queryFn: () => catalogApi.listBranches({ page: 1, pageSize: 50 }),
   });
 
-  const deepDoctorSpecialtiesQuery = useQuery({
-    queryKey: ['catalog', 'doctor-specialties', deepDoctorId],
-    queryFn: () => catalogApi.listDoctorSpecialties(deepDoctorId),
-    enabled: Boolean(deepDoctorId && !specialtyId),
-  });
-  const deepDoctorSpecialties = deepDoctorSpecialtiesQuery.data?.items;
-  const deepDoctorSpecialty =
-    deepDoctorSpecialties?.find((item) => item.isPrimary) ?? deepDoctorSpecialties?.[0];
-  const useDeepDoctorSpecialty = doctorId === deepDoctorId && !specialtyId;
-  const slotSpecialtyId =
-    specialtyId || (useDeepDoctorSpecialty ? deepDoctorSpecialty?.specialtyId : undefined);
-
   const slotsQuery = useQuery({
-    queryKey: ['slots', 'availability', doctorId, slotSpecialtyId, selectedDate],
+    queryKey: ['slots', 'availability', doctorId, specialtyId, selectedDate],
     queryFn: () =>
       appointmentsApi.getSlotAvailability({
         doctorId,
         fromDate: selectedDate,
         toDate: selectedDate,
-        specialtyId: slotSpecialtyId,
+        specialtyId: specialtyId || undefined,
       }),
-    enabled: Boolean(
-      doctorId && selectedDate && !(useDeepDoctorSpecialty && deepDoctorSpecialtiesQuery.isPending),
-    ),
+    enabled: Boolean(doctorId && selectedDate),
   });
-
-  useEffect(() => {
-    if (useDeepDoctorSpecialty && deepDoctorSpecialty) {
-      setSpecialtyId(deepDoctorSpecialty.specialtyId);
-    }
-  }, [useDeepDoctorSpecialty, deepDoctorSpecialty]);
 
   useEffect(() => {
     if (!reservation) {

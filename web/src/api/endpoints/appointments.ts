@@ -69,6 +69,7 @@ function toSlotItems(res: PaginatedData<SlotAvailabilityDto>): PaginatedResponse
       items.push({
         slotId: slot.slotId,
         doctorId: group.doctorId,
+        specialtyId: group.specialtyId,
         branchId: group.branchId,
         roomId: slot.roomId,
         date: group.date,

@@ -571,6 +571,42 @@ test("catalog timestamps advance beyond millisecond versions and reject malforme
   assert.equal((await call("getRoom", undefined, { params })).data.roomName, "Version update");
 });
 
+test("branch catalog managers retain public global catalogs without private access", async () => {
+  const { rows: [branch] } = await pool.query("SELECT branch_id FROM branches WHERE branch_code='DEMO_BRANCH'");
+  const branchToken = await token([{ permission: "catalog.manage", scope: "BRANCH", branchIds: [branch.branch_id] }]);
+  const resources = [
+    { table: "hospitals", id: "hospitalId", column: "hospital_id", singular: "Hospital", plural: "Hospitals",
+      body: { hospitalCode: "BRANCH_PUBLIC_H", hospitalName: "Branch public hospital" } },
+    { table: "specialties", id: "specialtyId", column: "specialty_id", singular: "Specialty", plural: "Specialties",
+      body: { specialtyCode: "BRANCH_PUBLIC_S", specialtyName: "Branch public specialty" } },
+    { table: "medical_services", id: "medicalServiceId", column: "medical_service_id", singular: "MedicalService", plural: "MedicalServices",
+      body: { serviceCode: "BRANCH_PUBLIC_M", serviceName: "Branch public service", branchIds: [branch.branch_id] } },
+  ];
+  for (const resource of resources) {
+    const { data: created } = await call("create" + resource.singular, resource.body);
+    const params = { [resource.id]: created[resource.id] };
+    const guestList = await call("list" + resource.plural, undefined, { token: null });
+    const branchList = await call("list" + resource.plural, undefined, { token: branchToken });
+    assert.ok(guestList.data.length > 0);
+    assert.deepEqual(branchList.data, guestList.data);
+    const guestDetail = await call("get" + resource.singular, undefined, { params, token: null });
+    const branchDetail = await call("get" + resource.singular, undefined, { params, token: branchToken });
+    assert.deepEqual(branchDetail.data, guestDetail.data);
+    assert.equal(branchDetail.data.branchIds, undefined);
+    const name = Object.keys(resource.body).find((key) => key.endsWith("Name"));
+    await call("update" + resource.singular, { [name]: "Out of scope edit" }, {
+      params, token: branchToken, status: 403,
+    });
+    await pool.query(`UPDATE ${resource.table} SET status='INACTIVE' WHERE ${resource.column}=$1`, [created[resource.id]]);
+    const globalDetail = await call("get" + resource.singular, undefined, { params });
+    assert.equal(globalDetail.data.status, "INACTIVE");
+    await call("get" + resource.singular, undefined, { params, token: branchToken, status: 404 });
+    const hidden = await call("list" + resource.plural, undefined, { token: branchToken, query: "?status=INACTIVE" });
+    assert.deepEqual(hidden.data, []);
+    if (resource.table === "medical_services") assert.deepEqual(globalDetail.data.branchIds, [branch.branch_id]);
+  }
+});
+
 test("doctor assignments reject overlapping creates and updates", async () => {
   const assignment = {
     doctorId: ids.doctorId,

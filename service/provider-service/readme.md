@@ -75,6 +75,8 @@ Adapter IAM gọi `GET /api/v1/identity/internal/users/{userId}` với service B
 
 Danh mục công khai trả tài nguyên `ACTIVE` với phân trang `page` từ 0 và `size`. Các route giá công khai lọc theo ngày hiệu lực được yêu cầu hoặc ngày hiện tại tại `Asia/Ho_Chi_Minh`. Quản trị viên có thể xem các trạng thái và kỳ giá theo scope được cấp.
 
+Hospital, specialty và medical service là nguồn lực toàn hệ thống. Chỉ grant `catalog.manage/GLOBAL` mở private view và cho phép mutation các nguồn lực này. Token BRANCH vẫn đọc public view `ACTIVE` như Guest; không được đọc bản ghi INACTIVE hoặc `branchIds` quản trị. Với branch, room, doctor và tài nguyên có liên kết chi nhánh/bác sĩ, tiếp tục áp dụng scope tương ứng; việc sửa public view không mở rộng quyền mutation.
+
 Catalog hỗ trợ tìm tên hoặc mã cơ sở và dịch vụ. Cơ sở có bộ lọc tỉnh/thành và quận/huyện. Dịch vụ có thể khai báo `branchIds` khi tạo hoặc cập nhật. Dịch vụ toàn hệ thống dùng mảng rỗng. Giá có `branchId` tùy chọn khi tạo, với hiệu lực độc lập theo từng chi nhánh. Khi người dùng chọn chi nhánh, API ưu tiên giá riêng hiệu lực và dùng giá mặc định nếu chưa có giá riêng.
 
 Tạo và cập nhật phân công yêu cầu nguồn lực đang hoạt động. Duyệt nghỉ trả `affectedScheduleIds` để bên gọi biết các lịch gốc bị hủy. Provider chuyển lịch ảnh hưởng và lịch thay thế sang Scheduling qua outbox.

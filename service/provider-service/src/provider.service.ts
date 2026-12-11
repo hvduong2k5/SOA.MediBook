@@ -311,9 +311,9 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       context.grants = principal.grants.filter((g) =>
         required.includes(g.permission),
       );
-      privateView = isMedicalService
-        ? context.grants.some((grant) => grant.scope === "GLOBAL")
-        : context.grants.length > 0;
+      privateView = resource.branch || resource.doctor
+        ? context.grants.length > 0
+        : context.grants.some((grant) => grant.scope === "GLOBAL");
     }
     const values: unknown[] = [];
     const bind = (value: unknown) => {

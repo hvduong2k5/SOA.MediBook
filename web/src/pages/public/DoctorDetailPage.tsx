@@ -541,7 +541,11 @@ export function DoctorDetailPage() {
                     <div className="doctor-slot-confirm__actions">
                       <StatusBadge label="Miễn phí đặt chỗ" tone="success" />
                       <Link
-                        to={`/patient/book?doctorId=${encodeURIComponent(doctor.id)}&date=${encodeURIComponent(selectedDate)}`}
+                        to={`/patient/book?${new URLSearchParams({
+                          doctorId: doctor.id,
+                          date: selectedDate,
+                          ...(selectedSlot.specialtyId ? { specialtyId: selectedSlot.specialtyId } : {}),
+                        })}`}
                         className="doctor-slot-confirm__cta"
                       >
                         Tiếp tục đặt lịch →

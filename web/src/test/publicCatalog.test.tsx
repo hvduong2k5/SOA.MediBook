@@ -147,6 +147,29 @@ describe('Public catalog & home (#55)', () => {
     expect(screen.queryByText(/Kinh nghiệm/)).not.toBeInTheDocument();
   });
 
+  it('preserves the selected slot specialty when continuing from a doctor profile', async () => {
+    const user = userEvent.setup();
+    const doctorId = '40000000-0000-4000-8000-000000000001';
+    const specialtyId = '30000000-0000-4000-8000-000000000002';
+    const date = new Date().toISOString().slice(0, 10);
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () => HttpResponse.json({
+        data: [{
+          date, doctorId, specialtyId, branchId: '20000000-0000-4000-8000-000000000001',
+          slots: [{ slotId: 'secondary-slot', startsAt: `${date}T01:00:00Z`, endsAt: `${date}T01:30:00Z`, remainingCapacity: 1 }],
+        }],
+        meta: { page: 0, size: 100, totalElements: 1, totalPages: 1 },
+      })),
+    );
+    renderCatalogRoute(`/doctors/${doctorId}`);
+    await user.click(await screen.findByRole('radio', { name: /08:00/ }));
+    const link = await screen.findByRole('link', { name: /Tiếp tục đặt lịch/ });
+    const query = new URL(link.getAttribute('href')!, 'http://localhost').searchParams;
+    expect(query.get('doctorId')).toBe(doctorId);
+    expect(query.get('date')).toBe(date);
+    expect(query.get('specialtyId')).toBe(specialtyId);
+  });
+
   it('renders a contract doctor profile without linked specialties or schedules', async () => {
     const doctorId = '40000000-0000-4000-8000-000000000001';
     server.use(

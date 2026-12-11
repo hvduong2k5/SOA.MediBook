@@ -30,6 +30,7 @@
 - Chuyển bệnh viện hoặc cơ sở sang `INACTIVE` khi còn phòng `ACTIVE` hoặc lịch tương lai đã công bố trả `409`.
 - Provider giữ kết quả theo `Idempotency-Key` trong 48 giờ cho operation có `x-idempotency-required: true`. DTO bác sĩ công khai không chứa chứng chỉ hành nghề.
 - Danh mục công khai trả bản ghi `ACTIVE`. Chi tiết bản ghi ngừng hoạt động trả `404`. Quản trị viên đọc theo quyền và scope.
+- Hospital, specialty và medical service là nguồn lực toàn hệ thống: private view và mutation cần `catalog.manage` với scope `GLOBAL`. Token BRANCH đọc các nguồn lực này theo public view như Guest, không bị trả danh sách rỗng vì thiếu scope toàn hệ thống; không được đọc INACTIVE hoặc `branchIds` quản trị. Các nguồn lực có phạm vi chi nhánh/bác sĩ tiếp tục áp dụng scope tương ứng.
 - Khi đọc giá công khai, dùng ngày `effectiveOn` hoặc ngày hiện tại theo `Asia/Ho_Chi_Minh`. Chi tiết giá ngoài thời hạn trả `404`.
 - `listBranches` lọc theo `keyword`, `province` và `district`. `listMedicalServices` lọc theo `keyword` và `branchId`. Dịch vụ không khai báo `branchIds` áp dụng toàn hệ thống.
 - Với `branchId`, danh sách giá công khai ưu tiên giá của chi nhánh đang hiệu lực và dùng giá mặc định khi không có giá riêng. Mỗi dịch vụ có khoảng hiệu lực riêng cho giá mặc định và cho từng chi nhánh. Quản trị viên lọc giá đúng chi nhánh, trong scope được cấp.
