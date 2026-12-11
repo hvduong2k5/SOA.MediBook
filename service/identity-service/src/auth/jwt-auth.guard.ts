@@ -19,16 +19,12 @@ export class JwtAuthGuard implements CanActivate {
       const sessionId = stringClaim(claims.sid);
       const expiresAt = typeof claims.exp === 'number' ? claims.exp * 1000 : 0;
       if (!isUuid(userId) || !isUuid(sessionId) || !expiresAt) throw new Error('Required token claims are missing');
-      const isLogout = request.method === 'POST' && request.path === '/api/v1/auth/logout';
-      if (!isLogout) {
-        const session = await this.db.query(
-          `SELECT 1 FROM user_sessions s JOIN users u ON u.user_id=s.user_id
-           WHERE s.session_id=$1 AND s.user_id=$2 AND s.status='ACTIVE' AND s.expires_at > now()
-             AND u.status='ACTIVE'`, [sessionId, userId],
-        );
-        if (!session.rowCount) throw new Error('Session is no longer active');
-      }
-      // A signed, unexpired token may repeat logout; the controller still checks its permission and session ID.
+      const session = await this.db.query(
+        `SELECT 1 FROM user_sessions s JOIN users u ON u.user_id=s.user_id
+         WHERE s.session_id=$1 AND s.user_id=$2 AND s.status='ACTIVE' AND s.expires_at > now()
+           AND u.status='ACTIVE'`, [sessionId, userId],
+      );
+      if (!session.rowCount) throw new Error('Session is no longer active');
       const grants = parseGrants(claims.grants);
       request.user = {
         userId,

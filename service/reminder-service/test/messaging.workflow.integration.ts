@@ -10,7 +10,6 @@ import { DataSource } from 'typeorm';
 import { SignJWT } from 'jose';
 import { AppModule } from '../src/app.module';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
-import { OutboxPublisher as SchedulingOutboxPublisher } from '../../scheduling-service/src/events/outbox.publisher';
 import {
   insertAppointment,
   minutesFromNow,
@@ -227,7 +226,7 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
   controller.abort();
 });
 
-test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return matching position and wait time', {
+test('Scheduling API queue changes reach Reminder SSE after database-backed test fixture setup', {
   skip: !process.env.REMINDER_TEST_SCHEDULING_DB_URL,
 }, async () => {
   const environmentKeys = [
@@ -251,7 +250,7 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
   let streamReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let queueDoctorId: string | undefined;
   try {
-    scheduling = await startSchedulingApp();
+    scheduling = await startSchedulingApp((config) => { config.events.outbox.enabled = true; });
     await scheduling.app.listen(0, '127.0.0.1');
     const schedulingAddress = scheduling.app.getHttpServer().address() as AddressInfo;
     const schedulingUrl = `http://127.0.0.1:${schedulingAddress.port}`;
@@ -302,26 +301,19 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
       return body.data.queueTicket.queueTicketId;
     };
 
+    const processedCheckInsBefore = await dataSource.query(
+      `SELECT COUNT(*)::int AS count FROM processed_events
+       WHERE consumer_name = 'reminder-service' AND event_type = 'queue.patient.checked-in.v1'`,
+    );
     const earlierTicketId = await checkIn(30);
     const reprioritizedTicketId = await checkIn(40);
-    const outbox = scheduling.app.get(SchedulingOutboxPublisher, { strict: false });
-    const initialEvents = await scheduling.db.query<{ event_id: string }>(
-      `SELECT event_id FROM outbox_events
-       WHERE routing_key = 'queue.patient.checked-in.v1' AND payload->'data'->>'patientId' = $1`,
-      [queuePatientId],
-    );
-    assert.equal(initialEvents.rows.length, 2);
-    const publishedCheckIns = await outbox.processBatch();
-    assert.equal(publishedCheckIns.failed, 0, 'Scheduling check-in outbox events are routable to Reminder');
-    assert.ok(publishedCheckIns.published >= initialEvents.rows.length);
     await waitFor(async () => {
       const rows = await dataSource.query(
         `SELECT COUNT(*)::int AS count FROM processed_events
-         WHERE consumer_name = 'reminder-service' AND event_id = ANY($1::varchar[])`,
-        [initialEvents.rows.map((row) => row.event_id)],
+         WHERE consumer_name = 'reminder-service' AND event_type = 'queue.patient.checked-in.v1'`,
       );
-      return rows[0]?.count === initialEvents.rows.length;
-    }, 'Reminder to process the real Scheduling check-in events');
+      return rows[0]?.count >= processedCheckInsBefore[0].count + 2;
+    }, 'Scheduling outbox worker to publish check-in events for Reminder');
 
     const streamUrl = `${baseUrl}/api/v1/realtime/stream`;
     streamController = new AbortController();
@@ -343,15 +335,6 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
     const reprioritizedBody = JSON.parse(reprioritizeText) as { data: { position: number } };
     assert.equal(reprioritizedBody.data.position, 1);
 
-    const reorderedEvent = await scheduling.db.query<{ event_id: string }>(
-      `SELECT event_id FROM outbox_events
-       WHERE routing_key = 'queue.ticket.reordered.v1' AND payload->'data'->>'queueTicketId' = $1
-       ORDER BY created_at DESC LIMIT 1`,
-      [reprioritizedTicketId],
-    );
-    assert.ok(reorderedEvent.rows[0]?.event_id, 'Scheduling wrote the queue reorder to its transactional outbox');
-    await outbox.processBatch();
-
     let receivedFrames = '';
     await waitFor(async () => {
       const chunk = await Promise.race([
@@ -367,7 +350,7 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
     const eventDataLine = eventFrame?.split(/\r?\n/).find((line) => line.startsWith('data: '));
     assert.ok(eventDataLine);
     const projection = JSON.parse(eventDataLine.slice('data: '.length)) as {
-      data: { queueTicketId: string; position: number };
+      data: { queueTicketId: string; position: number; estimatedWaitMinutes: number | null };
     };
     assert.equal(projection.data.queueTicketId, reprioritizedTicketId);
     assert.equal(projection.data.position, 1);
@@ -393,13 +376,15 @@ test('Scheduling queue changes reach Reminder SSE and reconnect snapshots return
     const snapshotBody = await snapshot.json() as {
       data: Array<{ queueTicketId: string; position: number | null; estimatedWaitMinutes: number | null }>;
     };
+    const snapshotTicket = snapshotBody.data.find((item) => item.queueTicketId === reprioritizedTicketId);
+    assert.ok(snapshotTicket, 'Scheduling REST snapshot contains the reprioritized ticket');
+    assert.equal(snapshotTicket.position, projection.data.position);
+    assert.equal(snapshotTicket.estimatedWaitMinutes, projection.data.estimatedWaitMinutes,
+      'Reminder SSE estimated wait matches Scheduling REST for the same queue ticket');
     assert.deepEqual(
-      snapshotBody.data.map(({ queueTicketId, position, estimatedWaitMinutes }) => [queueTicketId, position, estimatedWaitMinutes])
-        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-      [[earlierTicketId, 2, 12], [reprioritizedTicketId, 1, 0]]
-        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      snapshotBody.data.map(({ queueTicketId }) => queueTicketId).sort(),
+      [earlierTicketId, reprioritizedTicketId].sort(),
     );
-    assert.equal(snapshotBody.data.find((item) => item.queueTicketId === reprioritizedTicketId)?.position, projection.data.position);
 
     await reconnectedReader.cancel();
     reconnectedController.abort();

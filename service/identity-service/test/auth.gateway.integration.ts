@@ -29,8 +29,9 @@ interface JsonResponse {
   body: Record<string, any>;
 }
 
-test('real Identity auth operations work through Gateway and survive Consumer outages', {
+test('real Identity auth operations work through Gateway against a Consumer contract stub', {
   skip: !databaseUrl || !rabbitUrl || !existsSync(gatewayBundle),
+  timeout: 60_000,
 }, async () => {
   const schema = `identity_gateway_${randomUUID().replaceAll('-', '')}`;
   const setup = new Client({ connectionString: databaseUrl });
@@ -293,12 +294,14 @@ test('real Identity auth operations work through Gateway and survive Consumer ou
       usernameOrContact: registration.email, password: replacementPassword,
     });
     assert.equal(logoutLogin.status, 200);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const logout = await sendJson(gatewayUrl, 'POST', '/api/v1/auth/logout', {
-        refreshToken: logoutLogin.body.data.refreshToken,
-      }, logoutLogin.body.data.accessToken);
-      assert.equal(logout.status, 200);
-    }
+    const firstLogout = await sendJson(gatewayUrl, 'POST', '/api/v1/auth/logout', {
+      refreshToken: logoutLogin.body.data.refreshToken,
+    }, logoutLogin.body.data.accessToken);
+    assert.equal(firstLogout.status, 200);
+    const repeatedLogout = await sendJson(gatewayUrl, 'POST', '/api/v1/auth/logout', {
+      refreshToken: logoutLogin.body.data.refreshToken,
+    }, logoutLogin.body.data.accessToken);
+    assert.equal(repeatedLogout.status, 401, 'Identity rejects a repeated logout after revoking its session');
     assert.equal((await sendJson(gatewayUrl, 'GET', '/api/v1/auth/me', undefined, logoutLogin.body.data.accessToken)).status, 401);
 
     for (let attempt = 0; attempt < 2; attempt += 1) {

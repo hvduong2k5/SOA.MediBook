@@ -136,7 +136,7 @@ test('gateway verifies a real RS256 token via JWKS and introspects its active Id
   assert.deepEqual(await response.json(), { data: { gatewayValidated: true } });
 });
 
-test('gateway forwards repeated logout with a cryptographically valid token after session revocation', async () => {
+test('gateway rejects a repeated logout after Identity revokes the session', async () => {
   introspectionStatus = 200;
   const token = await signedToken(testSigningKeys[0]);
   const logout = () => fetch(`${gatewayUrl}/api/v1/auth/logout`, {
@@ -148,8 +148,8 @@ test('gateway forwards repeated logout with a cryptographically valid token afte
   assert.equal(firstLogout.status, 200);
   assert.deepEqual(await firstLogout.json(), { data: {}, message: 'Signed out.' });
   const repeatedLogout = await logout();
-  assert.equal(repeatedLogout.status, 200);
-  assert.deepEqual(await repeatedLogout.json(), { data: {}, message: 'Signed out.' });
+  assert.equal(repeatedLogout.status, 401);
+  assert.equal((await repeatedLogout.json()).code, 'SESSION_REVOKED');
 
   const protectedRequest = await fetch(`${gatewayUrl}/api/v1/auth/me`, { headers: { authorization: `Bearer ${token}` } });
   assert.equal(protectedRequest.status, 401);
