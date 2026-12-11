@@ -267,7 +267,7 @@ test('real Identity auth operations work through Gateway and survive Consumer ou
       currentPassword: password, newPassword: replacementPassword,
     }, login.body.data.accessToken);
     assert.equal(changedPassword.status, 200);
-    assert.equal((await sendJson(gatewayUrl, 'GET', '/api/v1/auth/me', secondSession.body.data.accessToken)).status, 401);
+    assert.equal((await sendJson(gatewayUrl, 'GET', '/api/v1/auth/me', undefined, secondSession.body.data.accessToken)).status, 401);
 
     const oldPasswordLogin = await sendJson(gatewayUrl, 'POST', '/api/v1/auth/login', {
       usernameOrContact: registration.email, password,
@@ -284,7 +284,7 @@ test('real Identity auth operations work through Gateway and survive Consumer ou
     assert.notEqual(rotated.body.data.refreshToken, refreshToken);
     const reusedRefresh = await sendJson(gatewayUrl, 'POST', '/api/v1/auth/refresh', { refreshToken });
     assert.equal(reusedRefresh.status, 401);
-    assert.equal((await sendJson(gatewayUrl, 'GET', '/api/v1/auth/me', rotated.body.data.accessToken)).status, 401);
+    assert.equal((await sendJson(gatewayUrl, 'GET', '/api/v1/auth/me', undefined, rotated.body.data.accessToken)).status, 401);
 
     const invalidRefresh = await sendJson(gatewayUrl, 'POST', '/api/v1/auth/refresh', { refreshToken: 'invalid-refresh-token-value' });
     assert.equal(invalidRefresh.status, 401);
@@ -299,7 +299,7 @@ test('real Identity auth operations work through Gateway and survive Consumer ou
       }, logoutLogin.body.data.accessToken);
       assert.equal(logout.status, 200);
     }
-    assert.equal((await sendJson(gatewayUrl, 'GET', '/api/v1/auth/me', logoutLogin.body.data.accessToken)).status, 401);
+    assert.equal((await sendJson(gatewayUrl, 'GET', '/api/v1/auth/me', undefined, logoutLogin.body.data.accessToken)).status, 401);
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const throttledLogin = await sendJson(gatewayUrl, 'POST', '/api/v1/auth/login', {
