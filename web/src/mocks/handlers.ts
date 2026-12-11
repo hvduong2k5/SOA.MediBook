@@ -540,6 +540,13 @@ function toAppointmentHistoryDto(entry: AppointmentHistoryEntry): AppointmentHis
  * MSW handlers strictly for MUST/SHOULD endpoints.
  * OUT / deferred features (F004 forgot/reset password, F007, F008, F039, F098–F105, F112) MUST NOT be mocked here.
  */
+function catalogMockWriteError(request: Request, body: Record<string, unknown>, allowed: string[], item?: { updatedAt?: string }) {
+  if (Object.keys(body).some((key) => !allowed.includes(key))) return problemResponse(422, 'VALIDATION_FAILED', 'Field không thuộc hợp đồng Provider.');
+  if (item && body.status !== undefined && (typeof body.reason !== 'string' || !body.reason.trim())) return problemResponse(422, 'VALIDATION_FAILED', 'Cần lý do đổi trạng thái.');
+  const expected = request.headers.get('X-Expected-Updated-At');
+  if (item && expected && expected !== (item.updatedAt ?? '2026-12-01T00:00:00.000Z')) return problemResponse(409, 'STALE_RESOURCE_VERSION', 'Bản ghi đã thay đổi.');
+}
+
 export const handlers = [
   http.post(`${base}/api/v1/auth/login`, async ({ request }) => {
     const body = (await request.json()) as LoginRequest;
@@ -624,7 +631,7 @@ export const handlers = [
 
   http.get(`${base}/api/v1/provider/hospitals`, ({ request }) => {
     const url = new URL(request.url);
-    const includeInactive = url.searchParams.get('includeInactive') === 'true';
+    const includeInactive = resolveUserFromToken(request.headers.get('authorization'))?.roles.includes('ADMIN') || url.searchParams.get('includeInactive') === 'true';
     const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
     const items = mockHospitals.filter(
       (h) =>
@@ -651,15 +658,17 @@ export const handlers = [
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const body = (await request.json()) as { code: string; name: string; status?: 'ACTIVE' | 'INACTIVE' };
-    const created: Hospital = {
-      id: `hosp-${Date.now()}`,
-      code: body.code.trim(),
-      name: body.name.trim(),
-      status: body.status ?? 'ACTIVE',
-    };
+    const body = (await request.json()) as Record<string, unknown>;
+    const invalid = catalogMockWriteError(request, body, ["hospitalCode","hospitalName","status","reason"], undefined);
+    if (invalid) return invalid;
+    const created = {
+      ...(body.hospitalCode !== undefined ? { code: body.hospitalCode } : {}),
+      ...(body.hospitalName !== undefined ? { name: body.hospitalName } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      id: generateUuid(), status: body.status ?? 'ACTIVE', updatedAt: new Date().toISOString(),
+    } as Hospital;
     mockHospitals.push(created);
-    return HttpResponse.json({ data: created, requestId: 'mock-req-hosp-create' }, { status: 201 });
+    return HttpResponse.json({ data: toHospitalDto(created) }, { status: 201 });
   }),
 
   http.patch(`${base}/api/v1/provider/hospitals/:hospitalId`, async ({ request, params }) => {
@@ -670,17 +679,22 @@ export const handlers = [
     }
     const item = mockHospitals.find((h) => h.id === params.hospitalId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<Hospital>;
-    if (body.code !== undefined) item.code = body.code.trim();
-    if (body.name !== undefined) item.name = body.name.trim();
-    if (body.status !== undefined) item.status = body.status;
-    return HttpResponse.json({ data: item, requestId: 'mock-req-hosp-patch' });
+    const body = (await request.json()) as Record<string, unknown>;
+    const invalid = catalogMockWriteError(request, body, ["hospitalCode","hospitalName","status","reason"], item);
+    if (invalid) return invalid;
+    Object.assign(item, {
+      ...(body.hospitalCode !== undefined ? { code: body.hospitalCode } : {}),
+      ...(body.hospitalName !== undefined ? { name: body.hospitalName } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(item.updatedAt ?? '2026-12-01T00:00:00.000Z') + 1)).toISOString(),
+    });
+    return HttpResponse.json({ data: toHospitalDto(item) });
   }),
 
   http.get(`${base}/api/v1/provider/branches`, ({ request }) => {
     const url = new URL(request.url);
     const hospitalId = url.searchParams.get('hospitalId');
-    const includeInactive = url.searchParams.get('includeInactive') === 'true';
+    const includeInactive = resolveUserFromToken(request.headers.get('authorization'))?.roles.includes('ADMIN') || url.searchParams.get('includeInactive') === 'true';
     const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
     const province = url.searchParams.get('province')?.toLowerCase();
     const district = url.searchParams.get('district')?.toLowerCase();
@@ -710,10 +724,20 @@ export const handlers = [
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const body = (await request.json()) as Omit<Branch, 'id'>;
-    const created: Branch = { ...body, id: `branch-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    const body = (await request.json()) as Record<string, unknown>;
+    const invalid = catalogMockWriteError(request, body, ["hospitalId","branchCode","branchName","addressLine","phone","status","reason"], undefined);
+    if (invalid) return invalid;
+    const created = {
+      ...(body.hospitalId !== undefined ? { hospitalId: body.hospitalId } : {}),
+      ...(body.branchCode !== undefined ? { code: body.branchCode } : {}),
+      ...(body.branchName !== undefined ? { name: body.branchName } : {}),
+      ...(body.addressLine !== undefined ? { address: body.addressLine } : {}),
+      ...(body.phone !== undefined ? { phone: body.phone } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      id: generateUuid(), status: body.status ?? 'ACTIVE', updatedAt: new Date().toISOString(),
+    } as Branch;
     mockBranches.push(created);
-    return HttpResponse.json({ data: created, requestId: 'mock-req-branch-create' }, { status: 201 });
+    return HttpResponse.json({ data: toBranchDto(created) }, { status: 201 });
   }),
 
   http.patch(`${base}/api/v1/provider/branches/:branchId`, async ({ request, params }) => {
@@ -724,18 +748,30 @@ export const handlers = [
     }
     const item = mockBranches.find((b) => b.id === params.branchId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<Branch>;
-    Object.assign(item, body);
-    return HttpResponse.json({ data: item, requestId: 'mock-req-branch-patch' });
+    const body = (await request.json()) as Record<string, unknown>;
+    const invalid = catalogMockWriteError(request, body, ["hospitalId","branchCode","branchName","addressLine","phone","status","reason"], item);
+    if (invalid) return invalid;
+    Object.assign(item, {
+      ...(body.hospitalId !== undefined ? { hospitalId: body.hospitalId } : {}),
+      ...(body.branchCode !== undefined ? { code: body.branchCode } : {}),
+      ...(body.branchName !== undefined ? { name: body.branchName } : {}),
+      ...(body.addressLine !== undefined ? { address: body.addressLine } : {}),
+      ...(body.phone !== undefined ? { phone: body.phone } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(item.updatedAt ?? '2026-12-01T00:00:00.000Z') + 1)).toISOString(),
+    });
+    return HttpResponse.json({ data: toBranchDto(item) });
   }),
 
   http.get(`${base}/api/v1/provider/specialties`, ({ request }) => {
     const url = new URL(request.url);
-    const includeInactive = url.searchParams.get('includeInactive') === 'true';
+    const status = url.searchParams.get('status');
+    const includeInactive = status === 'INACTIVE' || url.searchParams.get('includeInactive') === 'true';
     const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
     const items = mockSpecialties.filter(
       (s) =>
         (includeInactive || s.status === 'ACTIVE') &&
+        (!status || s.status === status) &&
         (!keyword ||
           s.name.toLowerCase().includes(keyword) ||
           s.code.toLowerCase().includes(keyword) ||
@@ -750,10 +786,18 @@ export const handlers = [
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const body = (await request.json()) as Omit<Specialty, 'id'>;
-    const created: Specialty = { ...body, id: `spec-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    const body = (await request.json()) as Record<string, unknown>;
+    const invalid = catalogMockWriteError(request, body, ["specialtyCode","specialtyName","description","status","reason"], undefined);
+    if (invalid) return invalid;
+    const created = {
+      ...(body.specialtyCode !== undefined ? { code: body.specialtyCode } : {}),
+      ...(body.specialtyName !== undefined ? { name: body.specialtyName } : {}),
+      ...(body.description !== undefined ? { description: body.description } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      id: generateUuid(), status: body.status ?? 'ACTIVE', updatedAt: new Date().toISOString(),
+    } as Specialty;
     mockSpecialties.push(created);
-    return HttpResponse.json({ data: created, requestId: 'mock-req-spec-create' }, { status: 201 });
+    return HttpResponse.json({ data: toSpecialtyDto(created) }, { status: 201 });
   }),
 
   http.patch(`${base}/api/v1/provider/specialties/:specialtyId`, async ({ request, params }) => {
@@ -764,9 +808,17 @@ export const handlers = [
     }
     const item = mockSpecialties.find((s) => s.id === params.specialtyId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<Specialty>;
-    Object.assign(item, body);
-    return HttpResponse.json({ data: item, requestId: 'mock-req-spec-patch' });
+    const body = (await request.json()) as Record<string, unknown>;
+    const invalid = catalogMockWriteError(request, body, ["specialtyCode","specialtyName","description","status","reason"], item);
+    if (invalid) return invalid;
+    Object.assign(item, {
+      ...(body.specialtyCode !== undefined ? { code: body.specialtyCode } : {}),
+      ...(body.specialtyName !== undefined ? { name: body.specialtyName } : {}),
+      ...(body.description !== undefined ? { description: body.description } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(item.updatedAt ?? '2026-12-01T00:00:00.000Z') + 1)).toISOString(),
+    });
+    return HttpResponse.json({ data: toSpecialtyDto(item) });
   }),
 
   http.get(`${base}/api/v1/provider/specialties/:specialtyId`, ({ params }) => {
@@ -877,7 +929,7 @@ export const handlers = [
   http.get(`${base}/api/v1/provider/rooms`, ({ request }) => {
     const url = new URL(request.url);
     const branchId = url.searchParams.get('branchId');
-    const includeInactive = url.searchParams.get('includeInactive') === 'true';
+    const includeInactive = resolveUserFromToken(request.headers.get('authorization'))?.roles.includes('ADMIN') || url.searchParams.get('includeInactive') === 'true';
     const keyword = (url.searchParams.get('keyword') ?? '').trim().toLowerCase();
     const items = mockRooms.filter(
       (room) =>
@@ -896,10 +948,20 @@ export const handlers = [
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const body = (await request.json()) as Omit<Room, 'roomId'>;
-    const created: Room = { ...body, roomId: `room-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    const body = (await request.json()) as Record<string, unknown>;
+    const invalid = catalogMockWriteError(request, body, ["branchId","roomCode","roomName","floorLabel","roomType","status","reason"], undefined);
+    if (invalid) return invalid;
+    const created = {
+      ...(body.branchId !== undefined ? { branchId: body.branchId } : {}),
+      ...(body.roomCode !== undefined ? { roomCode: body.roomCode } : {}),
+      ...(body.roomName !== undefined ? { roomName: body.roomName } : {}),
+      ...(body.floorLabel !== undefined ? { floorLabel: body.floorLabel } : {}),
+      ...(body.roomType !== undefined ? { roomType: body.roomType } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      roomId: generateUuid(), status: body.status ?? 'ACTIVE', updatedAt: new Date().toISOString(),
+    } as Room;
     mockRooms.push(created);
-    return HttpResponse.json({ data: created, requestId: 'mock-req-room-create' }, { status: 201 });
+    return HttpResponse.json({ data: toRoomDto(created) }, { status: 201 });
   }),
 
   http.patch(`${base}/api/v1/provider/rooms/:roomId`, async ({ request, params }) => {
@@ -910,9 +972,19 @@ export const handlers = [
     }
     const item = mockRooms.find((r) => r.roomId === params.roomId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<Room>;
-    Object.assign(item, body);
-    return HttpResponse.json({ data: item, requestId: 'mock-req-room-patch' });
+    const body = (await request.json()) as Record<string, unknown>;
+    const invalid = catalogMockWriteError(request, body, ["branchId","roomCode","roomName","floorLabel","roomType","status","reason"], item);
+    if (invalid) return invalid;
+    Object.assign(item, {
+      ...(body.branchId !== undefined ? { branchId: body.branchId } : {}),
+      ...(body.roomCode !== undefined ? { roomCode: body.roomCode } : {}),
+      ...(body.roomName !== undefined ? { roomName: body.roomName } : {}),
+      ...(body.floorLabel !== undefined ? { floorLabel: body.floorLabel } : {}),
+      ...(body.roomType !== undefined ? { roomType: body.roomType } : {}),
+      ...(body.status !== undefined ? { status: body.status } : {}),
+      updatedAt: new Date(Math.max(Date.now(), Date.parse(item.updatedAt ?? '2026-12-01T00:00:00.000Z') + 1)).toISOString(),
+    });
+    return HttpResponse.json({ data: toRoomDto(item) });
   }),
 
   http.get(`${base}/api/v1/provider/doctor-assignments`, ({ request }) => {
@@ -1082,6 +1154,7 @@ export const handlers = [
       startsAt: body.startsAt,
       endsAt: body.endsAt,
       status: body.status ?? 'DRAFT',
+      scheduleVersion: 1,
     };
     getMockSchedules().push(created);
     if (key) scheduleIdempotency.set(key, { fingerprint, id: created.scheduleId });
@@ -1093,6 +1166,8 @@ export const handlers = [
     if (!item) {
       return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
     }
+    const expected = request.headers.get('X-Expected-Schedule-Version');
+    if (expected && Number(expected) !== item.scheduleVersion) return problemResponse(409, 'STALE_RESOURCE_VERSION', 'Lịch đã thay đổi.');
     const patch = (await request.json()) as PatchDoctorScheduleRequest;
     const nextStartsAt = patch.startsAt ?? item.startsAt;
     const nextEndsAt = patch.endsAt ?? item.endsAt;
@@ -1100,16 +1175,20 @@ export const handlers = [
       return problemResponse(422, 'VALIDATION_ERROR', 'Thời gian lịch làm việc chưa hợp lệ.');
     }
     Object.assign(item, patch);
+    item.scheduleVersion = (item.scheduleVersion ?? 1) + 1;
     return HttpResponse.json({ data: item });
   }),
 
-  http.post(`${base}/api/v1/provider/doctor-schedules/:scheduleId/publish`, ({ params }) => {
+  http.post(`${base}/api/v1/provider/doctor-schedules/:scheduleId/publish`, ({ params, request }) => {
     const item = getMockSchedules().find((schedule) => schedule.scheduleId === params.scheduleId);
     if (!item) {
       return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
     }
+    const expected = request.headers.get('X-Expected-Schedule-Version');
+    if (expected && Number(expected) !== item.scheduleVersion) return problemResponse(409, 'STALE_RESOURCE_VERSION', 'Lịch đã thay đổi.');
     item.status = 'PUBLISHED';
     item.publishedAt = new Date().toISOString();
+    item.scheduleVersion = (item.scheduleVersion ?? 1) + 1;
     return HttpResponse.json({ data: item });
   }),
 
@@ -1118,11 +1197,14 @@ export const handlers = [
     if (!item) {
       return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
     }
+    const expected = request.headers.get('X-Expected-Schedule-Version');
+    if (expected && Number(expected) !== item.scheduleVersion) return problemResponse(409, 'STALE_RESOURCE_VERSION', 'Lịch đã thay đổi.');
     const body = (await request.json()) as { reason?: string };
     if ((body.reason ?? '').trim().length < 3) {
       return problemResponse(422, 'VALIDATION_ERROR', 'Lý do huỷ là bắt buộc.');
     }
     item.status = 'CANCELLED';
+    item.scheduleVersion = (item.scheduleVersion ?? 1) + 1;
     return HttpResponse.json({ data: item });
   }),
 

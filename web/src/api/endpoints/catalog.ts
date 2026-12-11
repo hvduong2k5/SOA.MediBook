@@ -71,6 +71,17 @@ export const catalogApi = {
     return mapCatalogPage(res, toBranch);
   },
 
+  async listAllBranches(): Promise<Branch[]> {
+    const items: Branch[] = [];
+    let page = 1;
+    while (true) {
+      const result = await catalogApi.listBranches({ page, pageSize: 100 });
+      items.push(...result.items);
+      if (!result.items.length || page * result.pageSize >= result.total) return items;
+      page += 1;
+    }
+  },
+
   async listSpecialties(
     params?: PaginationParams & { keyword?: string },
   ): Promise<PaginatedResponse<Specialty>> {
@@ -130,18 +141,28 @@ export const catalogApi = {
     to?: string;
     status?: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
   }): Promise<PaginatedResponse<DoctorSchedule>> {
-    const res = await apiClient.get<PaginatedData<DoctorSchedule>>(
+    const items: DoctorSchedule[] = [];
+    let page = 0;
+    while (true) {
+      const res = await apiClient.get<PaginatedData<DoctorSchedule>>(
       `/api/v1/provider/doctor-schedules${toQuery({
         doctorId: params.doctorId,
         branchId: params.branchId,
         from: params.from,
         to: params.to,
         status: params.status,
+        page,
         size: 100,
       })}`,
       { skipAuth: true },
     );
-    return normalizePage(res);
+      const result = normalizePage(res);
+      items.push(...result.items);
+      if (!result.items.length || (page + 1) * result.pageSize >= result.total) {
+        return { items, page: 1, pageSize: items.length, total: items.length };
+      }
+      page += 1;
+    }
   },
 
   async listMedicalServices(

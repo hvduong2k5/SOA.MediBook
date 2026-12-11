@@ -32,6 +32,7 @@ export function toHospital(dto: HospitalDto): Hospital {
     code: dto.hospitalCode,
     name: dto.hospitalName,
     status: dto.status,
+    updatedAt: dto.updatedAt,
   };
 }
 
@@ -47,8 +48,10 @@ export function toBranch(dto: BranchDto): Branch {
     code: dto.branchCode,
     name: dto.branchName,
     address,
+    addressLine: dto.addressLine,
     phone: dto.phone,
     status: dto.status,
+    updatedAt: dto.updatedAt,
   };
 }
 
@@ -59,6 +62,7 @@ export function toSpecialty(dto: SpecialtyDto): Specialty {
     name: dto.specialtyName,
     description: dto.description,
     status: dto.status,
+    updatedAt: dto.updatedAt,
   };
 }
 
@@ -113,5 +117,6 @@ export function toRoom(dto: RoomDto): Room {
     floorLabel: dto.floorLabel,
     roomType: dto.roomType,
     status: dto.status,
+    updatedAt: dto.updatedAt,
   };
 }

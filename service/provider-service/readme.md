@@ -69,6 +69,8 @@ Khi thay đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng ho�
 
 Để tránh ghi đè bản cập nhật mới, gửi `X-Expected-Updated-At` bằng `updatedAt` đọc từ API khi PATCH cập nhật hoặc đổi trạng thái bệnh viện, cơ sở, chuyên khoa, phòng. Các PATCH Provider khác không hỗ trợ header này. Khi cập nhật, publish, hủy lịch, dùng `X-Expected-Schedule-Version` bằng `scheduleVersion` đã đọc. Giá trị cũ trả `409 STALE_RESOURCE_VERSION`, header sai định dạng trả `400`. Thiếu header giữ hành vi cập nhật trực tiếp. Trong cập nhật danh mục, `updatedAt` tăng ít nhất 1 millisecond để hai lần ghi liên tiếp vẫn có phiên bản khác nhau trên DTO JavaScript.
 
+Web quản trị gửi phiên bản cho bốn danh mục trên và mọi thao tác sửa/publish/cancel lịch ở trang bác sĩ/admin. Form giữ phiên bản lúc mở; refetch nền không thay phiên bản của nội dung đang sửa. Nếu thiếu phiên bản, Web chặn gửi; nếu stale, giữ dữ liệu nhập, báo cần kiểm tra lại và cho tải/chọn lại bản ghi. Không tự retry mutation với phiên bản mới. Đổi trạng thái danh mục yêu cầu nhập reason. Quy định bắt buộc ở client này không đổi tính tùy chọn của header trên API v1 cho client cũ.
+
 ## Chuyển đổi client cho `reason`
 
 Yêu cầu lý do đến từ #19 (trạng thái danh mục) và #22 (hủy lịch), được triển khai qua PR #144. Đây là thay đổi không tương thích với request cũ thiếu `reason`, không phải phần mở rộng tùy chọn của `/v1`.

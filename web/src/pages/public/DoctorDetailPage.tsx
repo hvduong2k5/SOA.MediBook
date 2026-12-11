@@ -14,6 +14,7 @@ import {
   StatusBadge,
 } from '@/components';
 import { usePageMeta } from '@/lib/seo';
+import { ictToday, ictDayStartUtc, ictDayEndUtc } from '@/lib/clinicTime';
 import { PublicLayout } from '@/pages/public/PublicLayout';
 
 const CLINIC_TIME_ZONE = 'Asia/Ho_Chi_Minh';
@@ -38,7 +39,7 @@ const TITLE_TOKENS = new Set([
 const WEEKDAY_LABELS = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return ictToday();
 }
 
 function addDays(isoDate: string, days: number): string {
@@ -139,31 +140,29 @@ export function DoctorDetailPage() {
   });
 
   const branchesQuery = useQuery({
-    queryKey: ['catalog', 'branches', 'all'],
-    queryFn: () => catalogApi.listBranches({ page: 1, pageSize: 50 }),
+    queryKey: ['catalog', 'branches', 'all-pages'],
+    queryFn: () => catalogApi.listAllBranches(),
   });
 
   const schedulesQuery = useQuery({
-    queryKey: ['catalog', 'doctor-schedules', doctorId, rangeStart, rangeEnd, branchFilter],
+    queryKey: ['catalog', 'doctor-schedules', doctorId, rangeStart, rangeEnd],
     queryFn: () =>
       catalogApi.listDoctorSchedules({
         doctorId,
-        branchId: branchFilter || undefined,
-        from: `${rangeStart}T00:00:00.000Z`,
-        to: `${rangeEnd}T16:59:59.999Z`,
+        from: ictDayStartUtc(rangeStart),
+        to: ictDayEndUtc(rangeEnd),
         status: 'PUBLISHED',
       }),
     enabled: Boolean(doctorId),
   });
 
   const slotsQuery = useQuery({
-    queryKey: ['slots', 'availability', 'week', doctorId, rangeStart, rangeEnd, branchFilter],
+    queryKey: ['slots', 'availability', 'week', doctorId, rangeStart, rangeEnd],
     queryFn: () =>
       appointmentsApi.getSlotAvailability({
         doctorId,
         fromDate: rangeStart,
         toDate: rangeEnd,
-        branchId: branchFilter || undefined,
       }),
     enabled: Boolean(doctorId),
   });
@@ -179,13 +178,21 @@ export function DoctorDetailPage() {
     [specialtiesQuery.data],
   );
   const branchNameById = useMemo(
-    () => new Map((branchesQuery.data?.items ?? []).map((item) => [item.id, item.name])),
+    () => new Map((branchesQuery.data ?? []).map((item) => [item.id, item.name])),
     [branchesQuery.data],
   );
 
-  const activeBranches = (branchesQuery.data?.items ?? []).filter(
-    (branch) => branch.status === 'ACTIVE',
-  );
+  const publishedSchedules = schedulesQuery.data?.items ?? [];
+  const slotItems = slotsQuery.data?.items;
+  const activeBranches = useMemo(() => {
+    const availableBranchIds = new Set([
+      ...(schedulesQuery.data?.items ?? []).map((schedule) => schedule.branchId),
+      ...(slotItems ?? []).map((slot) => slot.branchId),
+    ]);
+    return (branchesQuery.data ?? []).filter(
+      (branch) => branch.status === 'ACTIVE' && availableBranchIds.has(branch.id),
+    );
+  }, [branchesQuery.data, schedulesQuery.data, slotItems]);
   const branchOptions = activeBranches.map(
     (branch) => ({
       value: branch.id,
@@ -198,12 +205,19 @@ export function DoctorDetailPage() {
   const primarySpecialtyName = primarySpecialty
     ? specialtyNameById.get(primarySpecialty.specialtyId)
     : undefined;
-  const schedules = schedulesQuery.data?.items ?? [];
-  const scheduledBranches = [...new Set(schedules.map((schedule) => schedule.branchId))]
+  const schedules = publishedSchedules.filter((schedule) => !branchFilter || schedule.branchId === branchFilter);
+  const scheduledBranches = [...new Set(publishedSchedules.map((schedule) => schedule.branchId))]
     .map((id) => branchNameById.get(id))
     .filter(Boolean);
-  const slotItems = slotsQuery.data?.items;
-  const slots = slotItems ?? [];
+  const slots = (slotItems ?? []).filter((slot) => !branchFilter || slot.branchId === branchFilter);
+
+  useEffect(() => {
+    if (branchFilter && schedulesQuery.isSuccess && slotsQuery.isSuccess && branchesQuery.isSuccess &&
+        !activeBranches.some((branch) => branch.id === branchFilter)) {
+      setBranchFilter('');
+      setSelectedSlotId('');
+    }
+  }, [branchFilter, schedulesQuery.isSuccess, slotsQuery.isSuccess, branchesQuery.isSuccess, activeBranches]);
 
   const displayDays = useMemo(() => {
     const span = Math.min(Math.max(diffDays(rangeStart, rangeEnd), 0), 6);
@@ -223,13 +237,16 @@ export function DoctorDetailPage() {
   useEffect(() => {
     if (!selectedSlotId) return;
     const stillAvailable = (slotItems ?? []).some(
-      (slot) => slot.slotId === selectedSlotId && slot.date === selectedDate,
+      (slot) => slot.slotId === selectedSlotId && slot.date === selectedDate &&
+        (!branchFilter || slot.branchId === branchFilter) && slot.status === 'AVAILABLE' && slot.remaining > 0,
     );
     if (!stillAvailable) setSelectedSlotId('');
-  }, [selectedSlotId, slotItems, selectedDate]);
+  }, [selectedSlotId, slotItems, selectedDate, branchFilter]);
 
   const daySlots = sortByStartTime(slots.filter((slot) => slot.date === selectedDate));
-  const selectedSlot = daySlots.find((slot) => slot.slotId === selectedSlotId);
+  const selectedSlot = slotsQuery.isSuccess
+    ? daySlots.find((slot) => slot.slotId === selectedSlotId && slot.status === 'AVAILABLE' && slot.remaining > 0)
+    : undefined;
 
   const handleStartChange = (value: string) => {
     if (!value) return;
@@ -373,7 +390,7 @@ export function DoctorDetailPage() {
                     aria-label="Cơ sở"
                     value={branchFilter}
                     onChange={(event) => setBranchFilter(event.target.value)}
-                    placeholder="Tất cả cơ sở"
+                    placeholder="Cơ sở có lịch trong khoảng ngày"
                     options={branchOptions}
                   />
                 </label>
@@ -462,7 +479,7 @@ export function DoctorDetailPage() {
                 aria-label="Cơ sở khám nhanh"
                 value={branchFilter}
                 onChange={(event) => setBranchFilter(event.target.value)}
-                placeholder="Tất cả cơ sở"
+                placeholder="Cơ sở có lịch trong khoảng ngày"
                 options={branchOptions}
               />
               <p className="doctor-quick-book__hint">

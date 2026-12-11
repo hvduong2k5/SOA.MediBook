@@ -64,6 +64,9 @@ const LEAVE_STATUS_META: Record<DoctorLeaveStatus, { label: string; tone: BadgeT
 
 function mapScheduleError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
+    if (err.code === 'STALE_RESOURCE_VERSION' || err.code === 'RESOURCE_VERSION_REQUIRED') {
+      return 'Lịch đã thay đổi hoặc thiếu phiên bản. Hãy chọn lại lịch từ danh sách mới trước khi sửa.';
+    }
     if (err.status === 409) {
       return 'Lịch bị trùng giờ với ca khác của bác sĩ hoặc xung đột nghỉ phép.';
     }
@@ -296,8 +299,8 @@ export function DoctorSchedulesPage() {
   });
 
   const updateScheduleMutation = useMutation({
-    mutationFn: ({ id, body }: { id: string; body: PatchDoctorScheduleRequest }) =>
-      providerApi.updateSchedule(id, body),
+    mutationFn: ({ id, body, version }: { id: string; body: PatchDoctorScheduleRequest; version: number | undefined }) =>
+      providerApi.updateSchedule(id, body, version),
     onSuccess: (res) => {
       setFormError(null);
       setFormSuccess('Đã cập nhật lịch làm việc.');
@@ -306,11 +309,12 @@ export function DoctorSchedulesPage() {
     },
     onError: (err) => {
       setFormError(mapScheduleError(err, 'Không thể cập nhật lịch làm việc.'));
+      invalidateAll();
     },
   });
 
   const publishScheduleMutation = useMutation({
-    mutationFn: (scheduleId: string) => providerApi.publishSchedule(scheduleId),
+    mutationFn: (schedule: DoctorSchedule) => providerApi.publishSchedule(schedule.scheduleId, schedule.scheduleVersion),
     onSuccess: (res) => {
       setFormError(null);
       setFormSuccess('Đã phát hành lịch làm việc.');
@@ -321,12 +325,13 @@ export function DoctorSchedulesPage() {
     },
     onError: (err) => {
       setFormError(mapScheduleError(err, 'Không thể phát hành lịch làm việc.'));
+      invalidateAll();
     },
   });
 
   const cancelScheduleMutation = useMutation({
-    mutationFn: ({ scheduleId, reason }: { scheduleId: string; reason: string }) =>
-      providerApi.cancelSchedule(scheduleId, reason),
+    mutationFn: ({ schedule, reason }: { schedule: DoctorSchedule; reason: string }) =>
+      providerApi.cancelSchedule(schedule.scheduleId, reason, schedule.scheduleVersion),
     onSuccess: () => {
       setCancelOpen(false);
       setCancelReason('');
@@ -338,6 +343,7 @@ export function DoctorSchedulesPage() {
     },
     onError: (err) => {
       setCancelError(mapScheduleError(err, 'Không thể huỷ lịch làm việc.'));
+      invalidateAll();
     },
   });
 
@@ -445,7 +451,7 @@ export function DoctorSchedulesPage() {
         body: buildCreatePayload('DRAFT'),
         key: idempotencyKey,
       });
-      await publishScheduleMutation.mutateAsync(created.data.scheduleId);
+      await publishScheduleMutation.mutateAsync(created.data);
     } catch {
       // handled in onError
     }
@@ -487,22 +493,23 @@ export function DoctorSchedulesPage() {
       return;
     }
 
-    await updateScheduleMutation.mutateAsync({
+    updateScheduleMutation.mutate({
       id: editingSchedule.scheduleId,
       body: patch,
+      version: editingSchedule.scheduleVersion,
     });
   };
 
   const handleConfirmCancel = async (e?: FormEvent) => {
     e?.preventDefault();
     if (!editingSchedule) return;
-    if (!cancelReason.trim()) {
-      setCancelError('Lý do huỷ là bắt buộc');
+    if (cancelReason.trim().length < 3) {
+      setCancelError('Lý do huỷ là bắt buộc và cần ít nhất 3 ký tự');
       return;
     }
     setCancelError(null);
-    await cancelScheduleMutation.mutateAsync({
-      scheduleId: editingSchedule.scheduleId,
+    cancelScheduleMutation.mutate({
+      schedule: editingSchedule,
       reason: cancelReason.trim(),
     });
   };
@@ -843,7 +850,7 @@ export function DoctorSchedulesPage() {
                         type="button"
                         variant="outline"
                         disabled={publishScheduleMutation.isPending}
-                        onClick={() => publishScheduleMutation.mutate(editingSchedule.scheduleId)}
+                        onClick={() => publishScheduleMutation.mutate(editingSchedule)}
                       >
                         Phát hành
                       </Button>

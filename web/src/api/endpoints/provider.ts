@@ -1,5 +1,6 @@
 import { apiClient } from '@/api/client';
 import { normalizePage } from '@/api/pagination';
+import { scheduleVersionHeaders } from '@/api/providerVersion';
 import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
   CreateDoctorLeaveRequest,
@@ -71,23 +72,28 @@ export const providerApi = {
   updateSchedule(
     scheduleId: string,
     body: PatchDoctorScheduleRequest,
+    expectedVersion: number | undefined,
   ): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.patch<DataEnvelope<DoctorSchedule>>(
       `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}`,
       body,
+      { headers: scheduleVersionHeaders(expectedVersion) },
     );
   },
 
-  publishSchedule(scheduleId: string): Promise<DataEnvelope<DoctorSchedule>> {
+  publishSchedule(scheduleId: string, expectedVersion: number | undefined): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.post<DataEnvelope<DoctorSchedule>>(
       `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/publish`,
+      undefined,
+      { headers: scheduleVersionHeaders(expectedVersion) },
     );
   },
 
-  cancelSchedule(scheduleId: string, reason: string): Promise<DataEnvelope<DoctorSchedule>> {
+  cancelSchedule(scheduleId: string, reason: string, expectedVersion: number | undefined): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.post<DataEnvelope<DoctorSchedule>>(
       `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/cancel`,
       { reason },
+      { headers: scheduleVersionHeaders(expectedVersion) },
     );
   },
 

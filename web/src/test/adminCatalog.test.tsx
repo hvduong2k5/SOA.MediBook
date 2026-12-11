@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
@@ -9,6 +9,9 @@ import { tokenStore } from '@/api/tokenStore';
 import { AppProviders } from '@/app/providers';
 import { RouteGuard } from '@/features/auth/RouteGuard';
 import { AdminCatalogPage } from '@/pages/admin/AdminCatalogPage';
+import { http, HttpResponse } from 'msw';
+import { server } from '@/mocks/server';
+import { env } from '@/lib/env';
 
 function renderAdminCatalogPage(email = 'admin.demo@medibook.local') {
   tokenStore.setTokens({
@@ -33,11 +36,12 @@ function renderAdminCatalogPage(email = 'admin.demo@medibook.local') {
 
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-  return render(
+  const view = render(
     <AppProviders queryClient={queryClient}>
       <RouterProvider router={router} />
     </AppProviders>,
   );
+  return { ...view, queryClient };
 }
 
 describe('AdminCatalogPage (#85)', () => {
@@ -69,7 +73,53 @@ describe('AdminCatalogPage (#85)', () => {
     expect(within(createdRow).getByText('ACTIVE')).toBeInTheDocument();
 
     await user.click(within(createdRow).getByRole('button', { name: 'Tạm ngưng' }));
+    const statusDialog = await screen.findByRole('dialog');
+    await user.type(within(statusDialog).getByLabelText('Lý do đổi trạng thái'), 'Tạm ngưng để cập nhật');
+    await user.click(within(statusDialog).getByRole('button', { name: 'Xác nhận đổi trạng thái' }));
     expect(await within(createdRow).findByText('INACTIVE')).toBeInTheDocument();
+  });
+
+  it('keeps the edit revision across background refetch; stale changes require an explicit reload', async () => {
+    const user = userEvent.setup();
+    let revision = '2026-12-01T00:00:00.000Z';
+    let name = 'Specialty original';
+    let patchVersion: string | null = null;
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/specialties`, () => HttpResponse.json({
+        data: [{ specialtyId: 'specialty', specialtyCode: 'SPEC', specialtyName: name, status: 'ACTIVE', updatedAt: revision }],
+        meta: { page: 0, size: 100, totalElements: 1, totalPages: 1 },
+      })),
+      http.patch(`${env.VITE_API_BASE_URL}/api/v1/provider/specialties/specialty`, async ({ request }) => {
+        patchVersion = request.headers.get('X-Expected-Updated-At');
+        if (patchVersion !== revision) return HttpResponse.json({
+          error: { code: 'STALE_RESOURCE_VERSION', message: 'Changed', requestId: 'test' },
+        }, { status: 409 });
+        const body = await request.json() as { specialtyName: string };
+        name = body.specialtyName;
+        revision = '2026-12-01T00:00:00.002Z';
+        return HttpResponse.json({ data: { specialtyId: 'specialty', specialtyCode: 'SPEC', specialtyName: name, status: 'ACTIVE', updatedAt: revision } });
+      }),
+    );
+    const { queryClient } = renderAdminCatalogPage();
+    await user.click(await screen.findByRole('tab', { name: 'Chuyên khoa' }));
+    const input = await screen.findByLabelText('Tên nguồn lực');
+    await waitFor(() => expect(input).toHaveValue(name));
+    await user.clear(input);
+    await user.type(input, 'My unsaved edit');
+    revision = '2026-12-01T00:00:00.001Z';
+    name = 'Edited by someone else';
+    await queryClient.invalidateQueries({ queryKey: ['admin', 'catalog', 'specialties'] });
+    await user.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(await screen.findByText(/Bản ghi đã thay đổi hoặc thiếu phiên bản/)).toBeInTheDocument();
+    expect(patchVersion).toBe('2026-12-01T00:00:00.000Z');
+    expect(input).toHaveValue('My unsaved edit');
+    await user.click(screen.getByRole('button', { name: 'Tải lại bản ghi' }));
+    await waitFor(() => expect(input).toHaveValue('Edited by someone else'));
+    await user.clear(input);
+    await user.type(input, 'Reviewed edit');
+    await user.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(await screen.findByText('Đã lưu thay đổi nguồn lực.')).toBeInTheDocument();
+    expect(patchVersion).toBe('2026-12-01T00:00:00.001Z');
   });
 
   it('quản lý phân công bác sĩ và chặn gán chéo cơ sở (422)', async () => {

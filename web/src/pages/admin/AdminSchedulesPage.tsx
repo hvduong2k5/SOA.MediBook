@@ -168,7 +168,7 @@ export function AdminSchedulesPage() {
         generateUuid(),
       );
       if (publishImmediately) {
-        await providerApi.publishSchedule(created.data.scheduleId);
+        await providerApi.publishSchedule(created.data.scheduleId, created.data.scheduleVersion);
       }
       return { publishImmediately };
     },
@@ -190,7 +190,7 @@ export function AdminSchedulesPage() {
   });
 
   const publishScheduleMutation = useMutation({
-    mutationFn: (scheduleId: string) => providerApi.publishSchedule(scheduleId),
+    mutationFn: (schedule: DoctorSchedule) => providerApi.publishSchedule(schedule.scheduleId, schedule.scheduleVersion),
     onSuccess: async () => {
       setFeedback({
         tone: 'success',
@@ -198,12 +198,20 @@ export function AdminSchedulesPage() {
       });
       await invalidateAll();
     },
+    onError: async (err) => {
+      setFeedback({ tone: 'danger', text: err instanceof ApiError &&
+        (err.code === 'STALE_RESOURCE_VERSION' || err.code === 'RESOURCE_VERSION_REQUIRED')
+        ? 'Lịch đã thay đổi. Kiểm tra danh sách mới trước khi phát hành lại.'
+        : err instanceof Error ? err.message : 'Không thể phát hành lịch.' });
+      await invalidateAll();
+    },
   });
 
   const cancelScheduleMutation = useMutation({
     mutationFn: async () => {
       if (!cancelTarget) return;
-      await providerApi.cancelSchedule(cancelTarget.scheduleId, cancelReason.trim() || 'Admin hủy lịch');
+      if (cancelReason.trim().length < 3) throw new Error('Nhập lý do hủy có ít nhất 3 ký tự.');
+      await providerApi.cancelSchedule(cancelTarget.scheduleId, cancelReason.trim(), cancelTarget.scheduleVersion);
     },
     onSuccess: async () => {
       setCancelTarget(null);
@@ -211,6 +219,13 @@ export function AdminSchedulesPage() {
         tone: 'success',
         text: 'Đã hủy lịch nguồn (không tự động hủy các confirmed appointment hiện có).',
       });
+      await invalidateAll();
+    },
+    onError: async (err) => {
+      setFeedback({ tone: 'danger', text: err instanceof ApiError &&
+        (err.code === 'STALE_RESOURCE_VERSION' || err.code === 'RESOURCE_VERSION_REQUIRED')
+        ? 'Lịch đã thay đổi. Đóng hộp thoại rồi chọn lại lịch từ danh sách mới.'
+        : err instanceof Error ? err.message : 'Không thể hủy lịch.' });
       await invalidateAll();
     },
   });
@@ -474,7 +489,7 @@ export function AdminSchedulesPage() {
                                   <Button
                                     size="sm"
                                     variant="primary"
-                                    onClick={() => publishScheduleMutation.mutate(s.scheduleId)}
+                                    onClick={() => publishScheduleMutation.mutate(s)}
                                   >
                                     Publish
                                   </Button>
@@ -938,6 +953,7 @@ export function AdminSchedulesPage() {
           <Alert tone="warning">
             Hủy lịch nguồn sẽ KHÔNG tự động hủy các confirmed appointment đã đặt.
           </Alert>
+          {feedback?.tone === 'danger' && <Alert tone="danger">{feedback.text}</Alert>}
           <div className="ui-field">
             <label className="ui-field__label" htmlFor="cancel-schedule-reason">
               Lý do hủy lịch

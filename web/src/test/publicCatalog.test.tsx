@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -12,13 +12,14 @@ import { SpecialtiesPage } from '@/pages/public/SpecialtiesPage';
 import { SpecialtyDetailPage } from '@/pages/public/SpecialtyDetailPage';
 import { DoctorsPage } from '@/pages/public/DoctorsPage';
 import { DoctorDetailPage } from '@/pages/public/DoctorDetailPage';
+import { ictToday, ictDayStartUtc } from '@/lib/clinicTime';
 
 function renderCatalogRoute(initialEntry: string) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
 
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <MemoryRouter initialEntries={[initialEntry]}>
@@ -33,6 +34,7 @@ function renderCatalogRoute(initialEntry: string) {
       </AuthProvider>
     </QueryClientProvider>,
   );
+  return { ...view, queryClient };
 }
 
 function addDaysFor(isoDate: string, days: number): string {
@@ -151,7 +153,7 @@ describe('Public catalog & home (#55)', () => {
     const user = userEvent.setup();
     const doctorId = '40000000-0000-4000-8000-000000000001';
     const specialtyId = '30000000-0000-4000-8000-000000000002';
-    const date = new Date().toISOString().slice(0, 10);
+    const date = ictToday();
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () => HttpResponse.json({
         data: [{
@@ -168,6 +170,70 @@ describe('Public catalog & home (#55)', () => {
     expect(query.get('doctorId')).toBe(doctorId);
     expect(query.get('date')).toBe(date);
     expect(query.get('specialtyId')).toBe(specialtyId);
+  });
+
+  it('only offers doctor branches with schedules/slots, keeps other options while filtering and clears unavailable selections', async () => {
+    const user = userEvent.setup();
+    const doctorId = '40000000-0000-4000-8000-000000000001';
+    const date = ictToday();
+    let closed = false;
+    const groups = ['A', 'B'].map((branchId, index) => ({
+      date, doctorId, branchId,
+      slots: [{ slotId: `slot-${branchId}`, startsAt: `${date}T0${index + 1}:00:00Z`,
+        endsAt: `${date}T0${index + 1}:30:00Z`, remainingCapacity: 1 }],
+    }));
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/branches`, ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get('page') ?? 0);
+        const branchId = page === 0 ? 'A' : 'B';
+        return HttpResponse.json({ data: [branchId, ...(page === 0 ? ['unrelated'] : [])].map((id) => ({
+          branchId: id, branchCode: id, branchName: `Branch ${id}`, hospitalId: 'hospital', status: 'ACTIVE', country: 'VN', openingHours: {},
+        })), meta: { page, size: 2, totalElements: 3, totalPages: 2 } });
+      }),
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () => HttpResponse.json({
+        data: ['A', 'B'].map((branchId) => ({ scheduleId: branchId, doctorId, branchId,
+          startsAt: `${date}T01:00:00Z`, endsAt: `${date}T04:00:00Z`, status: 'PUBLISHED' })),
+        meta: { page: 0, size: 100, totalElements: 2, totalPages: 1 },
+      })),
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, () => HttpResponse.json({
+        data: groups.map((group) => ({ ...group, slots: group.slots.map((slot) => ({ ...slot,
+          remainingCapacity: closed ? 0 : 1 })) })),
+        meta: { page: 0, size: 100, totalElements: 2, totalPages: 1 },
+      })),
+    );
+    const { queryClient } = renderCatalogRoute(`/doctors/${doctorId}`);
+    const filter = await screen.findByLabelText('Cơ sở khám nhanh');
+    await waitFor(() => expect(within(filter).getByRole('option', { name: 'Branch B' })).toBeInTheDocument());
+    expect(within(filter).queryByRole('option', { name: 'Branch unrelated' })).not.toBeInTheDocument();
+    await user.selectOptions(filter, 'A');
+    expect(within(filter).getByRole('option', { name: 'Branch B' })).toBeInTheDocument();
+    await user.click(await screen.findByRole('radio', { name: /08:00/ }));
+    expect(await screen.findByRole('link', { name: /Tiếp tục đặt lịch/ })).toBeInTheDocument();
+    await user.selectOptions(filter, 'B');
+    expect(screen.queryByRole('link', { name: /Tiếp tục đặt lịch/ })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('radio', { name: /09:00/ }));
+    closed = true;
+    await queryClient.invalidateQueries({ queryKey: ['slots', 'availability', 'week'] });
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Tiếp tục đặt lịch/ })).not.toBeInTheDocument());
+    expect(await screen.findByRole('radio', { name: /09:00/ })).toBeDisabled();
+  });
+
+  it('uses the clinic day and includes schedules before 07:00 ICT', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-11T17:30:00Z'));
+    let from = '';
+    try {
+      server.use(http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, ({ request }) => {
+        from = new URL(request.url).searchParams.get('from') ?? '';
+        return HttpResponse.json({ data: [{ scheduleId: 'early', doctorId: 'doctor', branchId: 'branch',
+          startsAt: '2026-12-11T18:00:00Z', endsAt: '2026-12-11T19:00:00Z', status: 'PUBLISHED' }],
+          meta: { page: 0, size: 100, totalElements: 1, totalPages: 1 } });
+      }));
+      renderCatalogRoute('/doctors/40000000-0000-4000-8000-000000000001');
+      expect(await screen.findByLabelText('Từ ngày')).toHaveValue('2026-12-12');
+      await waitFor(() => expect(from).toBe(ictDayStartUtc('2026-12-12')));
+      expect(await screen.findByText('01:00 – 02:00')).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
   });
 
   it('renders a contract doctor profile without linked specialties or schedules', async () => {
