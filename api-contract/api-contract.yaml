@@ -19325,7 +19325,7 @@ paths:
     patch:
       operationId: updateCredential
       summary: Sửa metadata, đưa chứng chỉ về PENDING
-      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Sửa metadata gỡ tài liệu hiện hành (activeDocumentId=null); cần upload và hoàn tất tài liệu mới trước khi duyệt VERIFIED. Xem ADR 0002-provider-professional-credentials.
       tags:
         - Hospital resources
       security:

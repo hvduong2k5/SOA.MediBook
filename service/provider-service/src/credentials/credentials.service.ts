@@ -113,6 +113,8 @@ export class CredentialsService {
         const sets = entries.map(([key], index) => `${columns[metadata.indexOf(key as typeof metadata[number])]}=$${index + 1}`);
         const row = (await client.query(`UPDATE credentials SET ${sets.join(",")},
           verification_status='PENDING',verified_by_user_id=NULL,verified_at=NULL,
+          -- A document proves the metadata it was uploaded for; a new revision needs a new upload.
+          active_document_id=NULL,
           credential_version=credential_version+1,updated_at=clock_timestamp()
           WHERE credential_id=$${entries.length + 1} RETURNING *`, [...entries.map(([key, value]) => typeof value === "string" && !key.endsWith("At") ? value.trim() : value), credentialId])).rows[0];
         await this.audit(client, context, row, "UPDATE", current!, body.reason);

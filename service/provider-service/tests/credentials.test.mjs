@@ -56,6 +56,13 @@ async function call(name, body, options = {}) {
 }
 const body = (number = randomUUID()) => ({doctorId,credentialType:"LICENSE",credentialNumber:"SYNTHETIC-" + number,issuer:"Synthetic testing authority",issuedAt:"2020-01-01",expiresAt:"2099-12-31"});
 const params = (credentialId, documentId) => ({credentialId, ...(documentId ? {documentId} : {})});
+async function attachDocument(credential) {
+  const upload=(await call("createCredentialDocumentUpload",{expectedVersion:credential.credentialVersion,fileName:"revision.pdf",
+    contentType:"application/pdf",fileSize:file.length,sha256:digest},{params:params(credential.credentialId)})).data;
+  assert.equal((await fetch(upload.uploadUrl,{method:"PUT",headers:upload.requiredHeaders,body:file})).status,200);
+  return (await call("completeCredentialDocument",{expectedVersion:credential.credentialVersion},
+    {params:params(credential.credentialId,upload.documentId)})).data;
+}
 
 before(async () => {
   await adminPool.query("CREATE DATABASE " + database);
@@ -262,8 +269,27 @@ test("document upload is private, checksum-bound, version-pinned and audited", {
   assert.deepEqual(Object.keys(events[0].payload.data).sort(),["credentialId","credentialVersion","doctorId","verificationId"]);
 });
 
+test("metadata edits detach the reviewed document so re-verification needs a new upload", {skip:!storageUrl}, async () => {
+  assert.equal(current.verificationStatus,"VERIFIED");
+  const reviewedDocument=current.activeDocumentId;
+  assert.ok(reviewedDocument);
+  current=(await call("updateCredential",{credentialNumber:"SYNTHETIC-REVISED-NUMBER",reason:"Licence number corrected",expectedVersion:current.credentialVersion},{params:params(current.credentialId)})).data;
+  assert.equal(current.verificationStatus,"PENDING");
+  assert.equal(current.activeDocumentId,null);
+  const decision={decision:"VERIFIED",reason:"Old document must not prove new metadata",expectedVersion:current.credentialVersion};
+  const rejected=await call("verifyCredential",decision,{params:params(current.credentialId),token:reviewerToken,status:422});
+  assert.equal(rejected.error.code,"CREDENTIAL_DOCUMENT_REQUIRED");
+  // The reviewed document stays downloadable as evidence for the earlier decision.
+  await call("getCredentialDocumentDownload",undefined,{params:params(current.credentialId,reviewedDocument)});
+  current=await attachDocument(current);
+  assert.notEqual(current.activeDocumentId,reviewedDocument);
+  current=(await call("verifyCredential",{...decision,reason:"New document checked",expectedVersion:current.credentialVersion},{params:params(current.credentialId),token:reviewerToken})).data;
+  assert.equal(current.verificationStatus,"VERIFIED");
+});
+
 test("verification, history, idempotency and outbox rollback together on publication failure", {skip:!storageUrl}, async () => {
   current=(await call("updateCredential",{issuer:"Second review issuer",reason:"New revision",expectedVersion:current.credentialVersion},{params:params(current.credentialId)})).data;
+  current=await attachDocument(current);
   const counts=async()=> (await pool.query(`SELECT
     (SELECT count(*)::int FROM credential_verifications WHERE credential_id=$1) AS history,
     (SELECT count(*)::int FROM outbox_events WHERE aggregate_type='Credential' AND aggregate_id=$1) AS events`,[current.credentialId])).rows[0];
