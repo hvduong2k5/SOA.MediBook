@@ -299,3 +299,21 @@ Quyền và trạng thái theo [ADR chứng chỉ](../docs/adr/0002-provider-pro
 | `POST /api/v1/provider/credentials/{credentialId}/document-uploads`<br>`createCredentialDocumentUpload` | Provider / Resource Service | doctor.manage OR doctor.profile.update.self | GLOBAL/SELF | 201 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST /api/v1/provider/credentials/{credentialId}/documents/{documentId}/complete`<br>`completeCredentialDocument` | Provider / Resource Service | doctor.manage OR doctor.profile.update.self | GLOBAL/SELF | 200 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `GET /api/v1/provider/credentials/{credentialId}/documents/{documentId}/download`<br>`getCredentialDocumentDownload` | Provider / Resource Service | doctor.manage OR doctor.profile.read.self | GLOBAL/SELF | 200 | 404 | 400, 422 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+## Provider v2 — cập nhật có điều kiện
+
+Chỉ bổ sung mutation; đọc snapshot/version từ GET v1. Bắt buộc X-Expected-Updated-At hoặc X-Expected-Schedule-Version; thiếu/sai trả 400, stale trả 409 trước ghi dữ liệu, audit hoặc outbox. Auth/scope/state/reason theo operation v1 tương ứng. API Gateway giữ JWT và correlation ID khi chuyển nguyên path v2.
+
+| Operation | Service | Permission | Scope | Success | Empty | Validation | 401 | 403 | 404 | 409 | 429 | 500 | 503 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `PATCH /api/v2/provider/hospitals/{hospitalId}`<br>`updateHospitalV2` | Provider / Resource Service | catalog.manage | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v2/provider/hospitals/{hospitalId}/status`<br>`changeHospitalStatusV2` | Provider / Resource Service | catalog.manage | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v2/provider/branches/{branchId}`<br>`updateBranchV2` | Provider / Resource Service | catalog.manage | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v2/provider/branches/{branchId}/status`<br>`changeBranchStatusV2` | Provider / Resource Service | catalog.manage | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v2/provider/specialties/{specialtyId}`<br>`updateSpecialtyV2` | Provider / Resource Service | catalog.manage | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v2/provider/specialties/{specialtyId}/status`<br>`changeSpecialtyStatusV2` | Provider / Resource Service | catalog.manage | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v2/provider/rooms/{roomId}`<br>`updateRoomV2` | Provider / Resource Service | catalog.manage | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v2/provider/rooms/{roomId}/status`<br>`changeRoomStatusV2` | Provider / Resource Service | catalog.manage | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `PATCH /api/v2/provider/doctor-schedules/{doctorScheduleId}`<br>`updateDoctorScheduleV2` | Provider / Resource Service | doctor.schedule.manage.self OR doctor.schedule.manage.all | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /api/v2/provider/doctor-schedules/{scheduleId}/publish`<br>`publishDoctorScheduleV2` | Provider / Resource Service | doctor.schedule.manage.self OR doctor.schedule.manage.all | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /api/v2/provider/doctor-schedules/{scheduleId}/cancel`<br>`cancelDoctorScheduleV2` | Provider / Resource Service | doctor.schedule.manage.self OR doctor.schedule.manage.all | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |

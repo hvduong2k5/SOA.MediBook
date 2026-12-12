@@ -188,7 +188,7 @@ before(async () => {
   const { contract: loaded } = await import("../dist/contract.js");
   contract = loaded;
   ops = Object.entries(contract.paths)
-    .filter(([path]) => path.startsWith("/api/v1/provider/"))
+    .filter(([path]) => /^\/api\/v[12]\/provider\//.test(path))
     .flatMap(([path, verbs]) =>
       Object.entries(verbs).map(([method, op]) => ({ path, method, ...op })),
     );
@@ -1144,7 +1144,94 @@ test("schedule lifecycle, overlaps, approved leave splitting, availability and a
   );
 });
 
-test("all 67 existing operations have a schema-validated successful HTTP example (9 credential operations have a dedicated suite)", () => {
+test("all v2 writes require a version before touching data, audit or outbox", async () => {
+  const before = (await pool.query(`SELECT (SELECT count(*) FROM provider_audit_logs)::int AS audit,
+    (SELECT count(*) FROM outbox_events)::int AS outbox`)).rows[0];
+  for (const op of ops.filter((op) => op.path.startsWith('/api/v2/provider/'))) {
+    const params = Object.fromEntries([...op.path.matchAll(/\{([^}]+)\}/g)].map(([, key]) => [key, randomUUID()]));
+    const versionHeader = op.operationId.includes('Schedule') ? 'X-Expected-Schedule-Version' : 'X-Expected-Updated-At';
+    const missing = await call(op.operationId, {}, { params, status: 400 });
+    assert.equal(missing.error.code, 'PARAMETER_REQUIRED');
+    await call(op.operationId, {}, { params, headers: { [versionHeader]: 'bad-version' }, status: 400 });
+    await call(op.operationId, {}, { params, token: null, status: 401 });
+    await call(op.operationId, {}, { params, token: await token([]), status: 403 });
+  }
+  const after = (await pool.query(`SELECT (SELECT count(*) FROM provider_audit_logs)::int AS audit,
+    (SELECT count(*) FROM outbox_events)::int AS outbox`)).rows[0];
+  assert.deepEqual(after, before);
+});
+
+test("v2 catalog updates and status changes reject stale versions while v1 remains compatible", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const hospital = (await call('createHospital', { hospitalCode: 'V2H' + suffix, hospitalName: 'V2 hospital' })).data;
+  const branch = (await call('createBranch', { hospitalId: hospital.hospitalId, branchCode: 'V2B' + suffix, branchName: 'V2 branch' })).data;
+  const specialty = (await call('createSpecialty', { specialtyCode: 'V2S' + suffix, specialtyName: 'V2 specialty' })).data;
+  const room = (await call('createRoom', { branchId: branch.branchId, roomCode: 'V2R' + suffix, roomName: 'V2 room' })).data;
+  for (const [name, row, idField, field] of [
+    ['Hospital', hospital, 'hospitalId', 'hospitalName'], ['Branch', branch, 'branchId', 'branchName'],
+    ['Specialty', specialty, 'specialtyId', 'specialtyName'], ['Room', room, 'roomId', 'roomName'],
+  ]) {
+    const params = { [idField]: row[idField] };
+    const headers = { 'X-Expected-Updated-At': row.updatedAt };
+    const updated = (await call('update' + name + 'V2', { [field]: 'V2 changed' }, { params, headers })).data;
+    const auditBefore = (await pool.query('SELECT count(*)::int AS n FROM provider_audit_logs')).rows[0].n;
+    const stale = await call('update' + name + 'V2', { [field]: 'Must not overwrite' }, { params, headers, status: 409 });
+    assert.equal(stale.error.code, 'STALE_RESOURCE_VERSION');
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM provider_audit_logs')).rows[0].n, auditBefore);
+    await call('change' + name + 'StatusV2', { status: 'ACTIVE', reason: 'Confirm active' }, {
+      params, headers: { 'X-Expected-Updated-At': updated.updatedAt },
+    });
+  }
+  const legacy = await call('updateRoom', { roomName: 'Legacy client still works' }, { params: { roomId: room.roomId } });
+  assert.equal(legacy.data.roomName, 'Legacy client still works');
+  const headers = { Authorization: 'Bearer ' + adminToken, 'Content-Type': 'application/json',
+    'X-Expected-Updated-At': legacy.data.updatedAt };
+  const race = await Promise.all(['First', 'Second'].map((roomName) => fetch(origin + '/api/v2/provider/rooms/' + room.roomId,
+    { method: 'PATCH', headers, body: JSON.stringify({ roomName }) })));
+  assert.deepEqual(race.map((res) => res.status).sort(), [200, 409]);
+});
+
+test("v2 schedule update/publish/cancel use one version sequence and transactional outbox", async () => {
+  const fixture = (await pool.query(`SELECT a.* FROM doctor_assignments a JOIN doctors d USING(doctor_id)
+    WHERE d.doctor_code='DEMO_DOCTOR' AND a.valid_to IS NULL ORDER BY a.assignment_id LIMIT 1`)).rows[0];
+  const created = (await call('createDoctorSchedule', { doctorId: fixture.doctor_id, specialtyId: fixture.specialty_id,
+    branchId: fixture.branch_id, roomId: fixture.room_id, startsAt: '2040-02-01T01:00:00Z', endsAt: '2040-02-01T03:00:00Z' })).data;
+  const headers = (row) => ({ 'X-Expected-Schedule-Version': String(row.scheduleVersion) });
+  const updated = (await call('updateDoctorScheduleV2', { endsAt: '2040-02-01T04:00:00Z' }, {
+    params: { doctorScheduleId: created.scheduleId }, headers: headers(created),
+  })).data;
+  await call('publishDoctorScheduleV2', undefined, { params: { scheduleId: created.scheduleId }, headers: headers(created), status: 409 });
+  const published = (await call('publishDoctorScheduleV2', undefined, {
+    params: { scheduleId: created.scheduleId }, headers: headers(updated),
+  })).data;
+  assert.equal(published.status, 'PUBLISHED');
+  const cancelled = (await call('cancelDoctorScheduleV2', { reason: 'Test cancellation' }, {
+    params: { scheduleId: created.scheduleId }, headers: headers(published),
+  })).data;
+  assert.equal(cancelled.status, 'CANCELLED');
+  assert.equal(cancelled.scheduleVersion, created.scheduleVersion + 3);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM outbox_events WHERE aggregate_id=$1', [created.scheduleId])).rows[0].n, 2);
+});
+
+test("cutover disables legacy conditional writes at Provider without blocking v1 reads or v2", async () => {
+  const previous = process.env.PROVIDER_ALLOW_LEGACY_WRITES;
+  process.env.PROVIDER_ALLOW_LEGACY_WRITES = 'false';
+  try {
+    const row = (await call('getRoom', undefined, { params: { roomId: ids.roomId } })).data;
+    const blocked = await call('updateRoom', { roomName: 'Must not write legacy' }, {
+      params: { roomId: ids.roomId }, headers: { 'X-Expected-Updated-At': row.updatedAt }, status: 409,
+    });
+    assert.equal(blocked.error.code, 'PROVIDER_V2_REQUIRED');
+    await call('updateRoomV2', { roomName: row.roomName }, {
+      params: { roomId: ids.roomId }, headers: { 'X-Expected-Updated-At': row.updatedAt },
+    });
+  } finally {
+    if (previous === undefined) delete process.env.PROVIDER_ALLOW_LEGACY_WRITES;
+    else process.env.PROVIDER_ALLOW_LEGACY_WRITES = previous;
+  }
+});
+
+test("all 78 non-credential operations have a schema-validated successful HTTP example (9 credential operations have a dedicated suite)", () => {
   assert.deepEqual(
     ops.filter((op) => !op.path.startsWith("/api/v1/provider/credentials")).map((op) => op.operationId).filter((name) => !successful.has(name)),
     [],

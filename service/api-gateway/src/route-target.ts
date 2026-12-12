@@ -21,7 +21,7 @@ export function routeTarget(path: string): string | undefined {
     return process.env.CONSUMER_SERVICE_URL ?? 'http://localhost:8082';
   }
 
-  if (matchesPath('/api/v1/provider', path)) {
+  if (matchesPath('/api/v1/provider', path) || matchesPath('/api/v2/provider', path)) {
     return process.env.PROVIDER_SERVICE_URL ?? 'http://localhost:8083';
   }
 

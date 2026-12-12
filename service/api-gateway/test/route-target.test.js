@@ -23,6 +23,8 @@ test('every API contract path has a Gateway route', () => {
 
 test('routes contract areas to their owning services', () => {
   const expectedRoutes = new Map([
+    ['/api/v2/provider/rooms/room-id', 'http://localhost:8083'],
+    ['/api/v2/provider/doctor-schedules/schedule-id/publish', 'http://localhost:8083'],
     ['/api/v1/queue-tickets', 'http://localhost:8084'],
     ['/api/v1/queue-transfer-histories', 'http://localhost:8084'],
     ['/api/v1/check-ins', 'http://localhost:8084'],
@@ -41,6 +43,7 @@ test('routes contract areas to their owning services', () => {
 });
 
 test('routes use segment boundaries and no longer contain dead prefixes', () => {
+  assert.equal(routeTarget('/api/v2/provider-extra'), undefined);
   assert.equal(routeTarget('/api/v1/queue'), undefined);
   assert.equal(routeTarget('/api/v1/queue-tickets-extra'), undefined);
   assert.equal(routeTarget('/api/v1/availability'), undefined);

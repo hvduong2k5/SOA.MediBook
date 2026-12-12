@@ -104,6 +104,11 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     correlationId: string,
   ): Promise<unknown> {
     const operation = operations.get(operationId)!;
+    const action = operation["x-provider-action"] ?? operationId;
+    const versionHeader = operation.parameters.map((parameter) => parameter.$ref
+      ? contract.components.parameters[parameter.$ref.split("/").at(-1)!] : parameter)
+      .find((parameter) => parameter.in === "header" &&
+        ["X-Expected-Updated-At", "X-Expected-Schedule-Version"].includes(parameter.name))?.name;
     const principal = await this.auth.authenticate(request);
     const publicRead = operation.security.length === 0;
     const service = operation["x-data-scope"] === "SERVICE_IDENTITY";
@@ -119,11 +124,14 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           Boolean(operation["x-any-of-permissions"]),
           service,
         );
+    if (versionHeader && !operation["x-provider-action"] && process.env.PROVIDER_ALLOW_LEGACY_WRITES === "false") {
+      throw new ApiError(409, "PROVIDER_V2_REQUIRED", "Use the v2 conditional write endpoint with the version you read");
+    }
     const query = validateRequest(operation, request);
     const context: RequestContext = {
       principal,
       grants,
-      operation,
+      operation: action === operationId ? operation : { ...operation, operationId: action },
       correlationId,
     };
     const group = request.path.split("/")[4];
@@ -139,7 +147,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         Object.entries(request.body ?? {}).filter(([key]) => key in allowed),
       );
       let id = extractResourceId(operation, request.params, resource);
-      if (operationId === "updateMyDoctorProfile") {
+      if (action === "updateMyDoctorProfile") {
         const doctor = await client.query(
           "SELECT * FROM doctors WHERE user_id=$1 FOR UPDATE",
           [principal!.sub],
@@ -162,13 +170,10 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           throw new ApiError(404, "RESOURCE_NOT_FOUND", "Resource not found");
         const current = row.rows[0];
         await assertScope(client, resource, current, context);
-        const hasParameter = (name: string) => operation.parameters.some(
-          (parameter) => parameter.$ref === `#/components/parameters/${name}`,
-        );
-        const expectedUpdatedAt = hasParameter("ProviderExpectedUpdatedAt")
+        const expectedUpdatedAt = versionHeader === "X-Expected-Updated-At"
           ? request.header("X-Expected-Updated-At")
           : undefined;
-        const expectedVersion = hasParameter("ProviderExpectedScheduleVersion")
+        const expectedVersion = versionHeader === "X-Expected-Schedule-Version"
           ? request.header("X-Expected-Schedule-Version")
           : undefined;
         if (
@@ -227,7 +232,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           body,
           context,
         );
-      } else if (operationId === "replaceDoctorSpecialties") {
+      } else if (action === "replaceDoctorSpecialties") {
         result = await this.replaceSpecialties(
           client,
           id as string,

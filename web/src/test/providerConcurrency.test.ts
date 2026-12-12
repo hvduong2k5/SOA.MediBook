@@ -37,7 +37,7 @@ describe('Provider optimistic updates from Web', () => {
   });
   it.each(cases)('$resource sends the read version and contract fields, maps response and propagates stale conflict', async ({ resource, dto, body, call }) => {
     let requests = 0;
-    server.use(http.patch(`${env.VITE_API_BASE_URL}/api/v1/provider/${resource}/record`, async ({ request }) => {
+    server.use(http.patch(`${env.VITE_API_BASE_URL}/api/v2/provider/${resource}/record`, async ({ request }) => {
       requests += 1;
       expect(await request.json()).toEqual(body);
       if (request.headers.get('X-Expected-Updated-At') !== (requests === 1 ? version : nextVersion)) {
@@ -63,9 +63,9 @@ describe('Provider optimistic updates from Web', () => {
       return HttpResponse.json({ data: { scheduleId: 'schedule', scheduleVersion: current } });
     };
     server.use(
-      http.patch(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/schedule`, handler),
-      http.post(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/schedule/publish`, handler),
-      http.post(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/schedule/cancel`, handler),
+      http.patch(`${env.VITE_API_BASE_URL}/api/v2/provider/doctor-schedules/schedule`, handler),
+      http.post(`${env.VITE_API_BASE_URL}/api/v2/provider/doctor-schedules/schedule/publish`, handler),
+      http.post(`${env.VITE_API_BASE_URL}/api/v2/provider/doctor-schedules/schedule/cancel`, handler),
     );
     expect((await providerApi.updateSchedule('schedule', { roomId: 'room' }, 2)).data.scheduleVersion).toBe(3);
     await expect(providerApi.publishSchedule('schedule', 2)).rejects.toMatchObject({ code: 'STALE_RESOURCE_VERSION' });

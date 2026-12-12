@@ -9,7 +9,7 @@ const contract = parse(
   ),
 );
 const operations = Object.entries(contract.paths)
-  .filter(([path]) => path.startsWith("/api/v1/provider/"))
+  .filter(([path]) => /^\/api\/v[12]\/provider\//.test(path))
   .flatMap(([path, verbs]) =>
     Object.entries(verbs).map(([method, operation]) => ({
       path,
@@ -17,18 +17,31 @@ const operations = Object.entries(contract.paths)
       ...operation,
     })),
   );
-assert.equal(operations.length, 76);
-assert.equal(new Set(operations.map((op) => op.operationId)).size, 76);
+assert.equal(operations.length, 87);
+assert.equal(new Set(operations.map((op) => op.operationId)).size, 87);
+const conditional = operations.filter((op) => op.path.startsWith('/api/v2/provider/'));
+assert.equal(conditional.length, 11);
+for (const op of conditional) {
+  const legacy = operations.find((item) => item.operationId === op['x-provider-action']);
+  assert.ok(legacy, op.operationId);
+  const header = op.parameters.map((parameter) => parameter.$ref
+    ? contract.components.parameters[parameter.$ref.split('/').at(-1)] : parameter)
+    .find((parameter) => parameter.name === 'X-Expected-Updated-At' || parameter.name === 'X-Expected-Schedule-Version');
+  assert.equal(header?.required, true, op.operationId);
+  assert.deepEqual(op.security, legacy.security);
+  assert.deepEqual(op['x-required-permissions'], legacy['x-required-permissions']);
+  assert.deepEqual(op['x-any-of-permissions'], legacy['x-any-of-permissions']);
+}
 const matrix = readFileSync(
   new URL("../../../api-contract/matrix-api.md", import.meta.url),
   "utf8",
 );
-const providerRows = [...matrix.matchAll(/^\| `([A-Z]+) (\/api\/v1\/provider\/[^`]+)`<br>`([^`]+)`/gm)];
+const providerRows = [...matrix.matchAll(/^\| `([A-Z]+) (\/api\/v[12]\/provider\/[^`]+)`<br>`([^`]+)`/gm)];
 assert.deepEqual(
   providerRows.map(([, method, path, id]) => `${method} ${path} ${id}`).sort(),
   operations.map(({ method, path, operationId }) => `${method.toUpperCase()} ${path} ${operationId}`).sort(),
 );
-const files = ["catalog", "doctors", "schedules", "credentials"]
+const files = ["catalog", "doctors", "schedules", "credentials", "versioned-writes"]
   .map((name) =>
     readFileSync(
       new URL(
@@ -63,5 +76,5 @@ assert.ok(
     .replacesScheduleId,
 );
 console.log(
-  "76 operation IDs have controllers; all OpenAPI references resolve; schedule event additions present.",
+  "87 operation IDs have controllers; all OpenAPI references resolve; schedule event additions present.",
 );

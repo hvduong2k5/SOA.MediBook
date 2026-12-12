@@ -89,7 +89,7 @@ describe('AdminCatalogPage (#85)', () => {
         data: [{ specialtyId: 'specialty', specialtyCode: 'SPEC', specialtyName: name, status: 'ACTIVE', updatedAt: revision }],
         meta: { page: 0, size: 100, totalElements: 1, totalPages: 1 },
       })),
-      http.patch(`${env.VITE_API_BASE_URL}/api/v1/provider/specialties/specialty`, async ({ request }) => {
+      http.patch(`${env.VITE_API_BASE_URL}/api/v2/provider/specialties/specialty`, async ({ request }) => {
         patchVersion = request.headers.get('X-Expected-Updated-At');
         if (patchVersion !== revision) return HttpResponse.json({
           error: { code: 'STALE_RESOURCE_VERSION', message: 'Changed', requestId: 'test' },

@@ -75,7 +75,7 @@ export const providerApi = {
     expectedVersion: number | undefined,
   ): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.patch<DataEnvelope<DoctorSchedule>>(
-      `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}`,
+      `/api/v2/provider/doctor-schedules/${encodeURIComponent(scheduleId)}`,
       body,
       { headers: scheduleVersionHeaders(expectedVersion) },
     );
@@ -83,7 +83,7 @@ export const providerApi = {
 
   publishSchedule(scheduleId: string, expectedVersion: number | undefined): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.post<DataEnvelope<DoctorSchedule>>(
-      `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/publish`,
+      `/api/v2/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/publish`,
       undefined,
       { headers: scheduleVersionHeaders(expectedVersion) },
     );
@@ -91,7 +91,7 @@ export const providerApi = {
 
   cancelSchedule(scheduleId: string, reason: string, expectedVersion: number | undefined): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.post<DataEnvelope<DoctorSchedule>>(
-      `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/cancel`,
+      `/api/v2/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/cancel`,
       { reason },
       { headers: scheduleVersionHeaders(expectedVersion) },
     );

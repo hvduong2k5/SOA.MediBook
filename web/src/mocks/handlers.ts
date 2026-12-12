@@ -544,6 +544,7 @@ function catalogMockWriteError(request: Request, body: Record<string, unknown>, 
   if (Object.keys(body).some((key) => !allowed.includes(key))) return problemResponse(422, 'VALIDATION_FAILED', 'Field không thuộc hợp đồng Provider.');
   if (item && body.status !== undefined && (typeof body.reason !== 'string' || !body.reason.trim())) return problemResponse(422, 'VALIDATION_FAILED', 'Cần lý do đổi trạng thái.');
   const expected = request.headers.get('X-Expected-Updated-At');
+  if (new URL(request.url).pathname.startsWith('/api/v2/') && !expected) return problemResponse(400, 'PARAMETER_REQUIRED', 'Version header is required.');
   if (item && expected && expected !== (item.updatedAt ?? '2026-12-01T00:00:00.000Z')) return problemResponse(409, 'STALE_RESOURCE_VERSION', 'Bản ghi đã thay đổi.');
 }
 
@@ -671,7 +672,7 @@ export const handlers = [
     return HttpResponse.json({ data: toHospitalDto(created) }, { status: 201 });
   }),
 
-  http.patch(`${base}/api/v1/provider/hospitals/:hospitalId`, async ({ request, params }) => {
+  http.patch(`${base}/api/:apiVersion/provider/hospitals/:hospitalId`, async ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
@@ -740,7 +741,7 @@ export const handlers = [
     return HttpResponse.json({ data: toBranchDto(created) }, { status: 201 });
   }),
 
-  http.patch(`${base}/api/v1/provider/branches/:branchId`, async ({ request, params }) => {
+  http.patch(`${base}/api/:apiVersion/provider/branches/:branchId`, async ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
@@ -800,7 +801,7 @@ export const handlers = [
     return HttpResponse.json({ data: toSpecialtyDto(created) }, { status: 201 });
   }),
 
-  http.patch(`${base}/api/v1/provider/specialties/:specialtyId`, async ({ request, params }) => {
+  http.patch(`${base}/api/:apiVersion/provider/specialties/:specialtyId`, async ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
@@ -964,7 +965,7 @@ export const handlers = [
     return HttpResponse.json({ data: toRoomDto(created) }, { status: 201 });
   }),
 
-  http.patch(`${base}/api/v1/provider/rooms/:roomId`, async ({ request, params }) => {
+  http.patch(`${base}/api/:apiVersion/provider/rooms/:roomId`, async ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
@@ -1161,12 +1162,13 @@ export const handlers = [
     return HttpResponse.json({ data: created, requestId: 'mock-req-schedule-create' }, { status: 201 });
   }),
 
-  http.patch(`${base}/api/v1/provider/doctor-schedules/:scheduleId`, async ({ params, request }) => {
+  http.patch(`${base}/api/:apiVersion/provider/doctor-schedules/:scheduleId`, async ({ params, request }) => {
     const item = getMockSchedules().find((schedule) => schedule.scheduleId === params.scheduleId);
     if (!item) {
       return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
     }
     const expected = request.headers.get('X-Expected-Schedule-Version');
+    if (new URL(request.url).pathname.startsWith('/api/v2/') && !expected) return problemResponse(400, 'PARAMETER_REQUIRED', 'Version header is required.');
     if (expected && Number(expected) !== item.scheduleVersion) return problemResponse(409, 'STALE_RESOURCE_VERSION', 'Lịch đã thay đổi.');
     const patch = (await request.json()) as PatchDoctorScheduleRequest;
     const nextStartsAt = patch.startsAt ?? item.startsAt;
@@ -1179,12 +1181,13 @@ export const handlers = [
     return HttpResponse.json({ data: item });
   }),
 
-  http.post(`${base}/api/v1/provider/doctor-schedules/:scheduleId/publish`, ({ params, request }) => {
+  http.post(`${base}/api/:apiVersion/provider/doctor-schedules/:scheduleId/publish`, ({ params, request }) => {
     const item = getMockSchedules().find((schedule) => schedule.scheduleId === params.scheduleId);
     if (!item) {
       return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
     }
     const expected = request.headers.get('X-Expected-Schedule-Version');
+    if (new URL(request.url).pathname.startsWith('/api/v2/') && !expected) return problemResponse(400, 'PARAMETER_REQUIRED', 'Version header is required.');
     if (expected && Number(expected) !== item.scheduleVersion) return problemResponse(409, 'STALE_RESOURCE_VERSION', 'Lịch đã thay đổi.');
     item.status = 'PUBLISHED';
     item.publishedAt = new Date().toISOString();
@@ -1192,12 +1195,13 @@ export const handlers = [
     return HttpResponse.json({ data: item });
   }),
 
-  http.post(`${base}/api/v1/provider/doctor-schedules/:scheduleId/cancel`, async ({ params, request }) => {
+  http.post(`${base}/api/:apiVersion/provider/doctor-schedules/:scheduleId/cancel`, async ({ params, request }) => {
     const item = getMockSchedules().find((schedule) => schedule.scheduleId === params.scheduleId);
     if (!item) {
       return problemResponse(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy lịch làm việc.');
     }
     const expected = request.headers.get('X-Expected-Schedule-Version');
+    if (new URL(request.url).pathname.startsWith('/api/v2/') && !expected) return problemResponse(400, 'PARAMETER_REQUIRED', 'Version header is required.');
     if (expected && Number(expected) !== item.scheduleVersion) return problemResponse(409, 'STALE_RESOURCE_VERSION', 'Lịch đã thay đổi.');
     const body = (await request.json()) as { reason?: string };
     if ((body.reason ?? '').trim().length < 3) {

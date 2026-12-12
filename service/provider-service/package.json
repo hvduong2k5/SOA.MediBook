@@ -14,7 +14,8 @@
     "start:worker": "node dist/outbox/publisher.js",
     "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
     "test:integration": "npm test",
-    "check:contract": "node tests/check-contract.mjs"
+    "check:contract": "node tests/check-contract.mjs",
+    "db:rollback": "node dist/database/rollback.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1189.0",

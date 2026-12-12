@@ -1,6 +1,6 @@
 # Provider Service
 
-Provider dùng NestJS 12, TypeScript ESM và PostgreSQL 17. Source triển khai 76 operation dưới `/api/v1/provider`: 67 operation hiện hữu và 9 operation chứng chỉ hành nghề. Request được xác thực và kiểm tra theo OpenAPI tại runtime. [OpenAPI](../../api-contract/api-contract.yaml) · [Quy tắc](AGENTS.md) · [Trạng thái và quyết định triển khai](implementation.md)
+Provider dùng NestJS 12, TypeScript ESM và PostgreSQL 17. Source triển khai 87 operation: 76 operation dưới `/api/v1/provider` và 11 mutation có điều kiện dưới `/api/v2/provider`. Request được xác thực và kiểm tra theo OpenAPI tại runtime. [OpenAPI](../../api-contract/api-contract.yaml) · [Quy tắc](AGENTS.md) · [Trạng thái và quyết định triển khai](implementation.md)
 
 ## Khởi chạy
 
@@ -81,7 +81,7 @@ Yêu cầu lý do đến từ #19 (trạng thái danh mục) và #22 (hủy lị
 
 Với demo nội bộ nâng cấp từ build cũ, dừng nhận mutation, cập nhật đồng bộ backend và các client quản trị/bác sĩ, chạy thử đổi trạng thái và hủy lịch có lý do rồi mới mở lại traffic. Client mới không được gửi thêm `reason` vào PATCH của backend cũ vì schema cũ có thể từ chối field này. Khi rollback, khôi phục cả backend và client cùng phiên bản; migration DB và TTL vẫn giữ nguyên.
 
-Nếu `/v1` đã phát hành cho client không thể nâng cấp đồng bộ, không triển khai thay đổi bắt buộc này đè lên bản đang phục vụ. Giữ nguyên contract `/v1` đã phát hành và đưa yêu cầu bắt buộc vào `/v2` trước khi chuyển traffic. PR này không cung cấp route `/v2`; merge không thay thế bước nghiệm thu và chuyển đổi môi trường đang chạy.
+Nếu `/v1` đã phát hành cho client không thể nâng cấp đồng bộ, không triển khai thay đổi bắt buộc này đè lên bản đang phục vụ. Giữ nguyên contract `/v1` đã phát hành và đưa yêu cầu bắt buộc vào `/v2` trước khi chuyển traffic. Các mutation v2 có điều kiện đã được bổ sung; việc này không tự khôi phục semantics v1 legacy thiếu reason và không thay thế bước nghiệm thu/chuyển đổi môi trường đang chạy.
 
 ## Kết nối Identity
 
@@ -142,3 +142,15 @@ Provider lưu nguồn lực và lịch làm việc. Scheduling lưu slot, reserv
 `getProviderAvailability` trả working windows của lịch `PUBLISHED` sau khi lọc nguồn lực, ngày nghỉ và nghỉ phép. Provider không có bảng `availability` và không đọc slot đã đặt. Scheduling quyết định thời lượng/capacity, tạo slot và trừ phần đã giữ/đặt. Timeout, cache, fallback và nghiệm thu liên service tiếp tục thuộc #24.
 
 Provider đã có contract test cho IAM và kiểm thử publish với RabbitMQ thật. Nghiệm thu toàn hệ thống cần runtime Gateway/IAM/Scheduling của nhóm, đặc biệt consumer dedupe/reconciliation và xử lý lịch hẹn bị ảnh hưởng theo [Event Matrix](../../api-contract/event-matrix.md).
+
+## Mutation v2 có điều kiện
+
+Theo [ADR 0003](../../docs/adr/0003-provider-conditional-writes.md), đọc dữ liệu và phiên bản qua GET v1, gửi PATCH/status danh mục và PATCH/publish/cancel lịch qua v2 với header phiên bản bắt buộc. Thiếu/sai header trả 400, stale trả 409 trước khi ghi DB/audit/outbox. Web dùng v2, không fallback v1. V1 vẫn hỗ trợ client cũ; cắt mutation v1 tại Gateway/ingress chỉ sau khi tất cả client đã chuyển. Header API v1 vẫn tùy chọn trong giai đoạn tương thích. Không thay điều kiện chứng chỉ để publish lịch.
+
+Sau khi xác nhận mọi client đã chuyển, đặt `PROVIDER_ALLOW_LEGACY_WRITES=false` tại Provider để tắt 11 mutation v1 cũ với `409 PROVIDER_V2_REQUIRED`, kể cả khi gọi trực tiếp service. GET/create và chứng chỉ v1 vẫn hoạt động. Mặc định chưa bật công tắc để giữ tương thích; không tự chuyển môi trường đang chạy.
+
+## Rollback migration có kiểm tra dữ liệu
+
+Dừng API và worker, sao lưu DB và thử khôi phục bản sao trước khi chạy `npm run db:rollback -- 006` (gỡ 007), `005` (gỡ 007–006) hoặc `004` (gỡ 007–005). Runner dùng transaction, migration/write advisory lock, table lock và kiểm tra checksum; lỗi bất kỳ hoàn tác cả các bước đã gỡ trong lần chạy. Sau đó triển khai đúng phiên bản ứng dụng trước khi mở traffic. Không chạy app head mới trên schema cũ.
+
+Rollback từ chối nếu có tài liệu/lịch sử/revision chứng chỉ mới, phạm vi dịch vụ/giá theo chi nhánh hoặc metadata retry/DLQ. Không có chế độ force xóa các dữ liệu đó; cần khôi phục backup đã kiểm chứng và xử lý event bên broker theo kế hoạch vận hành. Migration 004 gia hạn TTL một lần nên không có down-script tự trừ TTL: schema cũ vẫn dùng được TTL 48 giờ, rollback ứng dụng không tự đổi hạn bản ghi đang chạy. Nếu phải quay DB trước 004, dùng snapshot trước triển khai. Các file rollback nằm riêng ngoài migrations, không tự chạy khi khởi động.

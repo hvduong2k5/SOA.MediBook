@@ -78,7 +78,7 @@ export const adminCatalogApi = {
     expectedUpdatedAt: string | undefined,
   ): Promise<DataEnvelope<Hospital>> {
     const res = await apiClient.patch<DataEnvelope<HospitalDto>>(
-      `/api/v1/provider/hospitals/${encodeURIComponent(hospitalId)}`,
+      `/api/v2/provider/hospitals/${encodeURIComponent(hospitalId)}`,
       { hospitalCode: body.code, hospitalName: body.name, status: body.status, reason: body.reason },
       { headers: updatedAtHeaders(expectedUpdatedAt) },
     );
@@ -139,7 +139,7 @@ export const adminCatalogApi = {
     expectedUpdatedAt: string | undefined,
   ): Promise<DataEnvelope<Branch>> {
     const res = await apiClient.patch<DataEnvelope<BranchDto>>(
-      `/api/v1/provider/branches/${encodeURIComponent(branchId)}`,
+      `/api/v2/provider/branches/${encodeURIComponent(branchId)}`,
       { hospitalId: body.hospitalId, branchCode: body.code, branchName: body.name,
         addressLine: body.address, phone: body.phone, status: body.status, reason: body.reason },
       { headers: updatedAtHeaders(expectedUpdatedAt) },
@@ -188,7 +188,7 @@ export const adminCatalogApi = {
     expectedUpdatedAt: string | undefined,
   ): Promise<DataEnvelope<Specialty>> {
     const res = await apiClient.patch<DataEnvelope<SpecialtyDto>>(
-      `/api/v1/provider/specialties/${encodeURIComponent(specialtyId)}`,
+      `/api/v2/provider/specialties/${encodeURIComponent(specialtyId)}`,
       { specialtyCode: body.code, specialtyName: body.name, description: body.description,
         status: body.status, reason: body.reason },
       { headers: updatedAtHeaders(expectedUpdatedAt) },
@@ -240,7 +240,7 @@ export const adminCatalogApi = {
     expectedUpdatedAt: string | undefined,
   ): Promise<DataEnvelope<Room>> {
     const res = await apiClient.patch<DataEnvelope<RoomDto>>(
-      `/api/v1/provider/rooms/${encodeURIComponent(roomId)}`,
+      `/api/v2/provider/rooms/${encodeURIComponent(roomId)}`,
       body,
       { headers: updatedAtHeaders(expectedUpdatedAt) },
     );

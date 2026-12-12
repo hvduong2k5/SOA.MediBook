@@ -1,12 +1,12 @@
 # Trạng thái hoàn thiện Provider Service
 
-Triển khai Provider dùng NestJS 12, TypeScript ESM, PostgreSQL qua `pg`. Phạm vi hiện tại có 76 operation: 67 operation đã có và 9 operation quản lý/xác minh chứng chỉ hành nghề theo ADR 0002.
+Triển khai Provider dùng NestJS 12, TypeScript ESM, PostgreSQL qua `pg`. Phạm vi hiện tại có 87 operation: 76 operation v1 và 11 mutation v2 bắt buộc phiên bản theo ADR 0003.
 
 ## Kết quả đã triển khai
 
 | Phần | Trạng thái và bằng chứng |
 | --- | --- |
-| HTTP và contract | Có controller cho 76 operation, validation request từ OpenAPI và mapper ErrorEnvelope. Suite hiện hữu và suite chứng chỉ riêng kiểm tra response thành công cho từng operation. |
+| HTTP và contract | Có controller cho 87 operation, validation request từ OpenAPI và mapper ErrorEnvelope. Suite hiện hữu và suite chứng chỉ riêng kiểm tra response thành công cho từng operation. |
 | Migration | Có baseline nhận diện DB hiện có, migration có checksum và advisory lock. Suite chạy bootstrap, seed lặp, nâng cấp và chạy migration lại. |
 | Auth và scope | RS256/JWKS, issuer/audience, token use, permission ALL/ANY, scope SELF/ASSIGNED/BRANCH/GLOBAL. Suite kiểm tra mọi route protected thiếu token và thiếu quyền. |
 | Hồ sơ cá nhân | GET/PATCH `/doctors/me`, sửa displayName, biography và avatarUrl. Test kiểm tra field ngoài DTO và user chưa liên kết. |
@@ -117,3 +117,12 @@ Xác minh local với PostgreSQL 17 và RabbitMQ: build + toàn bộ 25/25 test 
 - Web bắt buộc dùng phiên bản đã đọc cho bốn danh mục và update/publish/cancel lịch; chặn gửi khi response legacy thiếu phiên bản. Snapshot form không đổi theo refetch nền; stale giữ input, hiển thị lỗi riêng và yêu cầu tải/chọn lại bản ghi. Không đọc phiên bản mới rồi âm thầm gửi lại. Header API v1 vẫn tùy chọn cho client cũ. Giữ nguyên ràng buộc DB và outbox.
 - Mock danh mục/lịch được đồng bộ DTO, reason và kiểm tra phiên bản để không tiếp tục cho request sai contract thành công. Regression gồm bốn loại danh mục, ba mutation lịch, phiên bản thiếu/stale, race refetch nền, lựa chọn cơ sở/slot và ngày ICT. Full Web local pass 241/241 trước case filter status cuối; suite cuối Provider concurrency + Admin catalog có 11 test. Build/typecheck pass; lint 0 lỗi, 7 warning sẵn có. Kết quả CI của head cuối cập nhật trong PR.
 - Chrome headless đã chạy route hồ sơ bác sĩ ở 1366x900 và 390x844, chọn slot/link tiếp tục, không tràn ngang mobile và không pageerror. Trang admin thực hiện đổi trạng thái có reason, mô phỏng một phiên khác sửa trước khi lưu: hiện stale conflict, giữ input và tải lại đúng bản mới. Đây là QA trên MSW local; nghiệm thu Gateway/Identity triển khai vẫn riêng.
+
+## API v2 và rollback sau review (12/12/2026)
+
+- Bổ sung 11 operation mutation v2, tổng 87 (76 v1 + 11 v2), bắt buộc header phiên bản theo ADR 0003. Validation dùng contract v2, tái sử dụng nghiệp vụ gốc và khóa hàng; auth/scope/state/transaction/outbox giữ nguyên. Web chuyển bảy lời gọi sửa/status danh mục và update/publish/cancel lịch sang v2, không fallback. Gateway route v2 tới Provider, mọi route v2 protected.
+- V1 giữ tương thích mặc định. Sau khi chuyển đủ client, PROVIDER_ALLOW_LEGACY_WRITES=false chặn 11 mutation v1 tại Provider với 409 PROVIDER_V2_REQUIRED, cả khi caller bỏ qua Gateway; đọc/create/credential v1 không bị chặn. Có test đóng đường cũ và vẫn ghi được v2. Chưa đổi cấu hình môi trường đang phục vụ.
+- Test HTTP/PostgreSQL phủ success cả 11 API v2 theo response schema, thiếu/sai header 400, thiếu token 401, thiếu quyền 403, stale 409 không audit/outbox, hai request cùng version chỉ một ghi. Chuỗi sửa/publish/cancel tăng version và chỉ tạo hai event publish/cancel.
+- Có runner db:rollback về 006/005/004 cho migration 007–005: checksum, advisory/table lock, transaction và lock timeout; không tự chạy. Preflight từ chối workflow chứng chỉ/branch scope/retry-DLQ data, không có force. Test DB riêng: rollback trống rồi migrate lại; từ chối revision chứng chỉ; từ chối branch data/retry metadata; lỗi giữa chuỗi phục hồi cả schema và registry. TTL migration 004 không bị trừ ngược tùy tiện; backup/restore cho downgrade có dữ liệu.
+- Local Provider 58/58 pass, 0 fail, 0 skip với PostgreSQL/RabbitMQ/Scheduling/RustFS; contract 87 pass. Gateway build và 8/8 test pass. Web regression 26/26, build/typecheck pass, lint 0 lỗi và 7 warning sẵn có. CI cuối ghi tại PR.
+- Đã kiểm tra ba file Word trong thư mục tài liệu C:/SOAp. Data dictionary mục branches có address_line/ward/district/province/country và giờ mở cửa; không có latitude/longitude hoặc cặp tọa độ/nguồn geocoding xác thực. Không thêm tọa độ suy đoán. Refactor cấu trúc generic resource và lịch nghỉ vẫn là hạng mục bảo trì riêng, chưa có bug được chứng minh từ nhận xét smell.

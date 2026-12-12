@@ -37,6 +37,7 @@ export interface Operation {
   "x-any-of-permissions"?: string[];
   "x-data-scope": string;
   "x-idempotency-required": boolean;
+  "x-provider-action"?: string;
 }
 
 export const contract = parse(
@@ -59,7 +60,7 @@ ajv.addSchema({ $id: "provider", components: contract.components });
 const validators = new Map<string, ValidateFunction>();
 export const operations = new Map<string, Operation>();
 for (const [path, verbs] of Object.entries(contract.paths)) {
-  if (!path.startsWith("/api/v1/provider/")) continue;
+  if (!/^\/api\/v[12]\/provider\//.test(path)) continue;
   for (const operation of Object.values(verbs))
     operations.set(operation.operationId, operation);
 }
