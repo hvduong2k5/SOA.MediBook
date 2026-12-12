@@ -43,6 +43,7 @@ export function toHospitalDto(hospital: Hospital): HospitalDto {
     hospitalCode: hospital.code,
     hospitalName: hospital.name,
     status: hospital.status,
+    updatedAt: hospital.updatedAt ?? '2026-12-01T00:00:00.000Z',
   };
 }
 
@@ -57,6 +58,7 @@ export function toBranchDto(branch: Branch): BranchDto {
     openingHours: {},
     phone: branch.phone,
     status: branch.status,
+    updatedAt: branch.updatedAt ?? '2026-12-01T00:00:00.000Z',
   };
 }
 
@@ -67,6 +69,7 @@ export function toSpecialtyDto(specialty: Specialty): SpecialtyDto {
     specialtyName: specialty.name,
     description: specialty.description,
     status: specialty.status,
+    updatedAt: specialty.updatedAt ?? '2026-12-01T00:00:00.000Z',
   };
 }
 
@@ -114,5 +117,6 @@ export function toRoomDto(room: Room): RoomDto {
     floorLabel: room.floorLabel,
     roomType: room.roomType,
     status: room.status,
+    updatedAt: room.updatedAt ?? '2026-12-01T00:00:00.000Z',
   };
 }

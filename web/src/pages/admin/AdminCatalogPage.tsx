@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
@@ -22,6 +22,7 @@ import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
 
 type CatalogTab = 'hospitals' | 'branches' | 'specialties' | 'rooms' | 'doctors' | 'services';
+type StatusChange = { tab: CatalogTab; id: string; nextStatus: 'ACTIVE' | 'INACTIVE'; updatedAt?: string; reason?: string };
 
 const TABS: Array<{ key: CatalogTab; label: string; addLabel: string }> = [
   { key: 'hospitals', label: 'Bệnh viện', addLabel: '+ Thêm bệnh viện' },
@@ -73,6 +74,9 @@ export function AdminCatalogPage() {
   const [editExtra, setEditExtra] = useState('');
   const [editSpecialtyId, setEditSpecialtyId] = useState('');
   const [editBranchId, setEditBranchId] = useState('');
+  const [editSnapshot, setEditSnapshot] = useState<{ tab: CatalogTab; id: string; updatedAt?: string } | null>(null);
+  const [statusTarget, setStatusTarget] = useState<StatusChange | null>(null);
+  const [statusReason, setStatusReason] = useState('');
 
   // Assignment form (Doctors tab)
   const [assignBranchId, setAssignBranchId] = useState('');
@@ -179,8 +183,13 @@ export function AdminCatalogPage() {
     await queryClient.invalidateQueries({ queryKey: ['admin', 'catalog'] });
   };
 
-  const selectItem = (tab: CatalogTab, id: string) => {
+  const selectItem = useCallback((tab: CatalogTab, id: string) => {
     setSelectedId(id);
+    const versioned = tab === 'hospitals' ? hospitals.find((x) => x.id === id)
+      : tab === 'branches' ? branches.find((x) => x.id === id)
+      : tab === 'specialties' ? specialties.find((x) => x.id === id)
+      : tab === 'rooms' ? rooms.find((x) => x.roomId === id) : undefined;
+    setEditSnapshot({ tab, id, updatedAt: versioned?.updatedAt });
     if (tab === 'hospitals') {
       const h = hospitals.find((x) => x.id === id);
       if (h) {
@@ -192,7 +201,7 @@ export function AdminCatalogPage() {
       if (b) {
         setEditCode(b.code);
         setEditName(b.name);
-        setEditExtra(b.address);
+        setEditExtra(b.addressLine ?? '');
       }
     } else if (tab === 'specialties') {
       const s = specialties.find((x) => x.id === id);
@@ -225,19 +234,41 @@ export function AdminCatalogPage() {
         setEditExtra(String(sv.durationMinutes));
       }
     }
+  }, [hospitals, branches, specialties, rooms, doctors, services]);
+
+  useEffect(() => {
+    if (effectiveSelectedId && (editSnapshot?.tab !== activeTab || editSnapshot.id !== effectiveSelectedId)) {
+      selectItem(activeTab, effectiveSelectedId);
+    }
+  }, [activeTab, effectiveSelectedId, editSnapshot, selectItem]);
+
+  const requestStatusChange = (vars: StatusChange) => {
+    const row = vars.tab === 'hospitals' ? hospitals.find((x) => x.id === vars.id)
+      : vars.tab === 'branches' ? branches.find((x) => x.id === vars.id)
+      : vars.tab === 'specialties' ? specialties.find((x) => x.id === vars.id)
+      : vars.tab === 'rooms' ? rooms.find((x) => x.roomId === vars.id) : undefined;
+    if (row) {
+      setStatusReason('');
+      setStatusTarget({ ...vars, updatedAt: row.updatedAt });
+    } else toggleStatusMutation.mutate(vars);
   };
 
+  const mutationError = (err: unknown, fallback: string) => err instanceof ApiError &&
+    (err.code === 'STALE_RESOURCE_VERSION' || err.code === 'RESOURCE_VERSION_REQUIRED')
+    ? 'Bản ghi đã thay đổi hoặc thiếu phiên bản. Tải lại bản ghi rồi kiểm tra thay đổi trước khi lưu.'
+    : err instanceof Error ? err.message : fallback;
+
   const toggleStatusMutation = useMutation({
-    mutationFn: async (vars: { tab: CatalogTab; id: string; nextStatus: 'ACTIVE' | 'INACTIVE' }) => {
+    mutationFn: async (vars: StatusChange) => {
       switch (vars.tab) {
         case 'hospitals':
-          return adminCatalogApi.updateHospital(vars.id, { status: vars.nextStatus });
+          return adminCatalogApi.updateHospital(vars.id, { status: vars.nextStatus, reason: vars.reason }, vars.updatedAt);
         case 'branches':
-          return adminCatalogApi.updateBranch(vars.id, { status: vars.nextStatus });
+          return adminCatalogApi.updateBranch(vars.id, { status: vars.nextStatus, reason: vars.reason }, vars.updatedAt);
         case 'specialties':
-          return adminCatalogApi.updateSpecialty(vars.id, { status: vars.nextStatus });
+          return adminCatalogApi.updateSpecialty(vars.id, { status: vars.nextStatus, reason: vars.reason }, vars.updatedAt);
         case 'rooms':
-          return adminCatalogApi.updateRoom(vars.id, { status: vars.nextStatus });
+          return adminCatalogApi.updateRoom(vars.id, { status: vars.nextStatus, reason: vars.reason }, vars.updatedAt);
         case 'doctors':
           return adminCatalogApi.updateDoctor(vars.id, { status: vars.nextStatus });
         case 'services':
@@ -245,13 +276,14 @@ export function AdminCatalogPage() {
       }
     },
     onSuccess: async () => {
+      setStatusTarget(null);
       setFeedback({ tone: 'success', text: 'Đã cập nhật trạng thái nguồn lực.' });
       await invalidateCatalog();
     },
     onError: (err) => {
       setFeedback({
         tone: 'danger',
-        text: err instanceof ApiError ? err.message : 'Không thể cập nhật trạng thái.',
+        text: mutationError(err, 'Không thể cập nhật trạng thái.'),
       });
     },
   });
@@ -260,39 +292,39 @@ export function AdminCatalogPage() {
     mutationFn: async () => {
       if (!effectiveSelectedId) throw new Error('Chưa chọn bản ghi.');
       if (activeTab === 'hospitals' && selectedHospital) {
-        const name = (editName || selectedHospital.name).trim();
+        const name = editName.trim();
         if (!name) throw new Error('Tên bệnh viện không được để trống.');
         return adminCatalogApi.updateHospital(selectedHospital.id, {
-          code: (editCode || selectedHospital.code).trim(),
+          code: editCode.trim(),
           name,
-        });
+        }, editSnapshot?.updatedAt);
       }
       if (activeTab === 'branches' && selectedBranch) {
-        const name = (editName || selectedBranch.name).trim();
+        const name = editName.trim();
         if (!name) throw new Error('Tên cơ sở không được để trống.');
         return adminCatalogApi.updateBranch(selectedBranch.id, {
-          code: (editCode || selectedBranch.code).trim(),
+          code: editCode.trim(),
           name,
-          address: (editExtra || selectedBranch.address).trim(),
-        });
+          address: editExtra.trim(),
+        }, editSnapshot?.updatedAt);
       }
       if (activeTab === 'specialties' && selectedSpecialty) {
-        const name = (editName || selectedSpecialty.name).trim();
+        const name = editName.trim();
         if (!name) throw new Error('Tên chuyên khoa không được để trống.');
         return adminCatalogApi.updateSpecialty(selectedSpecialty.id, {
-          code: (editCode || selectedSpecialty.code).trim(),
+          code: editCode.trim(),
           name,
-          description: editExtra || selectedSpecialty.description,
-        });
+          description: editExtra,
+        }, editSnapshot?.updatedAt);
       }
       if (activeTab === 'rooms' && selectedRoom) {
-        const roomName = (editName || selectedRoom.roomName).trim();
+        const roomName = editName.trim();
         if (!roomName) throw new Error('Tên phòng không được để trống.');
         return adminCatalogApi.updateRoom(selectedRoom.roomId, {
-          roomCode: (editCode || selectedRoom.roomCode).trim(),
+          roomCode: editCode.trim(),
           roomName,
           branchId: editBranchId || selectedRoom.branchId,
-        });
+        }, editSnapshot?.updatedAt);
       }
       if (activeTab === 'doctors' && selectedDoctor) {
         const fullName = (editName || selectedDoctor.fullName).trim();
@@ -320,14 +352,20 @@ export function AdminCatalogPage() {
       }
       return null;
     },
-    onSuccess: async () => {
+    onSuccess: async (res) => {
+      const updated = res?.data;
+      if (updated && 'updatedAt' in updated) {
+        const updatedId = 'id' in updated ? updated.id : updated.roomId;
+        setEditSnapshot((snapshot) => snapshot?.id === updatedId
+          ? { ...snapshot, updatedAt: updated.updatedAt } : snapshot);
+      }
       setFeedback({ tone: 'success', text: 'Đã lưu thay đổi nguồn lực.' });
       await invalidateCatalog();
     },
     onError: (err) => {
       setFeedback({
         tone: 'danger',
-        text: err instanceof Error ? err.message : 'Không thể lưu thay đổi.',
+        text: mutationError(err, 'Không thể lưu thay đổi.'),
       });
     },
   });
@@ -639,7 +677,7 @@ export function AdminCatalogPage() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() =>
-                                    toggleStatusMutation.mutate({
+                                    requestStatusChange({
                                       tab: 'hospitals',
                                       id: h.id,
                                       nextStatus: h.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -683,7 +721,7 @@ export function AdminCatalogPage() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() =>
-                                    toggleStatusMutation.mutate({
+                                    requestStatusChange({
                                       tab: 'branches',
                                       id: b.id,
                                       nextStatus: b.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -727,7 +765,7 @@ export function AdminCatalogPage() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() =>
-                                    toggleStatusMutation.mutate({
+                                    requestStatusChange({
                                       tab: 'specialties',
                                       id: s.id,
                                       nextStatus: s.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -774,7 +812,7 @@ export function AdminCatalogPage() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() =>
-                                    toggleStatusMutation.mutate({
+                                    requestStatusChange({
                                       tab: 'rooms',
                                       id: r.roomId,
                                       nextStatus: r.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -827,7 +865,7 @@ export function AdminCatalogPage() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() =>
-                                    toggleStatusMutation.mutate({
+                                    requestStatusChange({
                                       tab: 'doctors',
                                       id: d.id,
                                       nextStatus: d.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -876,7 +914,7 @@ export function AdminCatalogPage() {
                                   size="sm"
                                   variant="ghost"
                                   onClick={() =>
-                                    toggleStatusMutation.mutate({
+                                    requestStatusChange({
                                       tab: 'services',
                                       id: sv.id,
                                       nextStatus: sv.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE',
@@ -924,15 +962,7 @@ export function AdminCatalogPage() {
                       <input
                         id="edit-resource-code"
                         className="ui-input"
-                        value={
-                          editCode ||
-                          selectedHospital?.code ||
-                          selectedBranch?.code ||
-                          selectedSpecialty?.code ||
-                          selectedRoom?.roomCode ||
-                          selectedService?.code ||
-                          ''
-                        }
+                        value={editCode}
                         onChange={(e) => setEditCode(e.target.value)}
                       />
                     </div>
@@ -945,16 +975,7 @@ export function AdminCatalogPage() {
                     <input
                       id="edit-resource-name"
                       className="ui-input"
-                      value={
-                        editName ||
-                        selectedHospital?.name ||
-                        selectedBranch?.name ||
-                        selectedSpecialty?.name ||
-                        selectedRoom?.roomName ||
-                        selectedDoctor?.fullName ||
-                        selectedService?.name ||
-                        ''
-                      }
+                      value={editName}
                       onChange={(e) => setEditName(e.target.value)}
                     />
                   </div>
@@ -1016,6 +1037,13 @@ export function AdminCatalogPage() {
 
                   <Button type="submit" variant="primary" loading={saveEditMutation.isPending}>
                     Lưu thay đổi
+                  </Button>
+                  <Button type="button" variant="outline" onClick={async () => {
+                    await invalidateCatalog();
+                    setEditSnapshot(null);
+                    setFeedback(null);
+                  }}>
+                    Tải lại bản ghi
                   </Button>
                 </form>
               )}
@@ -1353,6 +1381,26 @@ export function AdminCatalogPage() {
             </div>
           )}
         </div>
+      </Modal>
+      <Modal open={Boolean(statusTarget)} title="Đổi trạng thái nguồn lực" onClose={() => {
+        if (!toggleStatusMutation.isPending) setStatusTarget(null);
+      }}>
+        <form className="patient-stack" onSubmit={(event) => {
+          event.preventDefault();
+          if (statusTarget && statusReason.trim()) {
+            toggleStatusMutation.mutate({ ...statusTarget, reason: statusReason.trim() });
+          }
+        }}>
+          {feedback?.tone === 'danger' && <Alert tone="danger">{feedback.text}</Alert>}
+          <label className="ui-field" htmlFor="catalog-status-reason">
+            Lý do đổi trạng thái
+            <input id="catalog-status-reason" className="ui-input" required value={statusReason}
+              onChange={(event) => setStatusReason(event.target.value)} />
+          </label>
+          <Button type="submit" loading={toggleStatusMutation.isPending} disabled={!statusReason.trim()}>
+            Xác nhận đổi trạng thái
+          </Button>
+        </form>
       </Modal>
     </StaffShell>
   );

@@ -10,12 +10,16 @@
     "build": "tsc -p tsconfig.json",
     "start": "node --enable-source-maps dist/main.js",
     "db:migrate": "node dist/database/migrate.js",
+    "storage:init": "node scripts/init-credential-storage.mjs",
     "start:worker": "node dist/outbox/publisher.js",
     "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
     "test:integration": "npm test",
-    "check:contract": "node tests/check-contract.mjs"
+    "check:contract": "node tests/check-contract.mjs",
+    "db:rollback": "node dist/database/rollback.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/s3-request-presigner": "3.1189.0",
     "@nestjs/common": "12.6.3",
     "@nestjs/core": "12.6.3",
     "@nestjs/platform-express": "12.6.3",

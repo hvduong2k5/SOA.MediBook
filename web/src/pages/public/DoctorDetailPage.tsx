@@ -14,6 +14,7 @@ import {
   StatusBadge,
 } from '@/components';
 import { usePageMeta } from '@/lib/seo';
+import { ictToday, ictDayStartUtc, ictDayEndUtc } from '@/lib/clinicTime';
 import { PublicLayout } from '@/pages/public/PublicLayout';
 
 const CLINIC_TIME_ZONE = 'Asia/Ho_Chi_Minh';
@@ -35,17 +36,10 @@ const TITLE_TOKENS = new Set([
   'BSCKII',
 ]);
 
-const OPERATIONAL_STATUS = {
-  AVAILABLE: { label: 'Sẵn sàng', tone: 'success' as const },
-  BUSY: { label: 'Đang khám', tone: 'warning' as const },
-  ON_BREAK: { label: 'Nghỉ giữa ca', tone: 'neutral' as const },
-  OFF_DUTY: { label: 'Không trực', tone: 'neutral' as const },
-};
-
 const WEEKDAY_LABELS = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return ictToday();
 }
 
 function addDays(isoDate: string, days: number): string {
@@ -146,31 +140,29 @@ export function DoctorDetailPage() {
   });
 
   const branchesQuery = useQuery({
-    queryKey: ['catalog', 'branches', 'all'],
-    queryFn: () => catalogApi.listBranches({ page: 1, pageSize: 50 }),
+    queryKey: ['catalog', 'branches', 'all-pages'],
+    queryFn: () => catalogApi.listAllBranches(),
   });
 
   const schedulesQuery = useQuery({
-    queryKey: ['catalog', 'doctor-schedules', doctorId, rangeStart, rangeEnd, branchFilter],
+    queryKey: ['catalog', 'doctor-schedules', doctorId, rangeStart, rangeEnd],
     queryFn: () =>
       catalogApi.listDoctorSchedules({
         doctorId,
-        branchId: branchFilter || undefined,
-        from: `${rangeStart}T00:00:00.000Z`,
-        to: `${rangeEnd}T16:59:59.999Z`,
+        from: ictDayStartUtc(rangeStart),
+        to: ictDayEndUtc(rangeEnd),
         status: 'PUBLISHED',
       }),
     enabled: Boolean(doctorId),
   });
 
   const slotsQuery = useQuery({
-    queryKey: ['slots', 'availability', 'week', doctorId, rangeStart, rangeEnd, branchFilter],
+    queryKey: ['slots', 'availability', 'week', doctorId, rangeStart, rangeEnd],
     queryFn: () =>
       appointmentsApi.getSlotAvailability({
         doctorId,
         fromDate: rangeStart,
         toDate: rangeEnd,
-        branchId: branchFilter || undefined,
       }),
     enabled: Boolean(doctorId),
   });
@@ -186,18 +178,22 @@ export function DoctorDetailPage() {
     [specialtiesQuery.data],
   );
   const branchNameById = useMemo(
-    () => new Map((branchesQuery.data?.items ?? []).map((item) => [item.id, item.name])),
+    () => new Map((branchesQuery.data ?? []).map((item) => [item.id, item.name])),
     [branchesQuery.data],
   );
 
-  const activeBranches = (branchesQuery.data?.items ?? []).filter(
-    (branch) => branch.status === 'ACTIVE',
-  );
-  // Bộ lọc cơ sở chỉ nên gồm nơi bác sĩ thực sự làm việc.
-  const doctorBranches = activeBranches.filter((branch) =>
-    doctor?.branchIds.includes(branch.id),
-  );
-  const branchOptions = (doctorBranches.length > 0 ? doctorBranches : activeBranches).map(
+  const publishedSchedules = schedulesQuery.data?.items ?? [];
+  const slotItems = slotsQuery.data?.items;
+  const activeBranches = useMemo(() => {
+    const availableBranchIds = new Set([
+      ...(schedulesQuery.data?.items ?? []).map((schedule) => schedule.branchId),
+      ...(slotItems ?? []).map((slot) => slot.branchId),
+    ]);
+    return (branchesQuery.data ?? []).filter(
+      (branch) => branch.status === 'ACTIVE' && availableBranchIds.has(branch.id),
+    );
+  }, [branchesQuery.data, schedulesQuery.data, slotItems]);
+  const branchOptions = activeBranches.map(
     (branch) => ({
       value: branch.id,
       label: branch.name,
@@ -209,11 +205,19 @@ export function DoctorDetailPage() {
   const primarySpecialtyName = primarySpecialty
     ? specialtyNameById.get(primarySpecialty.specialtyId)
     : undefined;
-  const primaryBranchName = doctor?.branchIds[0] ? branchNameById.get(doctor.branchIds[0]) : undefined;
+  const schedules = publishedSchedules.filter((schedule) => !branchFilter || schedule.branchId === branchFilter);
+  const scheduledBranches = [...new Set(publishedSchedules.map((schedule) => schedule.branchId))]
+    .map((id) => branchNameById.get(id))
+    .filter(Boolean);
+  const slots = (slotItems ?? []).filter((slot) => !branchFilter || slot.branchId === branchFilter);
 
-  const schedules = schedulesQuery.data?.items ?? [];
-  const slotItems = slotsQuery.data?.items;
-  const slots = slotItems ?? [];
+  useEffect(() => {
+    if (branchFilter && schedulesQuery.isSuccess && slotsQuery.isSuccess && branchesQuery.isSuccess &&
+        !activeBranches.some((branch) => branch.id === branchFilter)) {
+      setBranchFilter('');
+      setSelectedSlotId('');
+    }
+  }, [branchFilter, schedulesQuery.isSuccess, slotsQuery.isSuccess, branchesQuery.isSuccess, activeBranches]);
 
   const displayDays = useMemo(() => {
     const span = Math.min(Math.max(diffDays(rangeStart, rangeEnd), 0), 6);
@@ -233,13 +237,16 @@ export function DoctorDetailPage() {
   useEffect(() => {
     if (!selectedSlotId) return;
     const stillAvailable = (slotItems ?? []).some(
-      (slot) => slot.slotId === selectedSlotId && slot.date === selectedDate,
+      (slot) => slot.slotId === selectedSlotId && slot.date === selectedDate &&
+        (!branchFilter || slot.branchId === branchFilter) && slot.status === 'AVAILABLE' && slot.remaining > 0,
     );
     if (!stillAvailable) setSelectedSlotId('');
-  }, [selectedSlotId, slotItems, selectedDate]);
+  }, [selectedSlotId, slotItems, selectedDate, branchFilter]);
 
   const daySlots = sortByStartTime(slots.filter((slot) => slot.date === selectedDate));
-  const selectedSlot = daySlots.find((slot) => slot.slotId === selectedSlotId);
+  const selectedSlot = slotsQuery.isSuccess
+    ? daySlots.find((slot) => slot.slotId === selectedSlotId && slot.status === 'AVAILABLE' && slot.remaining > 0)
+    : undefined;
 
   const handleStartChange = (value: string) => {
     if (!value) return;
@@ -253,7 +260,6 @@ export function DoctorDetailPage() {
     setRangeEnd(value < rangeStart ? rangeStart : value);
   };
 
-  const doctorStatus = OPERATIONAL_STATUS[doctor?.operationalStatus ?? 'AVAILABLE'];
   const scrollToSlots = () => {
     const target = document.getElementById('doctor-slot-grid');
     target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -323,7 +329,6 @@ export function DoctorDetailPage() {
                 </span>
                 <div className="doctor-profile-card__badges">
                   <StatusBadge label="Đang hoạt động" tone="success" />
-                  <StatusBadge label={doctorStatus.label} tone={doctorStatus.tone} />
                 </div>
               </div>
 
@@ -350,8 +355,8 @@ export function DoctorDetailPage() {
               {doctor.bio && <p className="doctor-profile-card__bio">{doctor.bio}</p>}
 
               <p className="doctor-profile-card__branch">
-                <span>Cơ sở làm việc chính:</span>{' '}
-                <strong>{primaryBranchName ?? 'Đang cập nhật'}</strong>
+                <span>Cơ sở theo lịch công bố:</span>{' '}
+                <strong>{scheduledBranches.join(', ') || 'Chưa có lịch công bố'}</strong>
               </p>
             </section>
 
@@ -385,7 +390,7 @@ export function DoctorDetailPage() {
                     aria-label="Cơ sở"
                     value={branchFilter}
                     onChange={(event) => setBranchFilter(event.target.value)}
-                    placeholder="Tất cả cơ sở"
+                    placeholder="Cơ sở có lịch trong khoảng ngày"
                     options={branchOptions}
                   />
                 </label>
@@ -474,7 +479,7 @@ export function DoctorDetailPage() {
                 aria-label="Cơ sở khám nhanh"
                 value={branchFilter}
                 onChange={(event) => setBranchFilter(event.target.value)}
-                placeholder="Tất cả cơ sở"
+                placeholder="Cơ sở có lịch trong khoảng ngày"
                 options={branchOptions}
               />
               <p className="doctor-quick-book__hint">
@@ -496,7 +501,6 @@ export function DoctorDetailPage() {
                 <h2 id="doctor-slot-title" className="doctor-card__title">
                   Khung giờ còn chỗ
                 </h2>
-                <StatusBadge label={doctorStatus.label} tone={doctorStatus.tone} />
               </div>
               <p className="doctor-slot-card__selected">Ngày đang chọn: {formatDate(selectedDate)}</p>
 
@@ -554,7 +558,11 @@ export function DoctorDetailPage() {
                     <div className="doctor-slot-confirm__actions">
                       <StatusBadge label="Miễn phí đặt chỗ" tone="success" />
                       <Link
-                        to={`/patient/book?doctorId=${encodeURIComponent(doctor.id)}&date=${encodeURIComponent(selectedDate)}`}
+                        to={`/patient/book?${new URLSearchParams({
+                          doctorId: doctor.id,
+                          date: selectedDate,
+                          ...(selectedSlot.specialtyId ? { specialtyId: selectedSlot.specialtyId } : {}),
+                        })}`}
                         className="doctor-slot-confirm__cta"
                       >
                         Tiếp tục đặt lịch →

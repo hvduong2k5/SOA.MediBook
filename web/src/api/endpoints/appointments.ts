@@ -69,6 +69,7 @@ function toSlotItems(res: PaginatedData<SlotAvailabilityDto>): PaginatedResponse
       items.push({
         slotId: slot.slotId,
         doctorId: group.doctorId,
+        specialtyId: group.specialtyId,
         branchId: group.branchId,
         roomId: slot.roomId,
         date: group.date,
@@ -163,15 +164,25 @@ export const appointmentsApi = {
     const search = new URLSearchParams({
       fromDate: params.fromDate,
       toDate: params.toDate,
+      size: '100',
     });
     if (params.doctorId) search.set('doctorId', params.doctorId);
     if (params.branchId) search.set('branchId', params.branchId);
     if (params.specialtyId) search.set('specialtyId', params.specialtyId);
-    const res = await apiClient.get<PaginatedData<SlotAvailabilityDto>>(
-      `/api/v1/slots/availability?${search.toString()}`,
-      { skipAuth: true },
-    );
-    return toSlotItems(res);
+    const requestPage = (page: number) => {
+      search.set('page', String(page));
+      return apiClient.get<PaginatedData<SlotAvailabilityDto>>(
+        `/api/v1/slots/availability?${search.toString()}`,
+        { skipAuth: true },
+      );
+    };
+    const first = await requestPage(0);
+    const groups = [...first.data];
+    for (let page = 1; page < first.meta.totalPages; page++) {
+      groups.push(...(await requestPage(page)).data);
+    }
+    const result = toSlotItems({ ...first, data: groups });
+    return { ...result, page: 1, pageSize: result.items.length };
   },
 
   createSlotReservation(

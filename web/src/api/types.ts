@@ -50,6 +50,7 @@ export interface Hospital {
   code: string;
   name: string;
   status: 'ACTIVE' | 'INACTIVE';
+  updatedAt?: string;
 }
 
 export interface Branch {
@@ -58,8 +59,12 @@ export interface Branch {
   code: string;
   name: string;
   address: string;
+  addressLine?: string;
   phone?: string;
   status: 'ACTIVE' | 'INACTIVE';
+  province?: string;
+  district?: string;
+  updatedAt?: string;
 }
 
 export interface Specialty {
@@ -68,6 +73,7 @@ export interface Specialty {
   name: string;
   description?: string;
   status: 'ACTIVE' | 'INACTIVE';
+  updatedAt?: string;
 }
 
 export interface Doctor {
@@ -79,7 +85,7 @@ export interface Doctor {
   specialtyIds: string[];
   branchIds: string[];
   operationalStatus?: 'AVAILABLE' | 'BUSY' | 'ON_BREAK' | 'OFF_DUTY';
-  status: 'ACTIVE' | 'INACTIVE';
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
 }
 
 export interface Room {
@@ -90,6 +96,7 @@ export interface Room {
   floorLabel?: string;
   roomType?: string;
   status: 'ACTIVE' | 'INACTIVE';
+  updatedAt?: string;
 }
 
 export type DoctorOperationalState = 'AVAILABLE' | 'BUSY' | 'ON_BREAK' | 'OFFLINE';
@@ -242,6 +249,7 @@ export interface DoctorSchedule {
   endsAt: string; // ISO date-time UTC
   status: DoctorScheduleStatus;
   publishedAt?: string;
+  scheduleVersion?: number;
 }
 
 export interface DoctorLeave {
@@ -1021,6 +1029,7 @@ export interface EncounterSummary {
 export interface SlotAvailabilityItem {
   slotId: string;
   doctorId: string;
+  specialtyId?: string | null;
   branchId: string;
   roomId?: string | null;
   date: string; // YYYY-MM-DD (ICT)

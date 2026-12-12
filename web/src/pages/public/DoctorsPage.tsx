@@ -106,8 +106,8 @@ export function DoctorsPage() {
   const branches = (branchesQuery.data?.items ?? []).filter((b) => b.status === 'ACTIVE');
   const activeDoctors = (doctorsQuery.data?.items ?? []).filter((d) => d.status === 'ACTIVE');
 
-  const specialtyNameMap = new Map(specialties.map((s) => [s.id, s.name]));
-  const branchNameMap = new Map(branches.map((b) => [b.id, b.name]));
+  const selectedSpecialty = specialties.find((specialty) => specialty.id === specialtyId);
+  const selectedBranch = branches.find((branch) => branch.id === branchId);
 
   const totalPages = Math.max(1, Math.ceil(activeDoctors.length / PAGE_SIZE));
   const currentPage = Math.min(requestedPage, totalPages);
@@ -229,14 +229,6 @@ export function DoctorsPage() {
         <>
           <div className="doctor-grid">
             {pageDoctors.map((doc) => {
-              const specLinks = doc.specialtyIds
-                .map((id) => ({ id, name: specialtyNameMap.get(id) }))
-                .filter((item): item is { id: string; name: string } => Boolean(item.name));
-              const branchLabels = doc.branchIds
-                .map((id) => branchNameMap.get(id))
-                .filter(Boolean) as string[];
-              const isAvailable = doc.operationalStatus === 'AVAILABLE';
-
               return (
                 <article key={doc.id} className="doctor-card">
                   <div className="doctor-card__head">
@@ -244,28 +236,23 @@ export function DoctorsPage() {
                       {initialsOf(doc.fullName)}
                     </span>
                     <div className="doctor-card__heading-text">
-                      <span
-                        className={`doctor-card__status ${isAvailable ? '' : 'doctor-card__status--muted'}`.trim()}
-                      >
+                      <span className="doctor-card__status">
                         <i aria-hidden="true" />
-                        {isAvailable ? 'Đang công tác' : 'Đang tiếp bệnh nhân'}
+                        Đang công tác
                       </span>
                       <h2 className="doctor-card__name">{doc.fullName}</h2>
                       {doc.title && <p className="doctor-card__title">{doc.title}</p>}
                     </div>
                   </div>
 
-                  {specLinks.length > 0 && (
+                  {selectedSpecialty && (
                     <div className="doctor-card__tags">
-                      {specLinks.map((item) => (
-                        <Link
-                          key={item.id}
-                          to={`/doctors?specialtyId=${encodeURIComponent(item.id)}`}
-                          className="doctor-card__tag"
-                        >
-                          {item.name}
-                        </Link>
-                      ))}
+                      <Link
+                        to={`/doctors?specialtyId=${encodeURIComponent(selectedSpecialty.id)}`}
+                        className="doctor-card__tag"
+                      >
+                        {selectedSpecialty.name}
+                      </Link>
                     </div>
                   )}
 
@@ -273,14 +260,7 @@ export function DoctorsPage() {
                     {doc.bio ?? 'Bác sĩ đang cập nhật giới thiệu chuyên môn.'}
                   </p>
 
-                  <p className="doctor-card__meta">
-                    {[
-                      doc.experienceYears ? `${doc.experienceYears} năm kinh nghiệm` : null,
-                      branchLabels.length > 0 ? branchLabels.join(', ') : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' • ') || 'Lịch khám cập nhật trực tuyến'}
-                  </p>
+                  {selectedBranch && <p className="doctor-card__meta">{selectedBranch.name}</p>}
 
                   <div className="doctor-card__actions">
                     <Link to={`/doctors/${doc.id}`} className="doctor-card__profile">

@@ -85,13 +85,13 @@ describe('providerApi (#68)', () => {
     signIn('doctor.demo@medibook.local');
     const draft = getMockSchedules().find((item) => item.status === 'DRAFT');
     expect(draft).toBeTruthy();
-    const published = await providerApi.publishSchedule(draft!.scheduleId);
+    const published = await providerApi.publishSchedule(draft!.scheduleId, draft!.scheduleVersion);
     expect(published.data.status).toBe('PUBLISHED');
 
-    await expect(providerApi.cancelSchedule(draft!.scheduleId, '')).rejects.toMatchObject({
+    await expect(providerApi.cancelSchedule(draft!.scheduleId, '', published.data.scheduleVersion)).rejects.toMatchObject({
       status: 422,
     });
-    const cancelled = await providerApi.cancelSchedule(draft!.scheduleId, 'Bác sĩ hội thảo');
+    const cancelled = await providerApi.cancelSchedule(draft!.scheduleId, 'Bác sĩ hội thảo', published.data.scheduleVersion);
     expect(cancelled.data.status).toBe('CANCELLED');
   });
 

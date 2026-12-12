@@ -199,6 +199,7 @@ function ensureSeeded() {
 
 export function getMockSchedules(): DoctorSchedule[] {
   ensureSeeded();
+  for (const schedule of schedules) schedule.scheduleVersion ??= 1;
   return schedules;
 }
 
@@ -242,6 +243,7 @@ export function resetProviderScheduleFixtures(): void {
 
 export function fixedSchedule(overrides?: Partial<DoctorSchedule>): DoctorSchedule {
   const defaultSchedule: DoctorSchedule = {
+    scheduleVersion: 1,
     scheduleId: '00000000-0000-4000-8000-000000000001',
     doctorId: PROVIDER_SCHEDULE_DOCTOR_AN_ID,
     branchId: PROVIDER_SCHEDULE_BRANCH_ID,

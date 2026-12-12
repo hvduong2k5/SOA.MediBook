@@ -31,6 +31,7 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     this.stopping = true;
     clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = undefined;
     await this.starting; // never rejects; a start that sees `stopping` closes its own connection
     const connection = this.connection;
     this.connection = undefined;
@@ -47,8 +48,13 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
       await connection.close().catch(() => undefined);
       return;
     }
+    connection.on('error', (err: Error) => this.logger.warn(`schedule consumer connection error: ${err.message}`));
+    connection.on('close', () => this.onClosed(connection));
+    // Register the connection before declaring topology so shutdown can close it during setup.
+    this.connection = connection;
     try {
       const channel = await connection.createConfirmChannel();
+      channel.on('error', (err: Error) => this.logger.warn(`schedule consumer channel error: ${err.message}`));
       await channel.assertExchange(this.config.events.exchange, 'topic', { durable: true });
       await channel.assertQueue(c.queue, { durable: true });
       await channel.bindQueue(c.queue, this.config.events.exchange, SCHEDULE_CHANGED);
@@ -56,22 +62,21 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
       await channel.assertQueue(c.deadLetterQueue, { durable: true });
       await channel.prefetch(c.prefetch);
       if (this.stopping) {
-        // The app shut down while the channel was being set up: onModuleDestroy saw no connection to close.
         await connection.close().catch(() => undefined);
         return;
       }
-      connection.on('error', (err: Error) => this.logger.warn(`schedule consumer connection error: ${err.message}`));
-      connection.on('close', () => this.onClosed(connection));
-      channel.on('error', (err: Error) => this.logger.warn(`schedule consumer channel error: ${err.message}`));
-      this.connection = connection;
       this.channel = channel;
       await channel.consume(c.queue, (msg) => {
         if (msg) void this.onMessage(channel, msg);
       });
       this.logger.log(`consuming ${SCHEDULE_CHANGED} from ${c.queue}`);
     } catch (err) {
+      if (this.connection === connection) {
+        this.connection = undefined;
+        this.channel = undefined;
+      }
       await connection.close().catch(() => undefined);
-      throw err;
+      if (!this.stopping) throw err;
     }
   }
 
@@ -96,8 +101,11 @@ export class DoctorScheduleConsumer implements OnModuleInit, OnModuleDestroy {
   }
 
   private scheduleReconnect(): void {
-    if (this.stopping) return;
-    this.reconnectTimer = setTimeout(() => (this.starting = this.startOrRetry()), this.config.events.reconnectDelayMs);
+    if (this.stopping || this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      this.starting = this.startOrRetry();
+    }, this.config.events.reconnectDelayMs);
   }
 
   private async onMessage(channel: amqp.ConfirmChannel, msg: amqp.ConsumeMessage): Promise<void> {

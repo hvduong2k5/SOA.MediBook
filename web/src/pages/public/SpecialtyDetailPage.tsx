@@ -81,12 +81,9 @@ export function SpecialtyDetailPage() {
                     <span className="public-card__code">{srv.code}</span>
                     <h3 className="public-card__title">{srv.name}</h3>
                     {srv.description && <p className="public-card__desc">{srv.description}</p>}
-                    <p className="public-card__meta">
-                      Thời lượng: {srv.durationMinutes} phút
-                      {srv.priceVnd !== undefined
-                        ? ` · ${srv.priceVnd.toLocaleString('vi-VN')} đ`
-                        : ''}
-                    </p>
+                    {srv.durationMinutes !== undefined && (
+                      <p className="public-card__meta">Thời lượng: {srv.durationMinutes} phút</p>
+                    )}
                   </article>
                 ))}
               </div>
@@ -112,10 +109,7 @@ export function SpecialtyDetailPage() {
                     <h3 className="public-card__title">{doc.fullName}</h3>
                     <p className="public-card__desc">{doc.bio}</p>
                     <div className="public-card__actions">
-                      <StatusBadge
-                        label={doc.operationalStatus === 'AVAILABLE' ? 'Sẵn sàng' : 'Đang khám'}
-                        tone={doc.operationalStatus === 'AVAILABLE' ? 'success' : 'warning'}
-                      />
+                      <StatusBadge label="Đang công tác" tone="success" />
                       <Link to={`/doctors/${doc.id}`} className="public-section__link">
                         Xem lịch làm việc →
                       </Link>

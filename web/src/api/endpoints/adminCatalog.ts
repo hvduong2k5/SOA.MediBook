@@ -10,6 +10,7 @@ import {
   toSpecialty,
 } from '@/api/catalogMappers';
 import { generateUuid } from '@/lib/correlation';
+import { updatedAtHeaders } from '@/api/providerVersion';
 import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
   Branch,
@@ -47,7 +48,6 @@ export const adminCatalogApi = {
   async listHospitals(params?: { keyword?: string }): Promise<PaginatedResponse<Hospital>> {
     const res = await apiClient.get<PaginatedData<HospitalDto>>(
       `/api/v1/provider/hospitals${toQuery({
-        includeInactive: true,
         keyword: params?.keyword,
         page: 0,
         size: 100,
@@ -61,22 +61,28 @@ export const adminCatalogApi = {
     );
     return { ...res, data: toHospital(res.data) };
   },
-  createHospital(
+  async createHospital(
     body: { code: string; name: string; status?: 'ACTIVE' | 'INACTIVE' },
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<Hospital>> {
-    return apiClient.post<DataEnvelope<Hospital>>('/api/v1/provider/hospitals', body, {
+    const res = await apiClient.post<DataEnvelope<HospitalDto>>('/api/v1/provider/hospitals', {
+      hospitalCode: body.code, hospitalName: body.name, status: body.status,
+    }, {
       idempotencyKey,
     });
+    return { ...res, data: toHospital(res.data) };
   },
-  updateHospital(
+  async updateHospital(
     hospitalId: string,
-    body: Partial<{ code: string; name: string; status: 'ACTIVE' | 'INACTIVE' }>,
+    body: Partial<{ code: string; name: string; status: 'ACTIVE' | 'INACTIVE'; reason: string }>,
+    expectedUpdatedAt: string | undefined,
   ): Promise<DataEnvelope<Hospital>> {
-    return apiClient.patch<DataEnvelope<Hospital>>(
-      `/api/v1/provider/hospitals/${encodeURIComponent(hospitalId)}`,
-      body,
+    const res = await apiClient.patch<DataEnvelope<HospitalDto>>(
+      `/api/v2/provider/hospitals/${encodeURIComponent(hospitalId)}`,
+      { hospitalCode: body.code, hospitalName: body.name, status: body.status, reason: body.reason },
+      { headers: updatedAtHeaders(expectedUpdatedAt) },
     );
+    return { ...res, data: toHospital(res.data) };
   },
 
   // 5-8: Branches
@@ -86,7 +92,6 @@ export const adminCatalogApi = {
   }): Promise<PaginatedResponse<Branch>> {
     const res = await apiClient.get<PaginatedData<BranchDto>>(
       `/api/v1/provider/branches${toQuery({
-        includeInactive: true,
         hospitalId: params?.hospitalId,
         keyword: params?.keyword,
         page: 0,
@@ -101,7 +106,7 @@ export const adminCatalogApi = {
     );
     return { ...res, data: toBranch(res.data) };
   },
-  createBranch(
+  async createBranch(
     body: {
       hospitalId: string;
       code: string;
@@ -112,11 +117,15 @@ export const adminCatalogApi = {
     },
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<Branch>> {
-    return apiClient.post<DataEnvelope<Branch>>('/api/v1/provider/branches', body, {
+    const res = await apiClient.post<DataEnvelope<BranchDto>>('/api/v1/provider/branches', {
+      hospitalId: body.hospitalId, branchCode: body.code, branchName: body.name,
+      addressLine: body.address, phone: body.phone, status: body.status,
+    }, {
       idempotencyKey,
     });
+    return { ...res, data: toBranch(res.data) };
   },
-  updateBranch(
+  async updateBranch(
     branchId: string,
     body: Partial<{
       hospitalId: string;
@@ -125,25 +134,36 @@ export const adminCatalogApi = {
       address: string;
       phone: string;
       status: 'ACTIVE' | 'INACTIVE';
+      reason: string;
     }>,
+    expectedUpdatedAt: string | undefined,
   ): Promise<DataEnvelope<Branch>> {
-    return apiClient.patch<DataEnvelope<Branch>>(
-      `/api/v1/provider/branches/${encodeURIComponent(branchId)}`,
-      body,
+    const res = await apiClient.patch<DataEnvelope<BranchDto>>(
+      `/api/v2/provider/branches/${encodeURIComponent(branchId)}`,
+      { hospitalId: body.hospitalId, branchCode: body.code, branchName: body.name,
+        addressLine: body.address, phone: body.phone, status: body.status, reason: body.reason },
+      { headers: updatedAtHeaders(expectedUpdatedAt) },
     );
+    return { ...res, data: toBranch(res.data) };
   },
 
   // 9-12: Specialties
   async listSpecialties(params?: { keyword?: string }): Promise<PaginatedResponse<Specialty>> {
-    const res = await apiClient.get<PaginatedData<SpecialtyDto>>(
-      `/api/v1/provider/specialties${toQuery({
-        includeInactive: true,
-        keyword: params?.keyword,
-        page: 0,
-        size: 100,
-      })}`,
-    );
-    return mapCatalogPage(res, toSpecialty);
+    const groups = await Promise.all(['ACTIVE', 'INACTIVE'].map(async (status) => {
+      const items: Specialty[] = [];
+      let page = 0;
+      while (true) {
+        const res = await apiClient.get<PaginatedData<SpecialtyDto>>(
+          `/api/v1/provider/specialties${toQuery({ status, keyword: params?.keyword, page, size: 100 })}`,
+        );
+        const result = mapCatalogPage(res, toSpecialty);
+        items.push(...result.items);
+        if (!result.items.length || (page + 1) * result.pageSize >= result.total) return items;
+        page += 1;
+      }
+    }));
+    const items = [...new Map(groups.flat().map((item) => [item.id, item])).values()];
+    return { items, page: 1, pageSize: items.length, total: items.length };
   },
   async getSpecialty(specialtyId: string): Promise<DataEnvelope<Specialty>> {
     const res = await apiClient.get<DataEnvelope<SpecialtyDto>>(
@@ -151,22 +171,29 @@ export const adminCatalogApi = {
     );
     return { ...res, data: toSpecialty(res.data) };
   },
-  createSpecialty(
+  async createSpecialty(
     body: { code: string; name: string; description?: string; status?: 'ACTIVE' | 'INACTIVE' },
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<Specialty>> {
-    return apiClient.post<DataEnvelope<Specialty>>('/api/v1/provider/specialties', body, {
+    const res = await apiClient.post<DataEnvelope<SpecialtyDto>>('/api/v1/provider/specialties', {
+      specialtyCode: body.code, specialtyName: body.name, description: body.description, status: body.status,
+    }, {
       idempotencyKey,
     });
+    return { ...res, data: toSpecialty(res.data) };
   },
-  updateSpecialty(
+  async updateSpecialty(
     specialtyId: string,
-    body: Partial<{ code: string; name: string; description: string; status: 'ACTIVE' | 'INACTIVE' }>,
+    body: Partial<{ code: string; name: string; description: string; status: 'ACTIVE' | 'INACTIVE'; reason: string }>,
+    expectedUpdatedAt: string | undefined,
   ): Promise<DataEnvelope<Specialty>> {
-    return apiClient.patch<DataEnvelope<Specialty>>(
-      `/api/v1/provider/specialties/${encodeURIComponent(specialtyId)}`,
-      body,
+    const res = await apiClient.patch<DataEnvelope<SpecialtyDto>>(
+      `/api/v2/provider/specialties/${encodeURIComponent(specialtyId)}`,
+      { specialtyCode: body.code, specialtyName: body.name, description: body.description,
+        status: body.status, reason: body.reason },
+      { headers: updatedAtHeaders(expectedUpdatedAt) },
     );
+    return { ...res, data: toSpecialty(res.data) };
   },
 
   // 13-15: Rooms
@@ -176,7 +203,6 @@ export const adminCatalogApi = {
   }): Promise<PaginatedResponse<Room>> {
     const res = await apiClient.get<PaginatedData<RoomDto>>(
       `/api/v1/provider/rooms${toQuery({
-        includeInactive: true,
         branchId: params?.branchId,
         keyword: params?.keyword,
         page: 0,
@@ -200,7 +226,7 @@ export const adminCatalogApi = {
       idempotencyKey,
     });
   },
-  updateRoom(
+  async updateRoom(
     roomId: string,
     body: Partial<{
       branchId: string;
@@ -209,12 +235,16 @@ export const adminCatalogApi = {
       floorLabel: string;
       roomType: string;
       status: 'ACTIVE' | 'INACTIVE';
+      reason: string;
     }>,
+    expectedUpdatedAt: string | undefined,
   ): Promise<DataEnvelope<Room>> {
-    return apiClient.patch<DataEnvelope<Room>>(
-      `/api/v1/provider/rooms/${encodeURIComponent(roomId)}`,
+    const res = await apiClient.patch<DataEnvelope<RoomDto>>(
+      `/api/v2/provider/rooms/${encodeURIComponent(roomId)}`,
       body,
+      { headers: updatedAtHeaders(expectedUpdatedAt) },
     );
+    return { ...res, data: toRoom(res.data) };
   },
 
   // 16-20: Doctors & Doctor Specialties

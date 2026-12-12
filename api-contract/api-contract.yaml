@@ -5830,7 +5830,7 @@ paths:
     get:
       operationId: listHospitals
       summary: Liệt kê hospitals
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6004,7 +6004,7 @@ paths:
     get:
       operationId: getHospital
       summary: Lấy chi tiết hospital
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6080,6 +6080,7 @@ paths:
       x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
     patch:
       operationId: updateHospital
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use updateHospitalV2"
       summary: Cập nhật hospital
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -6180,6 +6181,7 @@ paths:
   /api/v1/provider/hospitals/{hospitalId}/status:
     patch:
       operationId: changeHospitalStatus
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use changeHospitalStatusV2"
       summary: Đổi trạng thái hospital
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -6281,7 +6283,7 @@ paths:
     get:
       operationId: listBranches
       summary: Liệt kê branches
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6327,6 +6329,27 @@ paths:
         schema:
           type: string
         description: ACTIVE/INACTIVE
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Tìm theo tên hoặc mã, không phân biệt chữ hoa thường.
+      - in: query
+        name: province
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Lọc theo tên tỉnh hoặc thành phố, không phân biệt chữ hoa thường.
+      - in: query
+        name: district
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Lọc theo tên quận hoặc huyện, không phân biệt chữ hoa thường.
       security: []
       responses:
         '200':
@@ -6462,7 +6485,7 @@ paths:
     get:
       operationId: getBranch
       summary: Lấy chi tiết branch
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6538,6 +6561,7 @@ paths:
       x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
     patch:
       operationId: updateBranch
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use updateBranchV2"
       summary: Cập nhật branch
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -6638,6 +6662,7 @@ paths:
   /api/v1/provider/branches/{branchId}/status:
     patch:
       operationId: changeBranchStatus
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use changeBranchStatusV2"
       summary: Đổi trạng thái branch
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -6739,7 +6764,7 @@ paths:
     get:
       operationId: listSpecialties
       summary: Liệt kê specialties
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6919,7 +6944,7 @@ paths:
     get:
       operationId: getSpecialty
       summary: Lấy chi tiết specialty
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -6995,6 +7020,7 @@ paths:
       x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
     patch:
       operationId: updateSpecialty
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use updateSpecialtyV2"
       summary: Cập nhật specialty
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -7095,6 +7121,7 @@ paths:
   /api/v1/provider/specialties/{specialtyId}/status:
     patch:
       operationId: changeSpecialtyStatus
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use changeSpecialtyStatusV2"
       summary: Đổi trạng thái specialty
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -7196,7 +7223,7 @@ paths:
     get:
       operationId: listRooms
       summary: Liệt kê rooms
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7377,7 +7404,7 @@ paths:
     get:
       operationId: getRoom
       summary: Lấy chi tiết room
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7453,6 +7480,7 @@ paths:
       x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
     patch:
       operationId: updateRoom
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use updateRoomV2"
       summary: Cập nhật room
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -7553,6 +7581,7 @@ paths:
   /api/v1/provider/rooms/{roomId}/status:
     patch:
       operationId: changeRoomStatus
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use changeRoomStatusV2"
       summary: Đổi trạng thái room
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -7654,7 +7683,7 @@ paths:
     get:
       operationId: listDoctors
       summary: Liệt kê doctors
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -7848,7 +7877,7 @@ paths:
     get:
       operationId: getDoctor
       summary: Lấy chi tiết doctor
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8123,7 +8152,7 @@ paths:
     get:
       operationId: listDoctorSpecialties
       summary: Liệt kê chuyên khoa của bác sĩ
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8768,7 +8797,7 @@ paths:
     get:
       operationId: listMedicalServices
       summary: Liệt kê medical-services
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -8820,6 +8849,19 @@ paths:
         schema:
           type: string
         description: ACTIVE/INACTIVE
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description: Tìm theo tên hoặc mã, không phân biệt chữ hoa thường.
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+        description: Lọc theo mã định danh chi nhánh.
       security: []
       responses:
         '200':
@@ -8955,7 +8997,7 @@ paths:
     get:
       operationId: getMedicalService
       summary: Lấy chi tiết medical-service
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope. Nguồn lực toàn hệ thống chỉ mở private view cho catalog.manage/GLOBAL; token BRANCH đọc public view ACTIVE như Guest.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -9230,7 +9272,7 @@ paths:
     get:
       operationId: listServicePrices
       summary: Liệt kê service-prices
-      description: Chỉ trả giá niêm yết có hiệu lực tại thời điểm truy vấn; không trả cấu hình giá nội bộ hoặc giá chưa hiệu lực.
+      description: Giá công khai có hiệu lực tại effectiveOn hoặc ngày hiện tại theo Asia/Ho_Chi_Minh. Khi lọc chi nhánh, ưu tiên giá riêng đang hiệu lực và dùng giá mặc định nếu không có. Bỏ lọc chi nhánh để xem giá mặc định. Quản trị viên đọc các kỳ giá theo scope và lọc chính xác theo branchId khi có.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -9277,6 +9319,12 @@ paths:
           type: string
           format: date
         description: Giá có hiệu lực tại ngày
+      - in: query
+        name: branchId
+        schema:
+          type: string
+          format: uuid
+        description: Lọc theo mã định danh chi nhánh.
       security: []
       responses:
         '200':
@@ -9412,7 +9460,7 @@ paths:
     get:
       operationId: getServicePrice
       summary: Lấy chi tiết service-price
-      description: Chỉ trả giá niêm yết có hiệu lực tại thời điểm truy vấn; không trả cấu hình giá nội bộ hoặc giá chưa hiệu lực.
+      description: Giá công khai chỉ hiển thị khi đang có hiệu lực theo ngày Asia/Ho_Chi_Minh. Quản trị viên đọc giá trong scope được cấp.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -9669,7 +9717,7 @@ paths:
     get:
       operationId: listWorkShifts
       summary: Liệt kê work-shifts
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -9850,7 +9898,7 @@ paths:
     get:
       operationId: getWorkShift
       summary: Lấy chi tiết work-shift
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Danh mục công khai chỉ trả bản ghi ACTIVE. Quản trị viên đọc theo quyền và scope.'
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -10407,6 +10455,7 @@ paths:
       x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
     patch:
       operationId: updateDoctorSchedule
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use updateDoctorScheduleV2"
       summary: Cập nhật doctor-schedule
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -10509,6 +10558,7 @@ paths:
   /api/v1/provider/doctor-schedules/{scheduleId}/publish:
     post:
       operationId: publishDoctorSchedule
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use publishDoctorScheduleV2"
       summary: Công bố lịch làm việc bác sĩ
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -10605,6 +10655,7 @@ paths:
   /api/v1/provider/doctor-schedules/{scheduleId}/cancel:
     post:
       operationId: cancelDoctorSchedule
+      x-legacy-cutover: "PROVIDER_ALLOW_LEGACY_WRITES=false: 409 PROVIDER_V2_REQUIRED; use cancelDoctorScheduleV2"
       summary: Hủy lịch làm việc đã tạo
       description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
@@ -11113,7 +11164,7 @@ paths:
     post:
       operationId: decideDoctorLeave
       summary: Duyệt hoặc từ chối nghỉ phép
-      description: 'Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: Khi duyệt nghỉ, trả affectedScheduleIds của các lịch đã công bố bị hủy do giao với khoảng nghỉ. Các phần còn lại được tạo lịch thay thế và đồng bộ qua event.
       tags:
       - Hospital resources
       x-owner-service: Provider / Resource Service
@@ -19084,6 +19135,1565 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/provider/credentials:
+    get:
+      operationId: listCredentials
+      summary: Liệt kê chứng chỉ trong quyền sở hữu
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.read.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 200 data=[]
+      parameters:
+        - &a12
+          in: query
+          name: page
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - &a13
+          in: query
+          name: size
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: doctorId
+          required: false
+          schema: &a10
+            type: string
+            format: uuid
+        - in: query
+          name: verificationStatus
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - VERIFIED
+              - REJECTED
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedCredential"
+        "400": &a1
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401": &a2
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403": &a3
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404": &a4
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409": &a5
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422": &a6
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429": &a7
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500": &a8
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503": &a9
+          description: Lỗi cú pháp, quyền, scope, trạng thái hoặc dependency theo README Provider.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+    post:
+      operationId: createCredential
+      summary: Nộp chứng chỉ mới
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.update.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: true
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderIdempotencyKey"
+      responses:
+        "201":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCredentialRequest"
+  /api/v1/provider/credentials/{credentialId}:
+    get:
+      operationId: getCredential
+      summary: Đọc chứng chỉ riêng tư
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.read.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - &a11
+          in: path
+          name: credentialId
+          required: true
+          schema: *a10
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+    patch:
+      operationId: updateCredential
+      summary: Sửa metadata, đưa chứng chỉ về PENDING
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Sửa metadata gỡ tài liệu hiện hành (activeDocumentId=null); cần upload và hoàn tất tài liệu mới trước khi duyệt VERIFIED. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.update.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchCredentialRequest"
+  /api/v1/provider/credentials/{credentialId}/verify:
+    post:
+      operationId: verifyCredential
+      summary: Admin duyệt hoặc từ chối chứng chỉ
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - doctor.manage
+      x-data-scope: GLOBAL
+      x-idempotency-required: true
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+        - $ref: "#/components/parameters/ProviderIdempotencyKey"
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyCredentialRequest"
+  /api/v1/provider/credentials/{credentialId}/verifications:
+    get:
+      operationId: listCredentialVerifications
+      summary: Đọc lịch sử quyết định xác minh
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.read.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 200 data=[]
+      parameters:
+        - *a11
+        - *a12
+        - *a13
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PagedCredentialVerification"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+  /api/v1/provider/credentials/{credentialId}/document-uploads:
+    post:
+      operationId: createCredentialDocumentUpload
+      summary: Xin URL upload riêng tư trong 5 phút
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.update.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: true
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+        - $ref: "#/components/parameters/ProviderIdempotencyKey"
+      responses:
+        "201":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialDocumentUploadEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CredentialDocumentUploadRequest"
+  /api/v1/provider/credentials/{credentialId}/documents/{documentId}/complete:
+    post:
+      operationId: completeCredentialDocument
+      summary: Kiểm tra và gắn version tài liệu đã upload
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.update.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: true
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+        - in: path
+          name: documentId
+          required: true
+          schema: *a10
+        - $ref: "#/components/parameters/ProviderIdempotencyKey"
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteCredentialDocumentRequest"
+  /api/v1/provider/credentials/{credentialId}/documents/{documentId}/download:
+    get:
+      operationId: getCredentialDocumentDownload
+      summary: Cấp URL tải đúng version tài liệu, thời hạn 60 giây
+      description: Chứng chỉ hành nghề riêng tư. Admin doctor.manage/GLOBAL hoặc chủ sở hữu SELF theo permission tương ứng; BRANCH/ASSIGNED không được đọc. Xác minh chỉ admin GLOBAL, không tự duyệt. Audit không chứa số chứng chỉ hoặc signed URL. Xem ADR 0002-provider-professional-credentials.
+      tags:
+        - Hospital resources
+      security:
+        - bearerAuth: []
+      x-owner-service: Provider / Resource Service
+      x-any-of-permissions:
+        - doctor.manage
+        - doctor.profile.read.self
+      x-data-scope: GLOBAL/SELF
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - *a11
+        - in: path
+          name: documentId
+          required: true
+          schema: *a10
+      responses:
+        "200":
+          description: Thành công; response Cache-Control no-store.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialDocumentDownloadEnvelope"
+        "400": *a1
+        "401": *a2
+        "403": *a3
+        "404": *a4
+        "409": *a5
+        "422": *a6
+        "429": *a7
+        "500": *a8
+        "503": *a9
+  /api/v2/provider/hospitals/{hospitalId}:
+    patch:
+      operationId: updateHospitalV2
+      summary: "Cập nhật hospital (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - catalog.manage
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredUpdatedAt"
+        - in: path
+          name: hospitalId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh hospitalId.
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchHospitalsRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Hospitals"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: updateHospital
+  /api/v2/provider/hospitals/{hospitalId}/status:
+    patch:
+      operationId: changeHospitalStatusV2
+      summary: "Đổi trạng thái hospital (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - catalog.manage
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredUpdatedAt"
+        - in: path
+          name: hospitalId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh hospitalId.
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderCatalogStatusChangeRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Hospitals"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: changeHospitalStatus
+  /api/v2/provider/branches/{branchId}:
+    patch:
+      operationId: updateBranchV2
+      summary: "Cập nhật branch (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - catalog.manage
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredUpdatedAt"
+        - in: path
+          name: branchId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh branchId.
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchBranchesRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Branches"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: updateBranch
+  /api/v2/provider/branches/{branchId}/status:
+    patch:
+      operationId: changeBranchStatusV2
+      summary: "Đổi trạng thái branch (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - catalog.manage
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredUpdatedAt"
+        - in: path
+          name: branchId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh branchId.
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderCatalogStatusChangeRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Branches"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: changeBranchStatus
+  /api/v2/provider/specialties/{specialtyId}:
+    patch:
+      operationId: updateSpecialtyV2
+      summary: "Cập nhật specialty (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - catalog.manage
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredUpdatedAt"
+        - in: path
+          name: specialtyId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh specialtyId.
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchSpecialtiesRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Specialties"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: updateSpecialty
+  /api/v2/provider/specialties/{specialtyId}/status:
+    patch:
+      operationId: changeSpecialtyStatusV2
+      summary: "Đổi trạng thái specialty (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - catalog.manage
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredUpdatedAt"
+        - in: path
+          name: specialtyId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh specialtyId.
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderCatalogStatusChangeRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Specialties"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: changeSpecialtyStatus
+  /api/v2/provider/rooms/{roomId}:
+    patch:
+      operationId: updateRoomV2
+      summary: "Cập nhật room (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - catalog.manage
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredUpdatedAt"
+        - in: path
+          name: roomId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh roomId.
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchRoomsRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Rooms"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: updateRoom
+  /api/v2/provider/rooms/{roomId}/status:
+    patch:
+      operationId: changeRoomStatusV2
+      summary: "Đổi trạng thái room (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions:
+        - catalog.manage
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredUpdatedAt"
+        - in: path
+          name: roomId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh roomId.
+      x-permission-logic: ALL
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderCatalogStatusChangeRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Rooms"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: changeRoomStatus
+  /api/v2/provider/doctor-schedules/{doctorScheduleId}:
+    patch:
+      operationId: updateDoctorScheduleV2
+      summary: "Cập nhật doctor-schedule (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions: []
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 resource not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredScheduleVersion"
+        - in: path
+          name: doctorScheduleId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh doctorScheduleId.
+      x-any-of-permissions:
+        - doctor.schedule.manage.self
+        - doctor.schedule.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchDoctorSchedulesRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DoctorSchedules"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: updateDoctorSchedule
+  /api/v2/provider/doctor-schedules/{scheduleId}/publish:
+    post:
+      operationId: publishDoctorScheduleV2
+      summary: "Công bố lịch làm việc bác sĩ (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions: []
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 schedule not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredScheduleVersion"
+        - in: path
+          name: scheduleId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh scheduleId.
+      x-any-of-permissions:
+        - doctor.schedule.manage.self
+        - doctor.schedule.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DoctorSchedules"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: publishDoctorSchedule
+  /api/v2/provider/doctor-schedules/{scheduleId}/cancel:
+    post:
+      operationId: cancelDoctorScheduleV2
+      summary: "Hủy lịch làm việc đã tạo (v2: phiên bản bắt buộc)"
+      description: |-
+        Owner: Provider / Resource Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.
+        V2 yêu cầu phiên bản đã đọc từ GET v1. Thiếu/sai header trả 400; phiên bản cũ trả 409, không ghi DB/audit/outbox. Không tự retry bằng phiên bản mới. V1 tiếp tục giữ tương thích.
+      tags:
+        - Hospital resources
+      x-owner-service: Provider / Resource Service
+      x-required-permissions: []
+      x-data-scope: REQUIRED
+      x-idempotency-required: false
+      x-empty-state: 404 schedule not found
+      parameters:
+        - $ref: "#/components/parameters/ProviderRequiredScheduleVersion"
+        - in: path
+          name: scheduleId
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: ID định danh scheduleId.
+      x-any-of-permissions:
+        - doctor.schedule.manage.self
+        - doctor.schedule.manage.all
+      x-permission-logic: ANY
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProviderReasonRequest"
+      responses:
+        "200":
+          description: Thành công.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - data
+                properties:
+                  data:
+                    $ref: "#/components/schemas/DoctorSchedules"
+                  requestId:
+                    type: string
+        "400":
+          description: Yêu cầu sai cú pháp, query hoặc path parameter.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "401":
+          description: Thiếu hoặc token không hợp lệ/hết hạn.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "403":
+          description: Đã xác thực nhưng thiếu permission hoặc không nằm trong data scope.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "404":
+          description: Không tìm thấy resource hoặc resource không được phép tiết lộ.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "409":
+          description: Trùng dữ liệu, idempotency conflict hoặc trạng thái nghiệp vụ không cho phép.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "422":
+          description: Dữ liệu hợp lệ về cú pháp nhưng vi phạm validation/business rule.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "429":
+          description: Vượt rate limit; có thể kèm Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "500":
+          description: Lỗi không dự kiến trong service.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+        "503":
+          description: Service hoặc dependency tạm thời không khả dụng.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProviderErrorEnvelope"
+      x-public-projection: Theo DTO public; field IAM và actor chỉ trả khi có quyền phù hợp.
+      x-provider-action: cancelDoctorSchedule
 components:
   securitySchemes:
     bearerAuth:
@@ -19116,6 +20726,22 @@ components:
       required: true
       description: UUID dùng để replay an toàn cùng một mutation của principal/operation.
       schema: { type: string, minLength: 1, maxLength: 128 }
+    ProviderRequiredUpdatedAt:
+      in: header
+      name: X-Expected-Updated-At
+      required: true
+      description: updatedAt của bản ghi đã đọc. Trả 409 khi bản ghi đã thay đổi.
+      schema:
+        type: string
+        format: date-time
+    ProviderRequiredScheduleVersion:
+      in: header
+      name: X-Expected-Schedule-Version
+      required: true
+      description: scheduleVersion của lịch đã đọc. Trả 409 khi phiên bản đã thay đổi.
+      schema:
+        type: string
+        pattern: ^[1-9][0-9]{0,9}$
     ProviderExpectedUpdatedAt:
       in: header
       name: X-Expected-Updated-At
@@ -21315,19 +22941,294 @@ components:
     Credential:
       type: object
       additionalProperties: false
-      description: Schema nội bộ cho bảng credentials theo issue #17/#18; chưa có API quản lý hoặc xác minh chứng chỉ và không nằm trong 67 operation Provider. Danh mục công khai không trả thông tin này.
-      required: [credentialId, doctorId, credentialType, credentialNumber, issuer, issuedAt, verificationStatus]
       properties:
-        credentialId: { type: string, format: uuid }
-        doctorId: { type: string, format: uuid }
-        credentialType: { type: string, maxLength: 80 }
-        credentialNumber: { type: string, maxLength: 100 }
-        issuer: { type: string, maxLength: 200 }
-        issuedAt: { type: string, format: date }
-        expiresAt: { type: string, format: date }
-        verificationStatus: { type: string, enum: [PENDING, VERIFIED, REJECTED] }
-        verifiedByUserId: { type: string, format: uuid }
-        verifiedAt: { type: string, format: date-time }
+        credentialId: &a1
+          type: string
+          format: uuid
+        doctorId: *a1
+        credentialType: &a5
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: \S
+        credentialNumber: &a6
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: \S
+        issuer: &a7
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+        issuedAt: &a8
+          type: string
+          format: date
+        expiresAt: &a9
+          type:
+            - string
+            - "null"
+          format: date
+        verificationStatus:
+          type: string
+          enum:
+            - PENDING
+            - VERIFIED
+            - REJECTED
+        verifiedByUserId: &a2
+          type:
+            - string
+            - "null"
+          format: uuid
+        verifiedAt:
+          type:
+            - string
+            - "null"
+          format: date-time
+        credentialVersion: &a4
+          type: integer
+          minimum: 1
+        activeDocumentId: *a2
+        createdAt: &a3
+          type: string
+          format: date-time
+        updatedAt: *a3
+      required:
+        - credentialId
+        - doctorId
+        - credentialType
+        - credentialNumber
+        - issuer
+        - issuedAt
+        - expiresAt
+        - verificationStatus
+        - verifiedByUserId
+        - verifiedAt
+        - credentialVersion
+        - activeDocumentId
+        - createdAt
+        - updatedAt
+      description: Chứng chỉ hành nghề riêng tư; chỉ chủ sở hữu có permission SELF hoặc admin doctor.manage/GLOBAL được đọc. Public Doctor DTO không chứa chứng chỉ.
+    CredentialVerification:
+      type: object
+      additionalProperties: false
+      properties:
+        verificationId: *a1
+        credentialId: *a1
+        credentialVersion: *a4
+        decision:
+          type: string
+          enum:
+            - VERIFIED
+            - REJECTED
+        reviewedByUserId: *a1
+        reviewedAt: *a3
+        reason: &a10
+          type: string
+          minLength: 3
+          maxLength: 1000
+          pattern: \S
+        documentId: *a2
+      required:
+        - verificationId
+        - credentialId
+        - credentialVersion
+        - decision
+        - reviewedByUserId
+        - reviewedAt
+        - reason
+        - documentId
+    CreateCredentialRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        doctorId: *a1
+        credentialType: *a5
+        credentialNumber: *a6
+        issuer: *a7
+        issuedAt: *a8
+        expiresAt: *a9
+      required:
+        - doctorId
+        - credentialType
+        - credentialNumber
+        - issuer
+        - issuedAt
+    PatchCredentialRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        credentialType: *a5
+        credentialNumber: *a6
+        issuer: *a7
+        issuedAt: *a8
+        expiresAt: *a9
+        expectedVersion: *a4
+        reason: *a10
+      required:
+        - expectedVersion
+        - reason
+      anyOf:
+        - required:
+            - credentialType
+        - required:
+            - credentialNumber
+        - required:
+            - issuer
+        - required:
+            - issuedAt
+        - required:
+            - expiresAt
+    VerifyCredentialRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        decision:
+          type: string
+          enum:
+            - VERIFIED
+            - REJECTED
+        expectedVersion: *a4
+        reason: *a10
+      required:
+        - decision
+        - expectedVersion
+        - reason
+    CredentialDocumentUploadRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        expectedVersion: *a4
+        fileName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: \S
+        contentType:
+          type: string
+          enum:
+            - application/pdf
+            - image/jpeg
+            - image/png
+        fileSize:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+        sha256:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      required:
+        - expectedVersion
+        - fileName
+        - contentType
+        - fileSize
+        - sha256
+    CompleteCredentialDocumentRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        expectedVersion: *a4
+      required:
+        - expectedVersion
+    CredentialDocumentUpload:
+      type: object
+      additionalProperties: false
+      properties:
+        documentId: *a1
+        uploadUrl:
+          type: string
+          format: uri
+        expiresAt: *a3
+        requiredHeaders:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+        - documentId
+        - uploadUrl
+        - expiresAt
+        - requiredHeaders
+    CredentialDocumentDownload:
+      type: object
+      additionalProperties: false
+      properties:
+        downloadUrl:
+          type: string
+          format: uri
+        expiresAt: *a3
+      required:
+        - downloadUrl
+        - expiresAt
+    CredentialEnvelope:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/Credential"
+        requestId:
+          type: string
+      required:
+        - data
+        - requestId
+    CredentialVerificationEnvelope:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/CredentialVerification"
+        requestId:
+          type: string
+      required:
+        - data
+        - requestId
+    CredentialDocumentUploadEnvelope:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/CredentialDocumentUpload"
+        requestId:
+          type: string
+      required:
+        - data
+        - requestId
+    CredentialDocumentDownloadEnvelope:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/CredentialDocumentDownload"
+        requestId:
+          type: string
+      required:
+        - data
+        - requestId
+    PagedCredential:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Credential"
+        meta:
+          $ref: "#/components/schemas/PageMeta"
+      required:
+        - data
+        - meta
+    PagedCredentialVerification:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/CredentialVerification"
+        meta:
+          $ref: "#/components/schemas/PageMeta"
+      required:
+        - data
+        - meta
     Doctors:
       type: object
       additionalProperties: false
@@ -21469,6 +23370,13 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Chi nhánh phục vụ, dành cho quản trị. Mảng rỗng áp dụng toàn hệ thống.
         medicalServiceId:
           type: string
           format: uuid
@@ -21519,6 +23427,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchId:
+          type: string
+          format: uuid
+          description: Giá riêng của chi nhánh. Bỏ trống để áp dụng giá mặc định toàn hệ thống.
         servicePriceId:
           type: string
           format: uuid
@@ -21675,6 +23587,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        affectedScheduleIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Lịch gốc bị hủy khi duyệt nghỉ, có trong response quyết định.
         leaveId:
           type: string
           format: uuid
@@ -22549,6 +24467,13 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Danh sách thay thế toàn bộ chi nhánh phục vụ. Mảng rỗng áp dụng toàn hệ thống.
         serviceCode:
           type: string
           maxLength: 50
@@ -22585,6 +24510,13 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        branchIds:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+          description: Danh sách thay thế toàn bộ chi nhánh phục vụ. Mảng rỗng áp dụng toàn hệ thống.
         serviceCode:
           type: string
           maxLength: 50
@@ -22617,6 +24549,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        branchId:
+          type: string
+          format: uuid
+          description: Giá riêng của chi nhánh. Bỏ trống để áp dụng giá mặc định toàn hệ thống.
         medicalServiceId:
           type: string
           format: uuid

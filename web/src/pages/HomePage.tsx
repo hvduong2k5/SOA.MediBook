@@ -54,8 +54,6 @@ export function HomePage() {
   );
   const activeBranches = (branchesQuery.data?.items ?? []).filter((b) => b.status === 'ACTIVE');
   const mainHospital = hospitalsQuery.data?.items?.[0];
-  const branchNameOf = (branchId?: string) =>
-    activeBranches.find((branch) => branch.id === branchId)?.name;
 
   return (
     <PublicLayout>
@@ -211,22 +209,11 @@ export function HomePage() {
                     <div className="public-card__heading-text">
                       <h3 className="public-card__title">{doc.fullName}</h3>
                       <p className="public-card__code">{doc.title ?? 'Bác sĩ'}</p>
-                      <StatusBadge
-                        label={doc.operationalStatus === 'AVAILABLE' ? 'Sẵn sàng' : 'Đang khám'}
-                        tone={doc.operationalStatus === 'AVAILABLE' ? 'success' : 'warning'}
-                      />
+                      <StatusBadge label="Đang công tác" tone="success" />
                     </div>
                   </div>
                   <p className="public-card__desc">
                     {doc.bio ?? 'Khám và tư vấn chuyên khoa.'}
-                  </p>
-                  <p className="public-card__meta">
-                    {[
-                      doc.experienceYears ? `${doc.experienceYears} năm kinh nghiệm` : null,
-                      branchNameOf(doc.branchIds?.[0]),
-                    ]
-                      .filter(Boolean)
-                      .join(' • ') || 'Lịch khám cập nhật trực tuyến'}
                   </p>
                 </div>
                 <div className="public-card__actions">

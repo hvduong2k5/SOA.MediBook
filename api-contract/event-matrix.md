@@ -16,6 +16,8 @@
 
 ## 2. Danh sách sự kiện toàn hệ thống
 
+Provider bổ sung `provider.doctor.credential.verified.v1` khi admin duyệt VERIFIED một revision chứng chỉ. Chỉ có doctorId, credentialId, credentialVersion, verificationId; không chứa số chứng chỉ, userId, tài liệu hoặc signed URL. Lịch sử, trạng thái, audit và outbox commit cùng transaction; retry/DLQ giữ eventId. Đây là event publish-only cho luồng chứng chỉ, chưa bật consumer/cấp quyền nhận lịch trong v1 theo [ADR chứng chỉ](../docs/adr/0002-provider-professional-credentials.md). Nếu dùng ngoài DB, hạ tầng phải bind queue trước; chưa có consumer thì event có thể chờ retry/DLQ, không được coi là đã cấp quyền ở Scheduling/IAM.
+
 | # | Event / Routing key | Publisher (nguồn chuẩn) | Consumer / Queue | Trigger phát | Mục đích xử lý | Idempotency key |
 |---:|---|---|---|---|---|---|
 | 1 | `consumer.patient.profile.created.v1` | Consumer Service | Reminder & Notification Service<br>`q.notification.patient-profile-created` | Hồ sơ bệnh nhân được tạo và liên kết thành công với tài khoản IAM. | Gửi thông báo chào mừng/xác nhận hồ sơ nếu chính sách bật; không gửi dữ liệu hồ sơ nhạy cảm. | eventId; consumer lưu inbox/processed event trước khi ACK. |
@@ -44,6 +46,7 @@
 2. Outbox Publisher đọc các dòng chưa publish, gửi message tới RabbitMQ với publisher confirms.
 3. Chỉ đánh dấu `published_at` sau khi broker xác nhận đã nhận message.
 4. Nếu broker lỗi, bản ghi outbox được giữ lại để retry; không rollback giao dịch nghiệp vụ đã commit.
+   Provider thử lại sau 5 giây, 30 giây và 5 phút. Nếu cả ba lần thất bại, worker chuyển cùng event sang `dlq.provider.outbox` và chỉ đánh dấu dead-letter sau broker confirm.
 5. Các SQL bootstrap hiện tại chưa có bảng `outbox_events` ở mọi service. Cần bổ sung migration cho các service phát event (Consumer, Provider, Scheduling & Queue, Clinical; Identity chỉ khi có event nghiệp vụ riêng).
 
 ### 3.2 Envelope chuẩn

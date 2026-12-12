@@ -238,7 +238,7 @@ describe('DoctorSchedulesPage (#68)', () => {
         return HttpResponse.json({ data: { ...fixedSchedule(), scheduleId: createdId } }, { status: 201 });
       }),
       http.post(
-        `${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/${createdId}/publish`,
+        `${env.VITE_API_BASE_URL}/api/v2/provider/doctor-schedules/${createdId}/publish`,
         () => {
           calls.push(`publish:${createdId}`);
           return HttpResponse.json({ data: { ...fixedSchedule(), scheduleId: createdId, status: 'PUBLISHED' } });
@@ -265,7 +265,7 @@ describe('DoctorSchedulesPage (#68)', () => {
         }),
       ),
       http.post(
-        `${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/:id/cancel`,
+        `${env.VITE_API_BASE_URL}/api/v2/provider/doctor-schedules/:id/cancel`,
         async ({ request, params }) => {
           cancelBody = (await request.json()) as { reason?: string };
           cancelled = true;
@@ -358,7 +358,7 @@ describe('DoctorSchedulesPage (#68)', () => {
         HttpResponse.json({ items: [schedule], page: 1, pageSize: 100, total: 1 }),
       ),
       http.patch(
-        `${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules/:id`,
+        `${env.VITE_API_BASE_URL}/api/v2/provider/doctor-schedules/:id`,
         async ({ request }) => {
           patchBody = (await request.json()) as Record<string, unknown>;
           return HttpResponse.json({ data: { ...schedule, ...patchBody } });
