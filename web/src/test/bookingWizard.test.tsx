@@ -45,6 +45,50 @@ function renderWizard(initialEntry = '/patient/book') {
 }
 
 describe('BookAppointmentPage wizard (#58)', () => {
+  it.each([false, true])(
+    'keeps secondary-specialty slots available on a doctor link (explicit specialty: %s)',
+    async (explicitSpecialty) => {
+      const doctorId = '40000000-0000-4000-8000-000000000001';
+      const primary = '30000000-0000-4000-8000-000000000001';
+      const secondary = '30000000-0000-4000-8000-000000000002';
+      const branchId = '20000000-0000-4000-8000-000000000001';
+      const date = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      const requestedSpecialties: Array<string | null> = [];
+      server.use(
+        http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctors/${doctorId}/specialties`, () =>
+          HttpResponse.json({
+            data: [
+              { doctorId, specialtyId: primary, isPrimary: true },
+              { doctorId, specialtyId: secondary, isPrimary: false },
+            ],
+            meta: { page: 0, size: 2, totalElements: 2, totalPages: 1 },
+          }),
+        ),
+        http.get(`${env.VITE_API_BASE_URL}/api/v1/slots/availability`, ({ request }) => {
+          const specialty = new URL(request.url).searchParams.get('specialtyId');
+          requestedSpecialties.push(specialty);
+          const data = !specialty || specialty === secondary ? [{
+            date, branchId, doctorId, specialtyId: secondary,
+            slots: [{
+              slotId: 'secondary-slot', startsAt: `${date}T01:00:00Z`,
+              endsAt: `${date}T01:30:00Z`, remainingCapacity: 1,
+            }],
+          }] : [];
+          return HttpResponse.json({
+            data, meta: { page: 0, size: 100, totalElements: data.length, totalPages: data.length ? 1 : 0 },
+          });
+        }),
+      );
+      const query = new URLSearchParams({ doctorId, date });
+      if (explicitSpecialty) query.set('specialtyId', secondary);
+      renderWizard(`/patient/book?${query}`);
+      expect(await screen.findByRole('radio', { name: /08:00 – 08:30/ })).toBeInTheDocument();
+      expect(requestedSpecialties.length).toBeGreaterThan(0);
+      expect(requestedSpecialties.every((id) => id === (explicitSpecialty ? secondary : null))).toBe(true);
+      expect(screen.queryByText('Không có khung giờ trống trong ngày này')).not.toBeInTheDocument();
+    },
+  );
+
   it('completes end-to-end booking with Idempotency-Key and prevents double submit', async () => {
     const user = userEvent.setup();
     let convertCalls = 0;

@@ -1,5 +1,7 @@
 import { apiClient } from '@/api/client';
-import type { DataEnvelope, PaginatedResponse } from '@/types/common';
+import { normalizePage } from '@/api/pagination';
+import { scheduleVersionHeaders } from '@/api/providerVersion';
+import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
   CreateDoctorLeaveRequest,
   CreateDoctorScheduleRequest,
@@ -27,7 +29,7 @@ function toQuery(params?: Record<string, string | number | undefined>): string {
 }
 
 export const providerApi = {
-  listSchedules(params?: {
+  async listSchedules(params?: {
     doctorId?: string;
     branchId?: string;
     from?: string;
@@ -36,7 +38,7 @@ export const providerApi = {
     page?: number;
     size?: number;
   }): Promise<PaginatedResponse<DoctorSchedule>> {
-    return apiClient.get<PaginatedResponse<DoctorSchedule>>(
+    const res = await apiClient.get<PaginatedData<DoctorSchedule> | PaginatedResponse<DoctorSchedule>>(
       `/api/v1/provider/doctor-schedules${toQuery({
         doctorId: params?.doctorId,
         branchId: params?.branchId,
@@ -47,6 +49,7 @@ export const providerApi = {
         size: params?.size ?? 100,
       })}`,
     );
+    return 'data' in res ? normalizePage(res) : res;
   },
 
   getSchedule(scheduleId: string): Promise<DataEnvelope<DoctorSchedule>> {
@@ -69,23 +72,28 @@ export const providerApi = {
   updateSchedule(
     scheduleId: string,
     body: PatchDoctorScheduleRequest,
+    expectedVersion: number | undefined,
   ): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.patch<DataEnvelope<DoctorSchedule>>(
-      `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}`,
+      `/api/v2/provider/doctor-schedules/${encodeURIComponent(scheduleId)}`,
       body,
+      { headers: scheduleVersionHeaders(expectedVersion) },
     );
   },
 
-  publishSchedule(scheduleId: string): Promise<DataEnvelope<DoctorSchedule>> {
+  publishSchedule(scheduleId: string, expectedVersion: number | undefined): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.post<DataEnvelope<DoctorSchedule>>(
-      `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/publish`,
+      `/api/v2/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/publish`,
+      undefined,
+      { headers: scheduleVersionHeaders(expectedVersion) },
     );
   },
 
-  cancelSchedule(scheduleId: string, reason: string): Promise<DataEnvelope<DoctorSchedule>> {
+  cancelSchedule(scheduleId: string, reason: string, expectedVersion: number | undefined): Promise<DataEnvelope<DoctorSchedule>> {
     return apiClient.post<DataEnvelope<DoctorSchedule>>(
-      `/api/v1/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/cancel`,
+      `/api/v2/provider/doctor-schedules/${encodeURIComponent(scheduleId)}/cancel`,
       { reason },
+      { headers: scheduleVersionHeaders(expectedVersion) },
     );
   },
 

@@ -91,6 +91,8 @@ channels:
       - q.scheduling.doctor-schedule-changed
     x-delivery-guarantee: at-least-once
     x-idempotency: eventId + scheduleId + scheduleVersion.
+    x-publisher-retry-delays-seconds: [5, 30, 300]
+    x-publisher-dead-letter-queue: dlq.provider.outbox
     subscribe:
       operationId: consumeDoctorScheduleChanged
       summary: Consume provider.doctor.schedule.changed.v1
@@ -717,6 +719,35 @@ channels:
       bindings:
         amqp:
           ack: true
+  provider.doctor.credential.verified.v1:
+    description: Provider ghi cùng transaction khi quyết định VERIFIED. Event thông báo, không tự cấp quyền trong IAM/Scheduling; consumer/policy gate v1 chưa được bật theo ADR 0002.
+    bindings:
+      amqp:
+        is: routingKey
+        exchange:
+          name: clinic.events
+          type: topic
+          durable: true
+          autoDelete: false
+          vhost: /
+    publish:
+      operationId: publishDoctorCredentialVerified
+      message:
+        $ref: "#/components/messages/DoctorCredentialVerified"
+      bindings:
+        amqp:
+          deliveryMode: 2
+          mandatory: true
+    x-producer-service: Provider / Resource Service
+    x-consumer-services: []
+    x-consumer-queues: []
+    x-delivery-guarantee: at-least-once
+    x-idempotency: eventId + credentialId + credentialVersion
+    x-publisher-retry-delays-seconds:
+      - 5
+      - 30
+      - 300
+    x-publisher-dead-letter-queue: dlq.provider.outbox
 components:
   securitySchemes:
     rabbitmqUserPassword:
@@ -1451,6 +1482,13 @@ components:
             doctorId: 00000000-0000-4000-8000-000000000010
             recommendedDate: '2026-11-21'
             reminderAt: '2026-11-21T09:00:00Z'
+    DoctorCredentialVerified:
+      name: DoctorCredentialVerified
+      title: provider.doctor.credential.verified.v1
+      summary: Admin đã xác minh một revision chứng chỉ hành nghề; không chứa số chứng chỉ hoặc tài liệu.
+      contentType: application/json
+      payload:
+        $ref: "#/components/schemas/DoctorCredentialVerifiedEvent"
   schemas:
     EventEnvelopeBase:
       type: object
@@ -2670,3 +2708,49 @@ components:
         - eventVersion
         - producer
         - data
+
+    DoctorCredentialVerifiedData:
+      type: object
+      additionalProperties: false
+      required:
+        - doctorId
+        - credentialId
+        - credentialVersion
+        - verificationId
+      properties:
+        doctorId:
+          type: string
+          format: uuid
+        credentialId:
+          type: string
+          format: uuid
+        credentialVersion:
+          type: integer
+          minimum: 1
+        verificationId:
+          type: string
+          format: uuid
+    DoctorCredentialVerifiedEvent:
+      allOf:
+        - $ref: "#/components/schemas/EventEnvelopeBase"
+        - type: object
+          properties:
+            eventType:
+              type: string
+              enum:
+                - provider.doctor.credential.verified.v1
+            eventVersion:
+              type: integer
+              enum:
+                - 1
+            producer:
+              type: string
+              enum:
+                - PROVIDER_RESOURCE_SERVICE
+            data:
+              $ref: "#/components/schemas/DoctorCredentialVerifiedData"
+          required:
+            - eventType
+            - eventVersion
+            - producer
+            - data

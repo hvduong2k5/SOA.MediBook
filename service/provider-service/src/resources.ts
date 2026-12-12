@@ -66,6 +66,7 @@ export const resources: Record<string, Resource> = {
     table: "service_prices",
     id: "service_price_id",
     schema: "ServicePrices",
+    branch: "branch_id",
     sort: "effectiveFrom",
   },
   "work-shifts": {
@@ -115,27 +116,45 @@ export const field = (name: string) =>
 
 export type Row = Record<string, any>;
 
+const dateColumns = new Set([
+  "valid_from",
+  "valid_to",
+  "effective_from",
+  "effective_to",
+  "holiday_date",
+]);
+
+const timestampColumns = new Set([
+  "created_at",
+  "updated_at",
+  "starts_at",
+  "ends_at",
+  "published_at",
+  "reviewed_at",
+  "occurred_at",
+]);
+
 export function toWire(row: Row): Row {
   return Object.fromEntries(
     Object.entries(row)
       .filter(([, value]) => value !== null)
       .map(([key, value]) => {
-        if (
-          value instanceof Date &&
-          [
-            "valid_from",
-            "valid_to",
-            "effective_from",
-            "effective_to",
-            "holiday_date",
-          ].includes(key)
-        ) {
+        if (value instanceof Date && dateColumns.has(key)) {
           const date = [
             value.getFullYear(),
             String(value.getMonth() + 1).padStart(2, "0"),
             String(value.getDate()).padStart(2, "0"),
           ].join("-");
           return [field(key), date];
+        }
+        if (
+          timestampColumns.has(key) &&
+          (value instanceof Date || typeof value === "string")
+        ) {
+          const ms = value instanceof Date ? value.getTime() : Date.parse(value);
+          if (!Number.isNaN(ms)) {
+            return [field(key), new Date(ms).toISOString()];
+          }
         }
         return [
           field(key),

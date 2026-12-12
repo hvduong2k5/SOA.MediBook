@@ -146,16 +146,51 @@ WITH windows AS (
       AND d.work_status = 'ACTIVE' AND sp.status = 'ACTIVE' AND b.status = 'ACTIVE'
       AND h.status = 'ACTIVE' AND r.status = 'ACTIVE' AND shift.status = 'ACTIVE'
       AND a.valid_from <= local.day AND (a.valid_to IS NULL OR a.valid_to >= local.day)
+), eligible AS (
+    SELECT w.* FROM windows w
+    WHERE NOT EXISTS (SELECT 1 FROM holidays h WHERE h.holiday_date = w.day AND (h.branch_id IS NULL OR h.branch_id = w.branch_id))
+      AND NOT EXISTS (SELECT 1 FROM doctor_leaves l WHERE l.doctor_id = w.doctor_id AND l.status = 'APPROVED'
+          AND l.starts_at < w.ends_at AND l.ends_at > w.starts_at)
+), inserted AS (
+    INSERT INTO doctor_schedules
+        (doctor_id, specialty_id, branch_id, room_id, shift_id, starts_at, ends_at, status, published_at)
+    SELECT w.doctor_id, w.specialty_id, w.branch_id, w.room_id, w.shift_id, w.starts_at, w.ends_at, 'PUBLISHED', now()
+    FROM eligible w
+    WHERE NOT EXISTS (SELECT 1 FROM doctor_schedules s WHERE s.doctor_id = w.doctor_id
+        AND s.starts_at = w.starts_at AND s.ends_at = w.ends_at)
+    ON CONFLICT DO NOTHING
+    RETURNING *
+), demo_schedules AS (
+    SELECT * FROM inserted
+    UNION ALL
+    SELECT s.* FROM doctor_schedules s
+    -- Bootstrap databases seeded before migration 001 have implicit version 1.
+    WHERE s.created_by_user_id IS NULL AND s.status = 'PUBLISHED'
+      AND COALESCE((to_jsonb(s)->>'schedule_version')::integer, 1) = 1
+      AND EXISTS (SELECT 1 FROM eligible w WHERE s.doctor_id = w.doctor_id
+          AND s.specialty_id = w.specialty_id AND s.branch_id = w.branch_id
+          AND s.room_id = w.room_id AND s.shift_id = w.shift_id
+          AND s.starts_at = w.starts_at AND s.ends_at = w.ends_at)
+), events AS (
+    SELECT gen_random_uuid() AS event_id, 'provider.doctor.schedule.changed.v1' AS event_type, s.*
+    FROM demo_schedules s
+    WHERE NOT EXISTS (SELECT 1 FROM outbox_events e WHERE e.aggregate_type = 'DoctorSchedule'
+        AND e.aggregate_id = s.schedule_id AND e.aggregate_version = 1)
 )
-INSERT INTO doctor_schedules
-    (doctor_id, specialty_id, branch_id, room_id, shift_id, starts_at, ends_at, status, published_at)
-SELECT w.doctor_id, w.specialty_id, w.branch_id, w.room_id, w.shift_id, w.starts_at, w.ends_at, 'PUBLISHED', now()
-FROM windows w
-WHERE NOT EXISTS (SELECT 1 FROM holidays h WHERE h.holiday_date = w.day AND (h.branch_id IS NULL OR h.branch_id = w.branch_id))
-  AND NOT EXISTS (SELECT 1 FROM doctor_leaves l WHERE l.doctor_id = w.doctor_id AND l.status = 'APPROVED'
-      AND l.starts_at < w.ends_at AND l.ends_at > w.starts_at)
-  AND NOT EXISTS (SELECT 1 FROM doctor_schedules s WHERE s.doctor_id = w.doctor_id
-      AND s.starts_at = w.starts_at AND s.ends_at = w.ends_at)
-ON CONFLICT DO NOTHING;
+INSERT INTO outbox_events
+    (event_id, aggregate_type, aggregate_id, aggregate_version, event_type, routing_key, payload, occurred_at)
+SELECT e.event_id, 'DoctorSchedule', e.schedule_id, 1, e.event_type, e.event_type,
+    jsonb_build_object(
+        'eventId', e.event_id, 'eventType', e.event_type, 'eventVersion', 1,
+        'occurredAt', now(), 'producer', 'PROVIDER_RESOURCE_SERVICE', 'correlationId', 'provider-demo-seed',
+        'aggregateId', e.schedule_id, 'aggregateVersion', 1,
+        'data', jsonb_strip_nulls(jsonb_build_object(
+            'scheduleId', e.schedule_id, 'doctorId', e.doctor_id, 'specialtyId', e.specialty_id,
+            'branchId', e.branch_id, 'roomId', e.room_id, 'shiftId', e.shift_id,
+            'startsAt', e.starts_at, 'endsAt', e.ends_at, 'changeType', 'PUBLISHED',
+            'scheduleVersion', 1
+        ))
+    ), now()
+FROM events e;
 
 COMMIT;

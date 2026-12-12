@@ -437,10 +437,13 @@ PostgreSQL `provider_db` có 15 bảng bootstrap. [Bootstrap SQL](service/provid
 | `rooms` | Phòng khám thuộc một chi nhánh. |
 | `doctors` | Hồ sơ hành chính và chuyên môn của bác sĩ. |
 | `credentials` | Chứng chỉ hành nghề, đơn vị cấp, thời hạn và trạng thái xác minh của bác sĩ. |
+| `credential_documents` | Metadata tài liệu riêng tư, checksum, upload expiry và version ID cố định của object storage. |
+| `credential_verifications` | Lịch sử quyết định bất biến theo revision, reviewer, reason và snapshot; không xóa/sửa khi nộp lại. |
 | `doctor_specialties` | Quan hệ bác sĩ và chuyên khoa chính/phụ. |
 | `doctor_assignments` | Phân công bác sĩ theo chuyên khoa, cơ sở, phòng và thời hạn. |
 | `medical_services` | Danh mục dịch vụ khám và cận lâm sàng. |
-| `service_prices` | Giá niêm yết theo ngày hiệu lực. |
+| `medical_service_branches` | Chi nhánh phục vụ của dịch vụ. Dịch vụ không có liên kết áp dụng toàn hệ thống. |
+| `service_prices` | Giá niêm yết theo ngày hiệu lực, mặc định toàn hệ thống hoặc riêng theo chi nhánh. |
 | `work_shifts` | Khung giờ của ca làm việc theo chi nhánh. |
 | `doctor_schedules` | Lịch làm việc theo bác sĩ, chi nhánh và khung giờ. |
 | `doctor_leaves` | Yêu cầu nghỉ phép và trạng thái duyệt. |

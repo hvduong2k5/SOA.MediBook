@@ -108,22 +108,16 @@ export function BookAppointmentPage() {
   });
 
   const slotsQuery = useQuery({
-    queryKey: ['slots', 'availability', doctorId, selectedDate],
+    queryKey: ['slots', 'availability', doctorId, specialtyId, selectedDate],
     queryFn: () =>
       appointmentsApi.getSlotAvailability({
         doctorId,
         fromDate: selectedDate,
         toDate: selectedDate,
+        specialtyId: specialtyId || undefined,
       }),
     enabled: Boolean(doctorId && selectedDate),
   });
-
-  useEffect(() => {
-    const doc = deepDoctorQuery.data?.data;
-    if (doc && !specialtyId && doc.specialtyIds[0]) {
-      setSpecialtyId(doc.specialtyIds[0]);
-    }
-  }, [deepDoctorQuery.data, specialtyId]);
 
   useEffect(() => {
     if (!reservation) {
@@ -215,8 +209,8 @@ export function BookAppointmentPage() {
     (deepDoctorQuery.data?.data?.id === doctorId ? deepDoctorQuery.data.data : undefined);
   const selectedSlot = slots.find((s) => s.slotId === selectedSlotId);
   const branches = (branchesQuery.data?.items ?? []).filter((b) => b.status === 'ACTIVE');
-  const selectedBranch = branches.find((b) => b.id === selectedDoctor?.branchIds?.[0]);
   const durationSource = selectedSlot ?? slots.find((s) => s.status === 'AVAILABLE');
+  const selectedBranch = branches.find((branch) => branch.id === durationSource?.branchId);
   const slotDuration = durationMinutes(durationSource?.startTime, durationSource?.endTime);
   const priceSource = selectedSlot ?? durationSource;
 
@@ -603,12 +597,9 @@ export function BookAppointmentPage() {
                 <span className="booking-summary-card__doctor">
                   {selectedDoctor?.fullName ?? 'Chưa chọn bác sĩ'}
                 </span>
-                {(selectedDoctor?.title || selectedDoctor?.experienceYears) && (
+                {selectedDoctor?.title && (
                   <span className="booking-summary-card__chips">
-                    {selectedDoctor.title && <em>{selectedDoctor.title}</em>}
-                    {selectedDoctor.experienceYears ? (
-                      <em>{selectedDoctor.experienceYears} năm kinh nghiệm</em>
-                    ) : null}
+                    <em>{selectedDoctor.title}</em>
                   </span>
                 )}
               </div>

@@ -9,7 +9,7 @@ import {
   toRoom,
   toSpecialty,
 } from '@/api/catalogMappers';
-import { applyPageParams } from '@/api/pagination';
+import { applyPageParams, normalizePage } from '@/api/pagination';
 import type { PageParams } from '@/api/pagination';
 import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
@@ -62,13 +62,24 @@ export const catalogApi = {
   },
 
   async listBranches(
-    params?: PaginationParams & { hospitalId?: string },
+    params?: PaginationParams & { hospitalId?: string; keyword?: string; province?: string; district?: string },
   ): Promise<PaginatedResponse<Branch>> {
     const res = await apiClient.get<PaginatedData<BranchDto>>(
-      `/api/v1/provider/branches${toQuery({ hospitalId: params?.hospitalId }, params)}`,
+      `/api/v1/provider/branches${toQuery({ hospitalId: params?.hospitalId, keyword: params?.keyword, province: params?.province, district: params?.district }, params)}`,
       { skipAuth: true },
     );
     return mapCatalogPage(res, toBranch);
+  },
+
+  async listAllBranches(): Promise<Branch[]> {
+    const items: Branch[] = [];
+    let page = 1;
+    while (true) {
+      const result = await catalogApi.listBranches({ page, pageSize: 100 });
+      items.push(...result.items);
+      if (!result.items.length || page * result.pageSize >= result.total) return items;
+      page += 1;
+    }
   },
 
   async listSpecialties(
@@ -123,34 +134,43 @@ export const catalogApi = {
     return mapCatalogPage(res, toDoctorSpecialty);
   },
 
-  // Mock/public schedule endpoint is still UI-shaped (items/page/pageSize/total);
-  // aligning it to the contract envelope is tracked with the scheduling work (#129).
-  listDoctorSchedules(params: {
+  async listDoctorSchedules(params: {
     doctorId: string;
     branchId?: string;
     from?: string;
     to?: string;
     status?: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
   }): Promise<PaginatedResponse<DoctorSchedule>> {
-    return apiClient.get<PaginatedResponse<DoctorSchedule>>(
+    const items: DoctorSchedule[] = [];
+    let page = 0;
+    while (true) {
+      const res = await apiClient.get<PaginatedData<DoctorSchedule>>(
       `/api/v1/provider/doctor-schedules${toQuery({
         doctorId: params.doctorId,
         branchId: params.branchId,
         from: params.from,
         to: params.to,
         status: params.status,
+        page,
         size: 100,
       })}`,
       { skipAuth: true },
     );
+      const result = normalizePage(res);
+      items.push(...result.items);
+      if (!result.items.length || (page + 1) * result.pageSize >= result.total) {
+        return { items, page: 1, pageSize: items.length, total: items.length };
+      }
+      page += 1;
+    }
   },
 
   async listMedicalServices(
-    params?: PaginationParams & { specialtyId?: string; keyword?: string },
+    params?: PaginationParams & { specialtyId?: string; keyword?: string; branchId?: string },
   ): Promise<PaginatedResponse<MedicalService>> {
     const res = await apiClient.get<PaginatedData<MedicalServiceDto>>(
       `/api/v1/provider/medical-services${toQuery(
-        { specialtyId: params?.specialtyId, keyword: params?.keyword },
+        { specialtyId: params?.specialtyId, keyword: params?.keyword, branchId: params?.branchId },
         params,
       )}`,
       { skipAuth: true },

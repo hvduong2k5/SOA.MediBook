@@ -32,6 +32,7 @@ export function toHospital(dto: HospitalDto): Hospital {
     code: dto.hospitalCode,
     name: dto.hospitalName,
     status: dto.status,
+    updatedAt: dto.updatedAt,
   };
 }
 
@@ -47,8 +48,10 @@ export function toBranch(dto: BranchDto): Branch {
     code: dto.branchCode,
     name: dto.branchName,
     address,
+    addressLine: dto.addressLine,
     phone: dto.phone,
     status: dto.status,
+    updatedAt: dto.updatedAt,
   };
 }
 
@@ -59,13 +62,14 @@ export function toSpecialty(dto: SpecialtyDto): Specialty {
     name: dto.specialtyName,
     description: dto.description,
     status: dto.status,
+    updatedAt: dto.updatedAt,
   };
 }
 
 export function toDoctor(dto: DoctorDto): Doctor {
   const displayName =
     dto.displayName?.trim() ||
-    [dto.academicTitle, dto.firstName, dto.lastName]
+    [dto.lastName, dto.firstName]
       .map((part) => part?.trim())
       .filter((part): part is string => Boolean(part))
       .join(' ') ||
@@ -74,13 +78,13 @@ export function toDoctor(dto: DoctorDto): Doctor {
   return {
     id: dto.doctorId ?? dto.doctorCode,
     fullName: displayName,
-    title: dto.academicTitle ?? dto.qualification,
+    title: dto.academicTitle || dto.qualification,
     bio: dto.biography,
     // The contract `Doctors` DTO has no linkage arrays; callers resolve
     // specialties/branches through their own endpoints.
     specialtyIds: [],
     branchIds: [],
-    status: dto.workStatus === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
+    status: dto.workStatus,
   };
 }
 
@@ -113,5 +117,6 @@ export function toRoom(dto: RoomDto): Room {
     floorLabel: dto.floorLabel,
     roomType: dto.roomType,
     status: dto.status,
+    updatedAt: dto.updatedAt,
   };
 }
