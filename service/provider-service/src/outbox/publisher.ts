@@ -97,7 +97,7 @@ export class OutboxPublisher {
       SELECT event_id FROM outbox_events WHERE published_at IS NULL AND dead_lettered_at IS NULL
       AND available_at<=now()
       AND (locked_until IS NULL OR locked_until<=now()) ORDER BY created_at,event_id
-      FOR UPDATE SKIP LOCKED LIMIT 1)
+      FOR UPDATE SKIP LOCKED LIMIT 10)
       UPDATE outbox_events e SET locked_by=$1,locked_until=now()+INTERVAL '30 seconds',
       publish_attempts=publish_attempts+1 FROM ready WHERE e.event_id=ready.event_id
       RETURNING e.event_id,e.routing_key,e.payload,e.publish_failures`,

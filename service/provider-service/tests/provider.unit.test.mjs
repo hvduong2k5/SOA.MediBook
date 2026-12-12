@@ -2,7 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { contract, operations } from "../dist/contract.js";
-import { resources } from "../dist/resources.js";
+import { resources, toWire } from "../dist/resources.js";
 import { ApiError, ApiErrorFilter } from "../dist/http.js";
 import { ProviderService, extractResourceId } from "../dist/provider.service.js";
 
@@ -481,5 +481,204 @@ describe("Web error envelope compatibility (ApiErrorFilter)", () => {
         requestId: "corr-err-1",
       },
     });
+  });
+});
+
+describe("Provider review fixes", () => {
+  it("replays idempotent mutation even when X-Expected-Schedule-Version is now stale", async () => {
+    const scheduleId = "44444444-4444-4444-8444-444444444444";
+    const expectedBody = {
+      data: { scheduleId, scheduleVersion: 2, status: "PUBLISHED" },
+      requestId: "corr-orig",
+    };
+    const hash = createHash("sha256").update(JSON.stringify({})).digest("hex");
+
+    const op = operations.get("publishDoctorSchedule");
+    const originalRequired = op["x-idempotency-required"];
+    op["x-idempotency-required"] = true;
+
+    const provider = makeProvider({
+      queryImpl: async (sql) => {
+        if (sql.startsWith("SELECT * FROM doctor_schedules WHERE schedule_id=$1")) {
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                schedule_id: scheduleId,
+                doctor_id: "55555555-5555-4555-8555-555555555555",
+                branch_id: "66666666-6666-4666-8666-666666666666",
+                schedule_version: 2,
+                status: "PUBLISHED",
+              },
+            ],
+          };
+        }
+        if (sql.startsWith("SELECT 1 FROM (")) {
+          return { rowCount: 1, rows: [{}] };
+        }
+        if (sql.includes("SELECT * FROM idempotency_records")) {
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                payload_hash: hash,
+                response_status: 200,
+                response_body: expectedBody,
+              },
+            ],
+          };
+        }
+        throw new Error("Unexpected query: " + sql);
+      },
+    });
+
+    try {
+      const req = makeRequest({
+        method: "POST",
+        path: `/api/v1/provider/doctor-schedules/${scheduleId}/publish`,
+        params: { scheduleId },
+        body: {},
+        headers: {
+          "Idempotency-Key": "pub-replay-1",
+          "X-Expected-Schedule-Version": "1",
+        },
+      });
+      const result = await provider.execute("publishDoctorSchedule", req, "corr-replay");
+      assert.deepEqual(result, expectedBody);
+    } finally {
+      op["x-idempotency-required"] = originalRequired;
+    }
+  });
+
+  it("normalizes json_agg timestamp strings to ISO-8601 UTC in toWire", () => {
+    const wired = toWire({
+      schedule_id: "44444444-4444-4444-8444-444444444444",
+      starts_at: "2026-12-02T08:00:00+07:00",
+      created_at: new Date("2026-12-02T01:00:00.000Z"),
+      holiday_date: "2026-12-02",
+    });
+    assert.equal(wired.startsAt, "2026-12-02T01:00:00.000Z");
+    assert.equal(wired.createdAt, "2026-12-02T01:00:00.000Z");
+    assert.equal(wired.holidayDate, "2026-12-02");
+  });
+
+  it("keeps public catalog visible when caller has BRANCH-scoped catalog.manage token", async () => {
+    let executedSql = "";
+    const provider = new ProviderService(
+      {
+        query: async (sql) => {
+          executedSql = sql;
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                total: 1,
+                items: [
+                  {
+                    specialty_id: "77777777-7777-4777-8777-777777777777",
+                    specialty_code: "CARDIO",
+                    specialty_name: "Cardiology",
+                    status: "ACTIVE",
+                  },
+                ],
+              },
+            ],
+          };
+        },
+        transaction: async () => {
+          throw new Error("Unexpected transaction");
+        },
+      },
+      {
+        authenticate: async () => ({
+          sub: "11111111-1111-4111-8111-111111111111",
+          tokenUse: "access",
+          grants: [
+            {
+              permission: "catalog.manage",
+              scope: "BRANCH",
+              branchIds: ["22222222-2222-4222-8222-222222222222"],
+            },
+          ],
+        }),
+        require: () => [],
+      },
+      {},
+    );
+
+    const req = makeRequest({
+      method: "GET",
+      path: "/api/v1/provider/specialties",
+      query: {},
+    });
+    const res = await provider.execute("listSpecialties", req, "corr-pub");
+    assert.equal(res.data.length, 1);
+    assert.doesNotMatch(executedSql, /WHERE FALSE/);
+    assert.match(executedSql, /r\.status='ACTIVE'/);
+  });
+
+  it("runs checkIdentity before acquiring db.transaction write lock", async () => {
+    const events = [];
+    const userId = "33333333-3333-4333-8333-333333333333";
+    const provider = new ProviderService(
+      {
+        query: async (sql) => {
+          if (sql.includes("SELECT 1 FROM idempotency_records")) {
+            return { rowCount: 0, rows: [] };
+          }
+          throw new Error("Unexpected query: " + sql);
+        },
+        transaction: async (work) => {
+          events.push("tx-start");
+          return work({
+            query: async (sql) => {
+              if (sql.startsWith("SELECT 1 FROM (")) return { rowCount: 1, rows: [{}] };
+              if (sql.includes("SELECT * FROM idempotency_records")) return { rowCount: 0, rows: [] };
+              if (sql.startsWith("INSERT INTO doctors")) {
+                return {
+                  rowCount: 1,
+                  rows: [{ doctor_id: "88888888-8888-4888-8888-888888888888", user_id: userId, work_status: "ACTIVE" }],
+                };
+              }
+              if (sql.startsWith("INSERT INTO provider_audit_logs")) return { rowCount: 1, rows: [] };
+              if (sql.startsWith("INSERT INTO idempotency_records")) return { rowCount: 1, rows: [] };
+              // Linking a userId also enqueues provider.doctor.account-linked.v1.
+              if (sql.includes("AS next_version")) return { rowCount: 1, rows: [{ next_version: 1 }] };
+              return { rowCount: 0, rows: [] };
+            },
+          });
+        },
+      },
+      {
+        authenticate: async () => ({
+          sub: "11111111-1111-4111-8111-111111111111",
+          tokenUse: "access",
+          grants: [{ permission: "doctor.manage", scope: "GLOBAL" }],
+        }),
+        require: () => [{ permission: "doctor.manage", scope: "GLOBAL" }],
+      },
+      {},
+    );
+
+    provider.checkIdentity = async () => {
+      events.push("iam-check");
+    };
+
+    const req = makeRequest({
+      method: "POST",
+      path: "/api/v1/provider/doctors",
+      body: {
+        doctorCode: "DR01",
+        displayName: "Dr. Test",
+        firstName: "Test",
+        lastName: "Doctor",
+        workStatus: "ACTIVE",
+        userId,
+      },
+      headers: { "Idempotency-Key": "doc-key-1" },
+    });
+
+    await provider.execute("createDoctor", req, "corr-iam-order");
+    assert.deepEqual(events, ["iam-check", "tx-start"]);
   });
 });

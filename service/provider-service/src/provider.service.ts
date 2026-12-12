@@ -140,13 +140,44 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     if (request.method === "GET")
       return this.read(resource, query, request, context, publicRead);
 
+    const routeId = extractResourceId(operation, request.params, resource);
+    const allowed = requestProperties(operation);
+    const body: Row = Object.fromEntries(
+      Object.entries(request.body ?? {}).filter(([key]) => key in allowed),
+    );
+    if (resource.table === "doctors" && typeof body.userId === "string") {
+      const key = request.header("Idempotency-Key");
+      const existingDoctor = routeId
+        ? await this.db.query(
+            "SELECT user_id FROM doctors WHERE doctor_id=$1",
+            [routeId],
+          )
+        : undefined;
+      const shouldCheckIdentity =
+        !routeId ||
+        (existingDoctor?.rowCount &&
+          existingDoctor.rows[0].user_id !== body.userId);
+      if (shouldCheckIdentity) {
+        const isReplay =
+          operation["x-idempotency-required"] &&
+          key &&
+          (
+            await this.db.query(
+              `SELECT 1 FROM idempotency_records
+               WHERE principal_key=$1 AND operation_id=$2 AND idempotency_key=$3 AND expires_at > now()`,
+              [principal!.sub, operationId, key],
+            )
+          ).rowCount;
+        if (!isReplay) {
+          await this.checkIdentity(body.userId, correlationId);
+        }
+      }
+    }
+
     return this.db.transaction(async (client) => {
       // Replays are authorized before reading any stored response.
-      const allowed = requestProperties(operation);
-      const body: Row = Object.fromEntries(
-        Object.entries(request.body ?? {}).filter(([key]) => key in allowed),
-      );
-      let id = extractResourceId(operation, request.params, resource);
+      let id = routeId;
+      let current: Row | undefined;
       if (action === "updateMyDoctorProfile") {
         const doctor = await client.query(
           "SELECT * FROM doctors WHERE user_id=$1 FOR UPDATE",
@@ -168,27 +199,9 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
         );
         if (!row.rowCount)
           throw new ApiError(404, "RESOURCE_NOT_FOUND", "Resource not found");
-        const current = row.rows[0];
-        await assertScope(client, resource, current, context);
-        const expectedUpdatedAt = versionHeader === "X-Expected-Updated-At"
-          ? request.header("X-Expected-Updated-At")
-          : undefined;
-        const expectedVersion = versionHeader === "X-Expected-Schedule-Version"
-          ? request.header("X-Expected-Schedule-Version")
-          : undefined;
-        if (
-          (expectedUpdatedAt !== undefined &&
-            current.updated_at instanceof Date &&
-            Date.parse(expectedUpdatedAt) !== current.updated_at.getTime()) ||
-          (expectedVersion !== undefined &&
-            current.schedule_version !== undefined &&
-            Number(expectedVersion) !== current.schedule_version)
-        )
-          throw new ApiError(
-            409,
-            "STALE_RESOURCE_VERSION",
-            "The resource has changed since it was read",
-          );
+        const locked = row.rows[0];
+        current = locked;
+        await assertScope(client, resource, locked, context);
       } else {
         await assertScope(client, resource, this.toRow(body), context);
       }
@@ -219,6 +232,28 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
           const replayBody = replay.rows[0].response_body;
           return replayBody === null ? undefined : replayBody;
         }
+      }
+      // Stale-version checks run after replay so a retried request still gets its original result.
+      if (current) {
+        const expectedUpdatedAt = versionHeader === "X-Expected-Updated-At"
+          ? request.header("X-Expected-Updated-At")
+          : undefined;
+        const expectedVersion = versionHeader === "X-Expected-Schedule-Version"
+          ? request.header("X-Expected-Schedule-Version")
+          : undefined;
+        if (
+          (expectedUpdatedAt !== undefined &&
+            current.updated_at instanceof Date &&
+            Date.parse(expectedUpdatedAt) !== current.updated_at.getTime()) ||
+          (expectedVersion !== undefined &&
+            current.schedule_version !== undefined &&
+            Number(expectedVersion) !== current.schedule_version)
+        )
+          throw new ApiError(
+            409,
+            "STALE_RESOURCE_VERSION",
+            "The resource has changed since it was read",
+          );
       }
       let result: unknown;
       if (
@@ -610,7 +645,10 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       : undefined;
     const input = this.toRow(body);
     delete input.reason;
-    const serviceBranches: string[] | undefined = input.branch_ids;
+    const rawServiceBranches: string[] | undefined = input.branch_ids;
+    const serviceBranches = rawServiceBranches
+      ? [...new Set(rawServiceBranches)]
+      : undefined;
     delete input.branch_ids;
     if (context.operation.operationId.startsWith("change")) {
       for (const key of Object.keys(input))
@@ -627,7 +665,6 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       before,
       input,
       method,
-      context.correlationId,
     );
     if (resource.table === "medical_services" && before) {
       const branches = await client.query(
@@ -754,7 +791,6 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     before: Row | undefined,
     input: Row,
     method: string,
-    correlationId: string,
   ) {
     const row = { ...before, ...input };
     if (resource.table === "service_prices" && row.branch_id && method !== "DELETE") {
@@ -765,12 +801,6 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       if (!allowed.rowCount)
         throw new ApiError(422, "INVALID_SERVICE_BRANCH", "Medical service is not offered at this branch");
     }
-    if (
-      resource.table === "doctors" &&
-      input.user_id &&
-      input.user_id !== before?.user_id
-    )
-      await this.checkIdentity(input.user_id, correlationId);
     if (
       before?.status === "ACTIVE" && input.status === "INACTIVE" &&
       (resource.table === "hospitals" || resource.table === "branches")
@@ -967,6 +997,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     body: Row,
     context: RequestContext,
   ) {
+    const specialtyIds = [...new Set(body.specialtyIds as string[])];
     const before = await client.query(
       "SELECT * FROM doctor_specialties WHERE doctor_id=$1 ORDER BY specialty_id",
       [id],
@@ -974,7 +1005,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
     const future = await client.query(
       `SELECT 1 FROM doctor_schedules WHERE doctor_id=$1 AND status='PUBLISHED'
       AND ends_at>now() AND NOT(specialty_id=ANY($2::uuid[]))`,
-      [id, body.specialtyIds],
+      [id, specialtyIds],
     );
     if (future.rowCount)
       throw new ApiError(
@@ -984,7 +1015,7 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       );
     if (
       body.primarySpecialtyId &&
-      !body.specialtyIds.includes(body.primarySpecialtyId)
+      !specialtyIds.includes(body.primarySpecialtyId)
     )
       throw new ApiError(
         422,
@@ -993,14 +1024,14 @@ export class ProviderService implements OnModuleInit, OnApplicationShutdown {
       );
     const active = await client.query(
       "SELECT 1 FROM specialties WHERE specialty_id=ANY($1::uuid[]) AND status='ACTIVE'",
-      [body.specialtyIds],
+      [specialtyIds],
     );
-    if (active.rowCount !== body.specialtyIds.length)
+    if (active.rowCount !== specialtyIds.length)
       throw new ApiError(422, "INACTIVE_DOCTOR_SPECIALTY", "Specialties must exist and be active");
     await client.query("DELETE FROM doctor_specialties WHERE doctor_id=$1", [
       id,
     ]);
-    for (const specialty of body.specialtyIds)
+    for (const specialty of specialtyIds)
       await client.query(
         `INSERT INTO doctor_specialties
       (doctor_id,specialty_id,is_primary) VALUES($1,$2,$3)`,

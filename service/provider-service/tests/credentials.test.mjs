@@ -318,12 +318,17 @@ test("verified credential event is delivered with its stable event ID", {skip:!s
     const {queue}=await channel.assertQueue("",{exclusive:true});
     await channel.bindQueue(queue,"clinic.events","provider.doctor.credential.verified.v1");
     const pending=(await pool.query("SELECT event_id FROM outbox_events WHERE published_at IS NULL ORDER BY created_at,event_id")).rows;
-    for(const event of pending) {
-      assert.equal(await publisher.tick(),1);
-      const message=await channel.get(queue,{noAck:true});
-      assert.ok(message); assert.equal(message.properties.messageId,event.event_id);
-      assert.equal(JSON.parse(message.content).eventId,event.event_id);
+    // A tick publishes a batch, so drain the outbox before reading the queue.
+    let published=0, sent;
+    while((sent=await publisher.tick())) published+=sent;
+    assert.equal(published,pending.length);
+    const delivered=[];
+    let message;
+    while((message=await channel.get(queue,{noAck:true}))) {
+      assert.equal(JSON.parse(message.content).eventId,message.properties.messageId);
+      delivered.push(message.properties.messageId);
     }
+    assert.deepEqual(delivered.sort(),pending.map((event)=>event.event_id).sort());
   } finally {await publisher.close(); await channel.close(); await connection.close();}
 });
 
