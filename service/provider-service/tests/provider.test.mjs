@@ -1318,9 +1318,12 @@ test(
       assert.deepEqual(JSON.parse(message.content.toString()), original);
       channel.ack(message);
       await channel.deleteQueue(queue.queue);
+      // A shared broker may keep durable queues bound to the real routing key,
+      // so the unroutable cases use a key that only this test run knows.
+      const isolatedRoutingKey = `provider.test.unroutable.${randomUUID()}`;
       await pool.query(
-        "UPDATE outbox_events SET published_at=NULL WHERE event_id=$1",
-        [original.eventId],
+        "UPDATE outbox_events SET published_at=NULL,routing_key=$2 WHERE event_id=$1",
+        [original.eventId, isolatedRoutingKey],
       );
       await publisher.tick();
       let row = (
@@ -1347,11 +1350,7 @@ test(
         null,
       );
       const restored = await channel.assertQueue("", { exclusive: true });
-      await channel.bindQueue(
-        restored.queue,
-        "clinic.events",
-        "provider.doctor.schedule.changed.v1",
-      );
+      await channel.bindQueue(restored.queue, "clinic.events", isolatedRoutingKey);
       await pool.query(
         `UPDATE outbox_events SET available_at=now(),locked_by='crashed-worker',
       locked_until=now()-INTERVAL '1 second' WHERE event_id=$1`,
@@ -1408,7 +1407,7 @@ test(
       assert.ok(deadLetter);
       assert.equal(deadLetter.properties.messageId, original.eventId);
       assert.equal(deadLetter.properties.headers["x-correlation-id"], original.correlationId);
-      assert.equal(deadLetter.properties.headers["x-original-routing-key"], original.eventType);
+      assert.equal(deadLetter.properties.headers["x-original-routing-key"], isolatedRoutingKey);
       assert.deepEqual(JSON.parse(deadLetter.content.toString()), original);
       channel.ack(deadLetter);
       const { rows: [terminal] } = await pool.query(
