@@ -403,4 +403,94 @@ describe('Clinical Service - Events (Outbox + QueueTicketStarted Consumer) (#40)
     await ch.close();
     await conn.close();
   });
+
+  it('retains outbox event when no queue is bound, then publishes once queue is bound (#134)', async () => {
+    const routingKey = `clinical.test.unroutable.${randomUUID()}.v1`;
+    const queueName = `q.test.clinical-unroutable-${randomUUID()}`;
+    const eventId = randomUUID();
+    const aggregateId = randomUUID();
+    const correlationId = randomUUID();
+    const occurredAt = new Date().toISOString();
+
+    const envelope = {
+      eventId,
+      eventType: routingKey,
+      eventVersion: 1,
+      occurredAt,
+      correlationId,
+      aggregateType: 'Encounter',
+      aggregateId,
+      aggregateVersion: 1,
+      data: { encounterId: aggregateId },
+    };
+
+    await db.query(
+      `INSERT INTO outbox_events (
+         event_id, aggregate_type, aggregate_id, aggregate_version,
+         event_type, routing_key, payload, headers, occurred_at
+       ) VALUES ($1, 'Encounter', $2, 1, $3, $4, $5::jsonb, $6::jsonb, $7::timestamptz)`,
+      [
+        eventId,
+        aggregateId,
+        routingKey,
+        routingKey,
+        JSON.stringify(envelope),
+        JSON.stringify({ 'x-event-id': eventId, 'x-correlation-id': correlationId }),
+        occurredAt,
+      ],
+    );
+
+    const conn = await amqp.connect(RMQ_URL);
+    const ch = await conn.createChannel();
+    try {
+      await ch.assertExchange('clinic.events', 'topic', { durable: true, autoDelete: false });
+
+      // No queue bound to routingKey yet -> message unroutable, event must be retained.
+      await publisher.processBatch();
+
+      const retained = await db.query<{
+        published_at: Date | null;
+        publish_attempts: number;
+        available_at: Date;
+        last_error: string | null;
+      }>(
+        `SELECT published_at, publish_attempts, available_at, last_error FROM outbox_events WHERE event_id = $1`,
+        [eventId],
+      );
+      expect(retained.rows[0].published_at).toBeNull();
+      expect(retained.rows[0].publish_attempts).toBe(1);
+      expect(new Date(retained.rows[0].available_at).getTime()).toBeGreaterThan(Date.now());
+      expect(retained.rows[0].last_error).toContain('unroutable');
+
+      // Bind a queue now -> same eventId must be delivered exactly once.
+      await ch.assertQueue(queueName, { durable: true });
+      await ch.bindQueue(queueName, 'clinic.events', routingKey);
+      await db.query(`UPDATE outbox_events SET available_at = now() WHERE event_id = $1`, [eventId]);
+      await publisher.processBatch();
+
+      const published = await db.query<{ published_at: Date | null }>(
+        `SELECT published_at FROM outbox_events WHERE event_id = $1`,
+        [eventId],
+      );
+      expect(published.rows[0].published_at).not.toBeNull();
+
+      const received = await waitFor(async () => {
+        const m = await ch.get(queueName, { noAck: true });
+        return m ? m : null;
+      }, 4000);
+      expect(received.properties.messageId).toBe(eventId);
+      expect(JSON.parse(received.content.toString('utf8')).eventId).toBe(eventId);
+
+      await new Promise((r) => setTimeout(r, 250));
+      const duplicate = await ch.get(queueName, { noAck: true });
+      expect(duplicate).toBeFalsy();
+    } finally {
+      await ch.deleteQueue(queueName).catch(() => undefined);
+      await db
+        .query(`DELETE FROM outbox_events WHERE event_id = $1`, [eventId])
+        .catch(() => undefined);
+      await ch.close().catch(() => undefined);
+      await conn.close().catch(() => undefined);
+    }
+  });
 });
