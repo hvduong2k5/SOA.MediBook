@@ -17,7 +17,7 @@ async function bootstrap(): Promise<void> {
     },
   }));
   app.useGlobalFilters(new ProblemDetailsFilter());
-  await app.listen(Number(process.env.PORT ?? 3006));
+  await app.listen(Number(process.env.PORT ?? 8086));
 }
 
 void bootstrap();

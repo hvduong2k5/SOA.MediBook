@@ -2,8 +2,14 @@ import express, { type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import httpProxy from 'http-proxy';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
+import pino from 'pino';
 import { matchesPath, routeTarget } from './route-target';
-import { FixedWindowRateLimiter } from './rate-limiter';
+import { FixedWindowRateLimiter, GatewayRateLimiter } from './rate-limiter';
+import { problemBody, sendProblem } from './problem-details';
+import { isAllowedOrigin, parseCorsOrigins } from './cors';
+import { applySecurityHeaders } from './security-headers';
+import { stripClientSuppliedHeaders } from './header-hygiene';
+import { SseConnectionLimiter } from './sse-connection-limiter';
 
 const app = express();
 const proxy = httpProxy.createProxyServer({ xfwd: true, changeOrigin: true });
@@ -14,12 +20,27 @@ if (process.env.NODE_ENV === 'production' && jwksUrl.protocol !== 'https:') {
   throw new Error('JWT_JWKS_URL must use HTTPS in production');
 }
 const jwks = createRemoteJWKSet(jwksUrl, { timeoutDuration: 2_000, cooldownDuration: positiveInteger('JWT_JWKS_COOLDOWN_MS', 5_000), cacheMaxAge: 5 * 60_000 });
-const rateLimiter = new FixedWindowRateLimiter(
-  positiveInteger('GATEWAY_RATE_LIMIT_MAX_REQUESTS', 120),
-  positiveInteger('GATEWAY_RATE_LIMIT_WINDOW_MS', 60_000),
+const gatewayRateLimiter = new GatewayRateLimiter(
+  new FixedWindowRateLimiter(
+    positiveInteger('GATEWAY_RATE_LIMIT_MAX_REQUESTS', 120),
+    positiveInteger('GATEWAY_RATE_LIMIT_WINDOW_MS', 60_000),
+  ),
+  new FixedWindowRateLimiter(
+    positiveInteger('GATEWAY_AUTH_RATE_LIMIT_MAX_REQUESTS', 10),
+    positiveInteger('GATEWAY_AUTH_RATE_LIMIT_WINDOW_MS', 60_000),
+  ),
 );
+const corsOrigins = parseCorsOrigins(process.env.GATEWAY_CORS_ORIGINS);
+const sseConnectionLimiter = new SseConnectionLimiter(
+  nonNegativeInteger('GATEWAY_SSE_MAX_CONNECTIONS', 1000),
+);
+const shutdownTimeoutMs = positiveInteger('GATEWAY_SHUTDOWN_TIMEOUT_MS', 10_000);
+const isProduction = process.env.NODE_ENV === 'production';
+const logger = pino({ level: process.env.GATEWAY_LOG_LEVEL ?? 'info', base: undefined });
+let shuttingDown = false;
 
 proxy.on('proxyRes', (proxyResponse, request) => {
+  applySecurityHeaders((name, value) => { proxyResponse.headers[name] = value; }, isProduction);
   if (request.method === 'GET' && request.url?.split('?')[0] === '/api/v1/realtime/stream') {
     proxyResponse.headers['x-accel-buffering'] = 'no';
     proxyResponse.headers['cache-control'] = 'no-cache';
@@ -27,20 +48,89 @@ proxy.on('proxyRes', (proxyResponse, request) => {
 });
 
 app.disable('x-powered-by');
+
+app.use((request: Request, response: Response, next: () => void) => {
+  const correlationId = request.header('x-correlation-id') || request.header('x-request-id') || randomUUID();
+  request.headers['x-correlation-id'] = correlationId;
+  response.setHeader('x-correlation-id', correlationId);
+  applySecurityHeaders((name, value) => response.setHeader(name, value), isProduction);
+  stripClientSuppliedHeaders(request.headers);
+  next();
+});
+
+app.use((request: Request, response: Response, next: () => void) => {
+  const startedAt = performance.now();
+  response.on('finish', () => {
+    logger.info({
+      correlationId: String(request.headers['x-correlation-id'] ?? 'unavailable'),
+      method: request.method,
+      path: request.path,
+      status: response.statusCode,
+      durationMs: Math.round(performance.now() - startedAt),
+    }, 'request completed');
+  });
+  next();
+});
+
+app.use((request: Request, response: Response, next: () => void) => {
+  const origin = request.header('origin');
+  if (!origin) return next();
+  const isPreflight = request.method === 'OPTIONS'
+    && request.headers['access-control-request-method'] !== undefined;
+  if (isAllowedOrigin(origin, corsOrigins)) {
+    response.setHeader('access-control-allow-origin', origin);
+    if (isPreflight) {
+      response.setHeader('access-control-allow-methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD');
+      response.setHeader(
+        'access-control-allow-headers',
+        request.header('access-control-request-headers') ?? 'Authorization, Content-Type, Idempotency-Key, X-Correlation-Id',
+      );
+      response.setHeader('access-control-max-age', '86400');
+      response.setHeader('vary', 'Origin, Access-Control-Request-Headers, Access-Control-Request-Method');
+      return response.status(204).end();
+    }
+    response.setHeader('access-control-expose-headers', 'X-Correlation-Id, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After');
+    response.setHeader('vary', 'Origin');
+    return next();
+  }
+  if (isPreflight) {
+    // Disallowed origin: terminate preflight without Access-Control-Allow-Origin so the browser blocks it.
+    response.setHeader('vary', 'Origin, Access-Control-Request-Headers, Access-Control-Request-Method');
+    return response.status(204).end();
+  }
+  return next();
+});
+
 app.get('/health', (_request, response) => response.json({ status: 'ok' }));
+app.get('/ready', (request, response) => {
+  if (shuttingDown) {
+    const traceId = String(request.headers['x-correlation-id'] ?? randomUUID());
+    return sendProblem(response, 503, 'NOT_READY', 'Gateway is shutting down.', traceId);
+  }
+  return response.json({ status: 'ready' });
+});
+
 app.use(async (request: Request, response: Response) => {
   const correlationId = request.header('x-correlation-id') || request.header('x-request-id') || randomUUID();
   request.headers['x-correlation-id'] = correlationId;
   response.setHeader('x-correlation-id', correlationId);
   const target = routeTarget(request.path);
-  if (!target) return response.status(404).json(problem(404, 'NOT_FOUND', 'Route not found.', correlationId));
+  if (!target) return sendProblem(response, 404, 'NOT_FOUND', 'Route not found.', correlationId);
+  let authenticatedUserId: string | undefined;
   if (!isPublic(request.method, request.path)) {
     const token = request.header('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
-    if (!token) return response.status(401).setHeader('www-authenticate', 'Bearer').json(problem(401, 'UNAUTHENTICATED', 'Bearer token required.', correlationId));
+    if (!token) {
+      response.setHeader('www-authenticate', 'Bearer');
+      return sendProblem(response, 401, 'UNAUTHENTICATED', 'Bearer token required.', correlationId);
+    }
     try {
-      await jwtVerify(token, jwks, { issuer, audience, algorithms: ['RS256'] });
+      const verified = await jwtVerify(token, jwks, { issuer, audience, algorithms: ['RS256'] });
+      if (typeof verified.payload.sub === 'string' && verified.payload.sub) {
+        authenticatedUserId = verified.payload.sub;
+      }
     } catch {
-      return response.status(401).setHeader('www-authenticate', 'Bearer error="invalid_token"').json(problem(401, 'INVALID_TOKEN', 'Bearer token is invalid or expired.', correlationId));
+      response.setHeader('www-authenticate', 'Bearer error="invalid_token"');
+      return sendProblem(response, 401, 'INVALID_TOKEN', 'Bearer token is invalid or expired.', correlationId);
     }
     try {
       const introspectionToken = required('IDENTITY_INTROSPECTION_TOKEN');
@@ -50,23 +140,45 @@ app.use(async (request: Request, response: Response) => {
         headers: { authorization: `Bearer ${token}`, 'x-identity-service-token': introspectionToken, 'x-correlation-id': correlationId },
         signal: AbortSignal.timeout(2_500),
       });
-      if (check.status === 401) return response.status(401).setHeader('www-authenticate', 'Bearer error="invalid_token"').json(problem(401, 'SESSION_REVOKED', 'Bearer session is no longer active.', correlationId));
+      if (check.status === 401) {
+        response.setHeader('www-authenticate', 'Bearer error="invalid_token"');
+        return sendProblem(response, 401, 'SESSION_REVOKED', 'Bearer session is no longer active.', correlationId);
+      }
       if (!check.ok) throw new Error(`Identity introspection returned ${check.status}`);
     } catch {
-      return response.status(503).setHeader('retry-after', '5').json(problem(503, 'IDENTITY_UNAVAILABLE', 'Identity session validation is unavailable.', correlationId));
+      response.setHeader('retry-after', '5');
+      return sendProblem(response, 503, 'IDENTITY_UNAVAILABLE', 'Identity session validation is unavailable.', correlationId);
     }
   }
-  const rateLimit = rateLimiter.consume(clientAddress(request));
-  response.setHeader('ratelimit-limit', String(rateLimit.limit));
-  response.setHeader('ratelimit-remaining', String(rateLimit.remaining));
-  response.setHeader('ratelimit-reset', String(Math.ceil(rateLimit.resetAt / 1000)));
-  if (!rateLimit.allowed) {
+  const rateLimitOutcome = gatewayRateLimiter.consume({
+    clientIp: clientAddress(request),
+    userId: authenticatedUserId,
+    method: request.method,
+    path: request.path,
+  });
+  const rateLimit = rateLimitOutcome.result;
+  response.setHeader('x-ratelimit-limit', String(rateLimit.limit));
+  response.setHeader('x-ratelimit-remaining', String(rateLimit.remaining));
+  response.setHeader('x-ratelimit-reset', String(Math.ceil(rateLimit.resetAt / 1000)));
+  if (!rateLimitOutcome.allowed) {
     response.setHeader('retry-after', String(rateLimit.retryAfterSeconds));
-    return response.status(429).json(problem(429, 'RATE_LIMITED', 'Request rate limit exceeded.', correlationId));
+    return sendProblem(response, 429, 'RATE_LIMITED', 'Request rate limit exceeded.', correlationId);
   }
-  for (const header of ['x-user-id', 'x-user-roles', 'x-user-permissions', 'x-data-scopes']) delete request.headers[header];
+  stripClientSuppliedHeaders(request.headers);
 
   if (request.method === 'GET' && request.path === '/api/v1/realtime/stream') {
+    if (!sseConnectionLimiter.tryAcquire()) {
+      response.setHeader('retry-after', '5');
+      return sendProblem(response, 503, 'SSE_CONNECTION_LIMIT_EXCEEDED', 'Too many realtime connections.', correlationId);
+    }
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      sseConnectionLimiter.release();
+    };
+    response.once('close', release);
+    response.once('finish', release);
     proxy.web(request, response, { target, proxyTimeout: 0, timeout: 0 });
     return;
   }
@@ -74,16 +186,54 @@ app.use(async (request: Request, response: Response) => {
   proxy.web(request, response, { target, proxyTimeout: 10_000, timeout: 10_000 });
 });
 
-proxy.on('error', (_error, request, response) => {
+// No automatic retry on upstream error (issue #75): http-proxy has already piped the
+// single-use IncomingMessage, so re-calling proxy.web on the same request is unsafe.
+// A safe retry would require buffering the request or a custom agent; until that exists
+// the gateway surfaces a 503 Problem Details instead of retrying blindly.
+proxy.on('error', (error, request, response) => {
+  const traceId = String(request.headers['x-correlation-id'] ?? 'unavailable');
+  const errorCode = (error as NodeJS.ErrnoException).code;
+  logger.error({
+    correlationId: traceId,
+    method: request.method,
+    path: request.url?.split('?')[0],
+    ...(errorCode ? { errorCode } : {}),
+  }, 'upstream proxy error');
   if ('writeHead' in response && !response.headersSent) {
-    const traceId = String(request.headers['x-correlation-id'] ?? 'unavailable');
     response.writeHead(503, { 'content-type': 'application/problem+json', 'retry-after': '5', 'x-correlation-id': traceId });
-    response.end(JSON.stringify(problem(503, 'DOWNSTREAM_UNAVAILABLE', 'Downstream service is unavailable.', traceId)));
+    response.end(JSON.stringify(problemBody(503, 'DOWNSTREAM_UNAVAILABLE', 'Downstream service is unavailable.', traceId)));
   }
 });
 
 const port = Number(process.env.GATEWAY_PORT ?? 8080);
-app.listen(port, () => process.stdout.write(`API Gateway listening on ${port}\n`));
+const server = app.listen(port, () => logger.info({ port }, 'API Gateway listening'));
+
+function shutdown(signal: string): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal, activeSseConnections: sseConnectionLimiter.activeConnections }, 'gateway shutdown started');
+  proxy.close();
+
+  const forceTimer = setTimeout(() => {
+    logger.warn({ signal, timeoutMs: shutdownTimeoutMs }, 'gateway shutdown timed out; forcing connections closed');
+    server.closeAllConnections();
+    setTimeout(() => process.exit(1), 1_000);
+  }, shutdownTimeoutMs);
+
+  server.close((error) => {
+    clearTimeout(forceTimer);
+    if (error) {
+      logger.error({ signal }, 'gateway shutdown failed');
+      process.exit(1);
+    }
+    logger.info({ signal }, 'gateway shutdown completed');
+    process.exit(0);
+  });
+  server.closeIdleConnections();
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 function isPublic(method: string, path: string): boolean {
   if (method === 'GET' && path === '/.well-known/jwks.json') return true;
@@ -97,14 +247,11 @@ function isPublic(method: string, path: string): boolean {
     '/api/v1/provider/specialties',
     '/api/v1/provider/doctors',
     '/api/v1/provider/medical-services',
+    '/api/v1/provider/rooms',
+    '/api/v1/provider/doctor-schedules',
   ];
   return publicCatalogs.some((prefix) => matchesPath(prefix, path)) &&
     !matchesPath('/api/v1/provider/doctors/me', path);
-}
-
-function problem(status: number, code: string, detail: string, traceId: string) {
-  const title = ({ 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 429: 'Too Many Requests', 503: 'Service Unavailable' } as Record<number, string>)[status] ?? 'Internal Server Error';
-  return { type: `https://medibook.invalid/problems/${code.toLowerCase()}`, title, status, detail, code, traceId };
 }
 
 function positiveInteger(name: string, fallback: number): number {
@@ -112,6 +259,14 @@ function positiveInteger(name: string, fallback: number): number {
   if (!value) return fallback;
   const parsed = Number(value);
   if (!Number.isSafeInteger(parsed) || parsed < 1) throw new Error(`${name} must be a positive integer`);
+  return parsed;
+}
+
+function nonNegativeInteger(name: string, fallback: number): number {
+  const value = process.env[name];
+  if (!value) return fallback;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error(`${name} must be a non-negative integer`);
   return parsed;
 }
 
@@ -128,4 +283,3 @@ function required(name: string): string {
   if (!value) throw new Error(`${name} is required`);
   return value;
 }
-

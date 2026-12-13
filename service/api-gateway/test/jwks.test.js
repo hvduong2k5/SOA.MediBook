@@ -34,7 +34,7 @@ async function listen(server) {
 async function signedToken(key, options = {}) {
   let token = new SignJWT({ sid: randomUUID(), roles: ['ADMIN'], grants: [{ permission: 'account.self.read', scope: 'SELF' }] })
     .setProtectedHeader({ alg: 'RS256', kid: key.kid, typ: 'JWT' })
-    .setIssuer(issuer).setAudience(options.audience ?? audience).setSubject(randomUUID());
+    .setIssuer(issuer).setAudience(options.audience ?? audience).setSubject(options.subject ?? randomUUID());
   token = options.expired
     ? token.setExpirationTime(Math.floor(Date.now() / 1000) - 10).setIssuedAt(Math.floor(Date.now() / 1000) - 20)
     : token.setExpirationTime('5m');
@@ -192,9 +192,11 @@ test('gateway refreshes the cached JWKS after key rotation and rejects revoked I
 
 test('gateway returns a documented 429 response after the client rate limit is reached', async () => {
   introspectionStatus = 200;
+  // Rate limiting buckets verified requests by JWT sub, so reuse one subject here.
+  const subject = randomUUID();
   let limited;
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    const token = await signedToken(testSigningKeys[0]);
+    const token = await signedToken(testSigningKeys[0], { subject });
     const response = await fetch(`${gatewayUrl}/api/v1/auth/me`, { headers: { authorization: `Bearer ${token}` } });
     if (response.status === 429) {
       limited = response;
@@ -203,6 +205,9 @@ test('gateway returns a documented 429 response after the client rate limit is r
     assert.equal(response.status, 200);
   }
   assert.ok(limited, 'expected rate limiter to reject a request above the configured limit');
+  assert.match(limited.headers.get('content-type') ?? '', /^application\/problem\+json/);
   assert.equal((await limited.json()).code, 'RATE_LIMITED');
+  assert.equal(limited.headers.get('x-ratelimit-limit'), '5');
+  assert.ok(Number(limited.headers.get('x-ratelimit-reset')) > 0);
   assert.ok(Number(limited.headers.get('retry-after')) >= 1);
 });

@@ -164,6 +164,9 @@ test('real Identity auth operations work through Gateway against a Consumer cont
         NODE_ENV: 'test',
         GATEWAY_PORT: String(gatewayPort),
         GATEWAY_RATE_LIMIT_MAX_REQUESTS: '200',
+        // Auth bucket rieng cua gateway cung phai nang nhu general bucket, neu khong cac login/refresh hop le trong test se cham tran 10/phut mac dinh.
+        GATEWAY_AUTH_RATE_LIMIT_MAX_REQUESTS: '200',
+        GATEWAY_AUTH_RATE_LIMIT_WINDOW_MS: '60000',
         JWT_ISSUER: issuer,
         JWT_AUDIENCE: audience,
         JWT_JWKS_URL: `http://127.0.0.1:${identityPort}/.well-known/jwks.json`,
