@@ -6,7 +6,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
     "dev": "ts-node src/main.ts",
-    "test": "node -r ts-node/register --test test/"
+    "test": "node -r ts-node/register --test test/jwks.test.js test/rate-limiter.test.js test/route-target.test.js test/gateway-hardening.test.js"
   },
   "dependencies": {
     "express": "^5.1.0",
