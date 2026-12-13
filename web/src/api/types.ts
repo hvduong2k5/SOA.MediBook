@@ -13,6 +13,8 @@ export interface TokenPair {
   tokenType?: 'Bearer';
 }
 
+// UI payloads collected by the auth forms. endpoints/auth.ts maps them onto
+// the Identity contract DTOs ({usernameOrContact} / {username, firstName, lastName}).
 export interface LoginRequest {
   email: string;
   password: string;

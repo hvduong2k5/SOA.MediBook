@@ -56,7 +56,6 @@ import type {
   IamUserStatus,
   IdentityAuditLog,
   LeaveDecisionRequest,
-  LoginRequest,
   MedicalRecordVersion,
   NotificationAuditLog,
   NotificationChannelConfig,
@@ -73,7 +72,6 @@ import type {
   QueueTicket,
   ReasonRequest,
   RefreshRequest,
-  RegisterRequest,
   ReminderAttempt,
   ReminderJob,
   RescheduleAppointmentRequest,
@@ -551,10 +549,12 @@ function catalogMockWriteError(request: Request, body: Record<string, unknown>, 
 
 export const handlers = [
   http.post(`${base}/api/v1/auth/login`, async ({ request }) => {
-    const body = (await request.json()) as LoginRequest;
-    const email = body.email.trim().toLowerCase();
+    // Contract shape (Identity DTO): { usernameOrContact, password }.
+    const body = (await request.json()) as { usernameOrContact?: string; password?: string };
+    const email = (body.usernameOrContact ?? '').trim().toLowerCase();
+    const password = body.password ?? '';
 
-    if (body.password === 'wrong-password' || !mockUsersByEmail[email]) {
+    if (password === 'wrong-password' || !mockUsersByEmail[email]) {
       return HttpResponse.json(
         {
           status: 401,
@@ -573,8 +573,9 @@ export const handlers = [
   }),
 
   http.post(`${base}/api/v1/auth/register`, async ({ request }) => {
-    const body = (await request.json()) as RegisterRequest;
-    const email = body.email.trim().toLowerCase();
+    // Contract shape (Identity DTO): { username, firstName, lastName, email?, phone?, password }.
+    const body = (await request.json()) as { email?: string };
+    const email = (body.email ?? '').trim().toLowerCase();
 
     if (mockUsersByEmail[email]) {
       return HttpResponse.json(
