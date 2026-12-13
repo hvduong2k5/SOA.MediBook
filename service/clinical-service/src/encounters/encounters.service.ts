@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'crypto';
+import { PoolClient } from 'pg';
 import { ClinicalPrincipal } from '../common/auth.guard';
 import { ProblemException } from '../common/problem-details';
 import { DatabaseService } from '../db/database.service';
@@ -385,30 +386,7 @@ export class EncountersService {
         return this.toDto(current);
       }
 
-      // Minimum clinical completeness check: >= 1 diagnosis and (chiefComplaint or >= 1 clinical note)
-      const diagCount = await client.query<{ c: string }>(
-        `SELECT COUNT(*)::text AS c FROM diagnoses WHERE encounter_id = $1`,
-        [encounterId],
-      );
-      if (Number(diagCount.rows[0]?.c ?? 0) === 0) {
-        throw new ProblemException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          'MISSING_DIAGNOSIS',
-          'Cần ít nhất một chẩn đoán trước khi hoàn tất lượt khám.',
-        );
-      }
-
-      const noteCount = await client.query<{ c: string }>(
-        `SELECT COUNT(*)::text AS c FROM clinical_notes WHERE encounter_id = $1`,
-        [encounterId],
-      );
-      if (!current.chief_complaint && Number(noteCount.rows[0]?.c ?? 0) === 0) {
-        throw new ProblemException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          'MISSING_CLINICAL_SUMMARY',
-          'Cần lý do khám hoặc ít nhất một ghi chú lâm sàng trước khi hoàn tất.',
-        );
-      }
+      await this.assertClinicallyComplete(client, encounterId, current);
 
       const res = await client.query<EncounterRow>(
         `UPDATE medical_encounters
@@ -451,6 +429,10 @@ export class EncountersService {
           'INVALID_STATE_TRANSITION',
           `Encounter phải ở trạng thái COMPLETED hoặc READY_FOR_REVIEW trước khi publish (hiện tại: ${current.status}).`,
         );
+      }
+
+      if (current.status === EncounterStatus.READY_FOR_REVIEW) {
+        await this.assertClinicallyComplete(client, encounterId, current);
       }
 
       const nextVersion = current.record_version + 1;
@@ -538,6 +520,37 @@ export class EncountersService {
 
       return published;
     });
+  }
+
+  private async assertClinicallyComplete(
+    client: PoolClient,
+    encounterId: string,
+    current: EncounterRow,
+  ): Promise<void> {
+    // Minimum clinical completeness check: >= 1 diagnosis and (chiefComplaint or >= 1 clinical note)
+    const diagCount = await client.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM diagnoses WHERE encounter_id = $1`,
+      [encounterId],
+    );
+    if (Number(diagCount.rows[0]?.c ?? 0) === 0) {
+      throw new ProblemException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'MISSING_DIAGNOSIS',
+        'Cần ít nhất một chẩn đoán trước khi hoàn tất lượt khám.',
+      );
+    }
+
+    const noteCount = await client.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM clinical_notes WHERE encounter_id = $1`,
+      [encounterId],
+    );
+    if (!current.chief_complaint && Number(noteCount.rows[0]?.c ?? 0) === 0) {
+      throw new ProblemException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'MISSING_CLINICAL_SUMMARY',
+        'Cần lý do khám hoặc ít nhất một ghi chú lâm sàng trước khi hoàn tất.',
+      );
+    }
   }
 
   private toDto(row: EncounterRow) {

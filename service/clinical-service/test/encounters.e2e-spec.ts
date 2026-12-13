@@ -103,6 +103,66 @@ describe('Clinical Service - Encounters & Notes/Symptoms/Findings/Diagnoses (#37
     rateLimitGuard.reset();
   });
 
+  let publishGuardSeq = 0;
+
+  function publishGuardDocToken(): string {
+    return signJwt({
+      sub: doctorId,
+      doctorId,
+      roles: ['DOCTOR'],
+      permissions: [
+        'encounter.create',
+        'encounter.read.assigned',
+        'encounter.update.assigned',
+        'encounter.publish',
+        'diagnosis.manage',
+      ],
+    });
+  }
+
+  async function createReadyForReviewEncounter(
+    docToken: string,
+    opts: { chiefComplaint?: string; withDiagnosis: boolean },
+  ): Promise<string> {
+    publishGuardSeq += 1;
+    const queueTicketId = `f9000000-0000-4000-8000-${`${Date.now()}${publishGuardSeq}`
+      .slice(-12)
+      .padStart(12, '0')}`;
+    const payload: Record<string, string> = { queueTicketId, patientId, doctorId };
+    if (opts.chiefComplaint) {
+      payload.chiefComplaint = opts.chiefComplaint;
+    }
+    const created = await request(app.getHttpServer())
+      .post('/api/v1/clinical/encounters')
+      .set('Authorization', `Bearer ${docToken}`)
+      .set('Idempotency-Key', `idem-pubguard-${Date.now()}-${publishGuardSeq}`)
+      .send(payload);
+    expect(created.status).toBe(201);
+    const encId = created.body.data.encounterId as string;
+    createdEncounterIds.push(encId);
+
+    if (opts.withDiagnosis) {
+      const diagRes = await request(app.getHttpServer())
+        .post(`/api/v1/clinical/encounters/${encId}/diagnoses`)
+        .set('Authorization', `Bearer ${docToken}`)
+        .send({ diagnosisCode: 'R51', diagnosisName: 'Đau đầu căng cơ', diagnosisKind: 'PRIMARY' });
+      expect(diagRes.status).toBe(201);
+    }
+
+    const patch = await request(app.getHttpServer())
+      .patch(`/api/v1/clinical/encounters/${encId}`)
+      .set('Authorization', `Bearer ${docToken}`)
+      .send({ status: 'READY_FOR_REVIEW' });
+    expect(patch.status).toBe(200);
+    expect(patch.body.data.status).toBe('READY_FOR_REVIEW');
+    return encId;
+  }
+
+  async function countRows(sql: string, encId: string): Promise<number> {
+    const res = await db.query<{ c: string }>(sql, [encId]);
+    return Number(res.rows[0]?.c ?? 0);
+  }
+
   it('returns 401 when missing Bearer token', async () => {
     const res = await request(app.getHttpServer()).get('/api/v1/clinical/encounters/me');
     expect(res.status).toBe(401);
@@ -316,6 +376,99 @@ describe('Clinical Service - Encounters & Notes/Symptoms/Findings/Diagnoses (#37
     const metaStr = JSON.stringify(auditRes.rows.map((r) => r.metadata));
     expect(metaStr).not.toContain('Đau đầu căng cơ');
     expect(metaStr).not.toContain('Khám ban đầu ổn định');
+  });
+
+  it('blocks publish from READY_FOR_REVIEW without diagnosis (422 MISSING_DIAGNOSIS)', async () => {
+    const docToken = publishGuardDocToken();
+    const encId = await createReadyForReviewEncounter(docToken, {
+      chiefComplaint: 'Đau đầu nhẹ',
+      withDiagnosis: false,
+    });
+
+    const pub = await request(app.getHttpServer())
+      .post(`/api/v1/clinical/encounters/${encId}/publish`)
+      .set('Authorization', `Bearer ${docToken}`)
+      .send({ versionReason: 'Công bố kết quả khám' });
+    expect(pub.status).toBe(422);
+    expect(pub.body.code).toBe('MISSING_DIAGNOSIS');
+
+    const statusRes = await db.query<{ status: string }>(
+      `SELECT status::text AS status FROM medical_encounters WHERE encounter_id = $1`,
+      [encId],
+    );
+    expect(statusRes.rows[0]?.status).toBe('READY_FOR_REVIEW');
+    expect(
+      await countRows(
+        `SELECT COUNT(*)::text AS c FROM medical_record_versions WHERE encounter_id = $1`,
+        encId,
+      ),
+    ).toBe(0);
+    expect(
+      await countRows(
+        `SELECT COUNT(*)::text AS c FROM outbox_events WHERE aggregate_id = $1 AND event_type = 'clinical.encounter.published.v1'`,
+        encId,
+      ),
+    ).toBe(0);
+  });
+
+  it('blocks publish from READY_FOR_REVIEW without chief complaint and without clinical note (422 MISSING_CLINICAL_SUMMARY)', async () => {
+    const docToken = publishGuardDocToken();
+    const encId = await createReadyForReviewEncounter(docToken, {
+      withDiagnosis: true,
+    });
+
+    const pub = await request(app.getHttpServer())
+      .post(`/api/v1/clinical/encounters/${encId}/publish`)
+      .set('Authorization', `Bearer ${docToken}`)
+      .send({ versionReason: 'Công bố kết quả khám' });
+    expect(pub.status).toBe(422);
+    expect(pub.body.code).toBe('MISSING_CLINICAL_SUMMARY');
+
+    const statusRes = await db.query<{ status: string }>(
+      `SELECT status::text AS status FROM medical_encounters WHERE encounter_id = $1`,
+      [encId],
+    );
+    expect(statusRes.rows[0]?.status).toBe('READY_FOR_REVIEW');
+    expect(
+      await countRows(
+        `SELECT COUNT(*)::text AS c FROM medical_record_versions WHERE encounter_id = $1`,
+        encId,
+      ),
+    ).toBe(0);
+    expect(
+      await countRows(
+        `SELECT COUNT(*)::text AS c FROM outbox_events WHERE aggregate_id = $1 AND event_type = 'clinical.encounter.published.v1'`,
+        encId,
+      ),
+    ).toBe(0);
+  });
+
+  it('allows publish from READY_FOR_REVIEW with diagnosis and chief complaint', async () => {
+    const docToken = publishGuardDocToken();
+    const encId = await createReadyForReviewEncounter(docToken, {
+      chiefComplaint: 'Đau đầu nhẹ',
+      withDiagnosis: true,
+    });
+
+    const pub = await request(app.getHttpServer())
+      .post(`/api/v1/clinical/encounters/${encId}/publish`)
+      .set('Authorization', `Bearer ${docToken}`)
+      .send({ versionReason: 'Công bố kết quả khám' });
+    expect(pub.status).toBe(200);
+    expect(pub.body.data.status).toBe('PUBLISHED');
+
+    expect(
+      await countRows(
+        `SELECT COUNT(*)::text AS c FROM medical_record_versions WHERE encounter_id = $1`,
+        encId,
+      ),
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      await countRows(
+        `SELECT COUNT(*)::text AS c FROM outbox_events WHERE aggregate_id = $1 AND event_type = 'clinical.encounter.published.v1'`,
+        encId,
+      ),
+    ).toBeGreaterThanOrEqual(1);
   });
 
   it('returns 404 for unknown encounter and 429 when rate limit exceeded', async () => {

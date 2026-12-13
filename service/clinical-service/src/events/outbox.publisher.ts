@@ -101,23 +101,40 @@ export class ClinicalOutboxPublisher implements OnModuleInit, OnModuleDestroy {
           : String(row.payload?.correlationId ?? '');
 
       await new Promise<void>((resolve, reject) => {
-        ch.publish(
-          EXCHANGE_NAME,
-          row.routing_key,
-          body,
-          {
-            persistent: true,
-            mandatory: false,
-            contentType: 'application/json',
-            messageId: row.event_id,
-            correlationId,
-            headers: row.headers ?? {},
-          },
-          (err) => {
-            if (err) reject(err);
-            else resolve();
-          },
-        );
+        const onReturn = (message: amqp.Message) => {
+          if (message.properties.messageId === row.event_id) {
+            finish(new Error('Publish unroutable'));
+          }
+        };
+        const timer = setTimeout(() => finish(new Error('Confirm timed out')), 5000);
+        let settled = false;
+        const finish = (error?: Error | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          ch.off('return', onReturn);
+          if (error) reject(error);
+          else resolve();
+        };
+        ch.on('return', onReturn);
+        try {
+          ch.publish(
+            EXCHANGE_NAME,
+            row.routing_key,
+            body,
+            {
+              persistent: true,
+              mandatory: true,
+              contentType: 'application/json',
+              messageId: row.event_id,
+              correlationId,
+              headers: row.headers ?? {},
+            },
+            (err) => finish(err ?? undefined),
+          );
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error('Publish failed'));
+        }
       });
 
       await this.db.query(

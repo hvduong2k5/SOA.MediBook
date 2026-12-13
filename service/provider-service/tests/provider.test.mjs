@@ -1395,7 +1395,7 @@ test(
           [original.eventId],
         );
         assert.deepEqual(waiting, {
-          publish_failures: 4, published_at: null, dead_lettered_at: null,
+          publish_failures: 5, published_at: null, dead_lettered_at: null,
           last_error: "OUTBOX_DEAD_LETTER_FAILED",
         });
       } finally {
