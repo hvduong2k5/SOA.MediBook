@@ -22942,29 +22942,29 @@ components:
       type: object
       additionalProperties: false
       properties:
-        credentialId: &a1
+        credentialId: &credentialUuid
           type: string
           format: uuid
-        doctorId: *a1
-        credentialType: &a5
+        doctorId: *credentialUuid
+        credentialType: &credentialType
           type: string
           minLength: 1
           maxLength: 80
           pattern: \S
-        credentialNumber: &a6
+        credentialNumber: &credentialNumber
           type: string
           minLength: 1
           maxLength: 100
           pattern: \S
-        issuer: &a7
+        issuer: &credentialIssuer
           type: string
           minLength: 1
           maxLength: 200
           pattern: \S
-        issuedAt: &a8
+        issuedAt: &credentialIssuedAt
           type: string
           format: date
-        expiresAt: &a9
+        expiresAt: &credentialExpiresAt
           type:
             - string
             - "null"
@@ -22975,7 +22975,7 @@ components:
             - PENDING
             - VERIFIED
             - REJECTED
-        verifiedByUserId: &a2
+        verifiedByUserId: &credentialVerifiedBy
           type:
             - string
             - "null"
@@ -22985,14 +22985,14 @@ components:
             - string
             - "null"
           format: date-time
-        credentialVersion: &a4
+        credentialVersion: &credentialVersion
           type: integer
           minimum: 1
-        activeDocumentId: *a2
-        createdAt: &a3
+        activeDocumentId: *credentialVerifiedBy
+        createdAt: &credentialCreatedAt
           type: string
           format: date-time
-        updatedAt: *a3
+        updatedAt: *credentialCreatedAt
       required:
         - credentialId
         - doctorId
@@ -23013,22 +23013,22 @@ components:
       type: object
       additionalProperties: false
       properties:
-        verificationId: *a1
-        credentialId: *a1
-        credentialVersion: *a4
+        verificationId: *credentialUuid
+        credentialId: *credentialUuid
+        credentialVersion: *credentialVersion
         decision:
           type: string
           enum:
             - VERIFIED
             - REJECTED
-        reviewedByUserId: *a1
-        reviewedAt: *a3
-        reason: &a10
+        reviewedByUserId: *credentialUuid
+        reviewedAt: *credentialCreatedAt
+        reason: &credentialReason
           type: string
           minLength: 3
           maxLength: 1000
           pattern: \S
-        documentId: *a2
+        documentId: *credentialVerifiedBy
       required:
         - verificationId
         - credentialId
@@ -23042,12 +23042,12 @@ components:
       type: object
       additionalProperties: false
       properties:
-        doctorId: *a1
-        credentialType: *a5
-        credentialNumber: *a6
-        issuer: *a7
-        issuedAt: *a8
-        expiresAt: *a9
+        doctorId: *credentialUuid
+        credentialType: *credentialType
+        credentialNumber: *credentialNumber
+        issuer: *credentialIssuer
+        issuedAt: *credentialIssuedAt
+        expiresAt: *credentialExpiresAt
       required:
         - doctorId
         - credentialType
@@ -23058,13 +23058,13 @@ components:
       type: object
       additionalProperties: false
       properties:
-        credentialType: *a5
-        credentialNumber: *a6
-        issuer: *a7
-        issuedAt: *a8
-        expiresAt: *a9
-        expectedVersion: *a4
-        reason: *a10
+        credentialType: *credentialType
+        credentialNumber: *credentialNumber
+        issuer: *credentialIssuer
+        issuedAt: *credentialIssuedAt
+        expiresAt: *credentialExpiresAt
+        expectedVersion: *credentialVersion
+        reason: *credentialReason
       required:
         - expectedVersion
         - reason
@@ -23088,8 +23088,8 @@ components:
           enum:
             - VERIFIED
             - REJECTED
-        expectedVersion: *a4
-        reason: *a10
+        expectedVersion: *credentialVersion
+        reason: *credentialReason
       required:
         - decision
         - expectedVersion
@@ -23098,7 +23098,7 @@ components:
       type: object
       additionalProperties: false
       properties:
-        expectedVersion: *a4
+        expectedVersion: *credentialVersion
         fileName:
           type: string
           minLength: 1
@@ -23127,18 +23127,18 @@ components:
       type: object
       additionalProperties: false
       properties:
-        expectedVersion: *a4
+        expectedVersion: *credentialVersion
       required:
         - expectedVersion
     CredentialDocumentUpload:
       type: object
       additionalProperties: false
       properties:
-        documentId: *a1
+        documentId: *credentialUuid
         uploadUrl:
           type: string
           format: uri
-        expiresAt: *a3
+        expiresAt: *credentialCreatedAt
         requiredHeaders:
           type: object
           additionalProperties:
@@ -23155,7 +23155,7 @@ components:
         downloadUrl:
           type: string
           format: uri
-        expiresAt: *a3
+        expiresAt: *credentialCreatedAt
       required:
         - downloadUrl
         - expiresAt
