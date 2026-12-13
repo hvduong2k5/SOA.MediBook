@@ -245,12 +245,6 @@ export const clinicalApi = {
     );
   },
 
-  getTestOrder(testOrderId: string): Promise<TestOrder> {
-    return apiClient.get<TestOrder>(
-      `/api/v1/clinical/test-orders/${encodeURIComponent(testOrderId)}`,
-    );
-  },
-
   updateEncounterTestOrder(
     encounterId: string,
     testOrderId: string,
@@ -391,18 +385,6 @@ export const clinicalApi = {
     );
   },
 
-  cancelPrescription(
-    prescriptionId: string,
-    reason?: string,
-    idempotencyKey = generateUuid(),
-  ): Promise<Prescription> {
-    return apiClient.post<Prescription>(
-      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/cancel`,
-      { reason },
-      { idempotencyKey },
-    );
-  },
-
   listPrescriptionItems(prescriptionId: string): Promise<PrescriptionItem[]> {
     return apiClient.get<PrescriptionItem[]>(
       `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/items`,
@@ -466,10 +448,88 @@ export const clinicalApi = {
     );
   },
 
-  getEncounterSummary(encounterId: string): Promise<EncounterSummary> {
-    return apiClient.get<EncounterSummary>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/summary`,
-    );
+  // No GET /summary operation exists in the contract (#163): compose the
+  // EncounterSummary shape DoctorPublishPage consumes from the real GETs.
+  async getEncounterSummary(encounterId: string): Promise<EncounterSummary> {
+    const [encounter, symptoms, findings, diagnoses, notes, prescriptions, testOrders, versions] =
+      await Promise.all([
+        clinicalApi.getEncounter(encounterId),
+        clinicalApi.listEncounterSymptoms(encounterId),
+        clinicalApi.listEncounterFindings(encounterId),
+        clinicalApi.listEncounterDiagnoses(encounterId),
+        clinicalApi.listEncounterNotes(encounterId),
+        clinicalApi.listEncounterPrescriptions(encounterId),
+        clinicalApi.listEncounterTestOrders(encounterId),
+        clinicalApi.listMedicalRecordVersions(encounterId),
+      ]);
+
+    const primary = diagnoses.find((d) => d.diagnosisKind === 'PRIMARY') ?? diagnoses[0];
+    const primaryDiagnosis = primary
+      ? `${primary.diagnosisCode ? `${primary.diagnosisCode} - ` : ''}${primary.diagnosisName}`
+      : undefined;
+
+    const hasDiagnosis = diagnoses.length > 0;
+    const hasSummaryText = Boolean(encounter.chiefComplaint?.trim()) || notes.length > 0;
+    const status = encounter.status;
+    // Mirror the server guards (#133): complete needs a diagnosis plus a
+    // chief complaint or a note; publish needs COMPLETED, or
+    // READY_FOR_REVIEW with the same data conditions. PUBLISHED -> neither.
+    const canComplete =
+      status !== 'COMPLETED' && status !== 'PUBLISHED' && hasDiagnosis && hasSummaryText;
+    const canPublish =
+      status === 'COMPLETED' || (status === 'READY_FOR_REVIEW' && hasDiagnosis && hasSummaryText);
+
+    // Contract MedicalEncounters has no recordVersion field (it only exists
+    // on the realtime MedicalRecordPublishedPayload), so derive the next
+    // version from the published versions list: max + 1, empty -> 1.
+    const versionList = Array.isArray(versions)
+      ? versions
+      : ((versions as unknown as { data?: MedicalRecordVersion[] })?.data ?? []);
+    const nextVersionNumber =
+      versionList.reduce((max, v) => Math.max(max, v.versionNumber ?? 0), 0) + 1;
+
+    const completed = status === 'COMPLETED' || status === 'PUBLISHED';
+    const checklist = [
+      {
+        key: 'diagnosis',
+        label: 'Chẩn đoán đã được xác nhận',
+        description: primaryDiagnosis ?? 'Cần ít nhất 1 chẩn đoán trước khi hoàn tất.',
+        passed: hasDiagnosis,
+      },
+      {
+        key: 'summary',
+        label: 'Tóm tắt lần khám đã có',
+        description: encounter.chiefComplaint?.trim()
+          ? encounter.chiefComplaint.trim()
+          : notes.length > 0
+            ? `Đã ghi nhận ${notes.length} ghi chú chuyên môn.`
+            : 'Cần lý do khám hoặc ít nhất 1 ghi chú chuyên môn.',
+        passed: hasSummaryText,
+      },
+      {
+        key: 'completed',
+        label: 'Đã hoàn tất lần khám',
+        description: completed
+          ? 'Lần khám đã hoàn tất, sẵn sàng công bố hồ sơ.'
+          : 'Hoàn tất lần khám trước khi công bố hồ sơ.',
+        passed: completed,
+      },
+    ];
+
+    return {
+      encounter,
+      symptomsCount: symptoms.length,
+      findingsCount: findings.length,
+      diagnosesCount: diagnoses.length,
+      notesCount: notes.length,
+      prescriptionsCount: prescriptions.length,
+      testOrdersCount: testOrders.length,
+      primaryDiagnosis,
+      nextVersionNumber,
+      canComplete,
+      canPublish,
+      checklist,
+    };
   },
 
   completeEncounter(

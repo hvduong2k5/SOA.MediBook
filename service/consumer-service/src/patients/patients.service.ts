@@ -236,6 +236,7 @@ export class PatientsService {
   async listPatients(
     principal: Principal,
     query: ListPatientsQueryDto,
+    correlationId?: string,
   ): Promise<{
     data: PatientDto[];
     meta: { page: number; size: number; totalElements: number; totalPages: number };
@@ -252,16 +253,56 @@ export class PatientsService {
 
     const isReceptionistBranch = isReceptionistBranchScope(principal);
 
-    if (!hasAll || isReceptionistBranch) {
-      if (!hasAll && !hasAssigned) {
-        throw new ProblemException(
-          HttpStatus.FORBIDDEN,
-          'INSUFFICIENT_PERMISSION',
-          'Thiếu quyền xem danh sách bệnh nhân.',
-        );
+    if (!hasAll && !hasAssigned) {
+      throw new ProblemException(
+        HttpStatus.FORBIDDEN,
+        'INSUFFICIENT_PERMISSION',
+        'Thiếu quyền xem danh sách bệnh nhân.',
+      );
+    }
+
+    // branchId only narrows within the server-side scope granted by the token;
+    // it never grants access. Receptionist (BRANCH) may only filter by a branch
+    // that belongs to principal.branchIds.
+    if (
+      query.branchId &&
+      isReceptionistBranch &&
+      !(principal.branchIds ?? []).includes(query.branchId)
+    ) {
+      throw new ProblemException(
+        HttpStatus.FORBIDDEN,
+        'DATA_SCOPE_FORBIDDEN',
+        'Chi nhánh nằm ngoài phạm vi được phân công.',
+      );
+    }
+
+    let scopedIds: string[] | undefined;
+    if (query.branchId) {
+      if (isReceptionistBranch || hasAll) {
+        scopedIds = await this.assignmentResolver.getScopedPatientIds(principal, 'BRANCH', {
+          branchIds: [query.branchId],
+          correlationId,
+        });
+      } else {
+        // ASSIGNED-only caller: intersect ASSIGNED scope with the branch's patients.
+        const [assignedIds, branchScopedIds] = await Promise.all([
+          this.assignmentResolver.getScopedPatientIds(principal, 'ASSIGNED', { correlationId }),
+          this.assignmentResolver.getScopedPatientIds(principal, 'BRANCH', {
+            branchIds: [query.branchId],
+            correlationId,
+          }),
+        ]);
+        const branchIdSet = new Set(branchScopedIds);
+        scopedIds = assignedIds.filter((id) => branchIdSet.has(id));
       }
+    } else if (!hasAll || isReceptionistBranch) {
       const scopeMode = isReceptionistBranch ? 'BRANCH' : 'ASSIGNED';
-      const scopedIds = await this.assignmentResolver.getScopedPatientIds(principal, scopeMode);
+      scopedIds = await this.assignmentResolver.getScopedPatientIds(principal, scopeMode, {
+        correlationId,
+      });
+    }
+
+    if (scopedIds) {
       if (scopedIds.length === 0) {
         return {
           data: [],
@@ -327,7 +368,11 @@ export class PatientsService {
     };
   }
 
-  async getPatient(principal: Principal, patientId: string): Promise<PatientDto> {
+  async getPatient(
+    principal: Principal,
+    patientId: string,
+    correlationId?: string,
+  ): Promise<PatientDto> {
     this.assertUuid(patientId, 'patientId');
 
     const res = await this.db.query<PatientRow>(
@@ -354,6 +399,7 @@ export class PatientsService {
             principal,
             patient.patient_id,
             'BRANCH',
+            { correlationId },
           )))) ||
       (perms.has('patient.read.self') && patient.user_id === principal.userId) ||
       (perms.has('patient.read.assigned') &&
@@ -361,6 +407,7 @@ export class PatientsService {
           principal,
           patient.patient_id,
           'ASSIGNED',
+          { correlationId },
         )));
 
     if (!allowed) {
@@ -422,11 +469,9 @@ export class PatientsService {
       const hasAll =
         perms.has('patient.update.all') &&
         (!isReceptionistBranch ||
-          (await this.assignmentResolver.isPatientInScope(
-            principal,
-            patientId,
-            'BRANCH',
-          )));
+          (await this.assignmentResolver.isPatientInScope(principal, patientId, 'BRANCH', {
+            correlationId,
+          })));
       const isSelf = perms.has('patient.update.self') && current.user_id === principal.userId;
 
       if (!hasAll && !isSelf) {

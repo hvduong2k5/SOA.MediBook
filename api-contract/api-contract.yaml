@@ -1511,7 +1511,7 @@ paths:
     get:
       operationId: listPatients
       summary: Liệt kê patients
-      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope phía server từ token grants. Receptionist bị giới hạn trong branch được phân công (scope BRANCH): tham số branchId chỉ thu hẹp thêm trong phạm vi branch đã được cấp, server kiểm tra branchId thuộc branchIds của principal và trả 403 DATA_SCOPE_FORBIDDEN nếu ngoài phạm vi; giá trị branchId do client gửi không tự cấp quyền. Không truyền branchId thì giữ nguyên phạm vi theo toàn bộ grant của principal. Kết quả rỗng (không khớp keyword/lọc branch) vẫn là 200 với data=[], meta.totalElements=0.'
       tags:
         - Patient profiles
       x-owner-service: Consumer Service
@@ -1547,6 +1547,13 @@ paths:
             type: string
             format: uuid
           description: Lọc tài khoản IAM
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Lọc theo chi nhánh; chỉ thu hẹp trong phạm vi BRANCH đã được cấp bởi token. Server kiểm tra branchId thuộc branchIds của principal (receptionist) và trả 403 DATA_SCOPE_FORBIDDEN nếu ngoài phạm vi; giá trị này không tự cấp quyền.
       x-any-of-permissions:
         - patient.read.assigned
         - patient.read.all

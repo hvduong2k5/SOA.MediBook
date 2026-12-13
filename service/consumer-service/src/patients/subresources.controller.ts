@@ -41,7 +41,7 @@ export class SubresourcesController {
     @Param('patientId') patientId: string,
     @Query() query: ListContactsQueryDto,
   ) {
-    return this.subresourcesService.listContacts(req.principal!, patientId, query);
+    return this.subresourcesService.listContacts(req.principal!, patientId, query, req.correlationId);
   }
 
   @Post('contacts')
@@ -52,7 +52,12 @@ export class SubresourcesController {
     @Param('patientId') patientId: string,
     @Body() dto: CreatePatientContactDto,
   ) {
-    const data = await this.subresourcesService.createContact(req.principal!, patientId, dto);
+    const data = await this.subresourcesService.createContact(
+      req.principal!,
+      patientId,
+      dto,
+      req.correlationId,
+    );
     return { data, requestId: req.traceId };
   }
 
@@ -69,6 +74,7 @@ export class SubresourcesController {
       patientId,
       contactId,
       dto,
+      req.correlationId,
     );
     return { data, requestId: req.traceId };
   }
@@ -81,7 +87,12 @@ export class SubresourcesController {
     @Param('patientId') patientId: string,
     @Param('contactId') contactId: string,
   ): Promise<void> {
-    await this.subresourcesService.deleteContact(req.principal!, patientId, contactId);
+    await this.subresourcesService.deleteContact(
+      req.principal!,
+      patientId,
+      contactId,
+      req.correlationId,
+    );
   }
 
   // ---------------- ADDRESSES ----------------
@@ -93,7 +104,7 @@ export class SubresourcesController {
     @Param('patientId') patientId: string,
     @Query() query: SubresourcePageQueryDto,
   ) {
-    return this.subresourcesService.listAddresses(req.principal!, patientId, query);
+    return this.subresourcesService.listAddresses(req.principal!, patientId, query, req.correlationId);
   }
 
   @Post('addresses')
@@ -104,7 +115,12 @@ export class SubresourcesController {
     @Param('patientId') patientId: string,
     @Body() dto: CreatePatientAddressDto,
   ) {
-    const data = await this.subresourcesService.createAddress(req.principal!, patientId, dto);
+    const data = await this.subresourcesService.createAddress(
+      req.principal!,
+      patientId,
+      dto,
+      req.correlationId,
+    );
     return { data, requestId: req.traceId };
   }
 
@@ -121,6 +137,7 @@ export class SubresourcesController {
       patientId,
       addressId,
       dto,
+      req.correlationId,
     );
     return { data, requestId: req.traceId };
   }
@@ -133,7 +150,12 @@ export class SubresourcesController {
     @Param('patientId') patientId: string,
     @Param('addressId') addressId: string,
   ): Promise<void> {
-    await this.subresourcesService.deleteAddress(req.principal!, patientId, addressId);
+    await this.subresourcesService.deleteAddress(
+      req.principal!,
+      patientId,
+      addressId,
+      req.correlationId,
+    );
   }
 
   // ---------------- EMERGENCY CONTACTS ----------------
@@ -145,7 +167,12 @@ export class SubresourcesController {
     @Param('patientId') patientId: string,
     @Query() query: SubresourcePageQueryDto,
   ) {
-    return this.subresourcesService.listEmergencyContacts(req.principal!, patientId, query);
+    return this.subresourcesService.listEmergencyContacts(
+      req.principal!,
+      patientId,
+      query,
+      req.correlationId,
+    );
   }
 
   @Post('emergency-contacts')
@@ -160,6 +187,7 @@ export class SubresourcesController {
       req.principal!,
       patientId,
       dto,
+      req.correlationId,
     );
     return { data, requestId: req.traceId };
   }
@@ -177,6 +205,7 @@ export class SubresourcesController {
       patientId,
       emergencyContactId,
       dto,
+      req.correlationId,
     );
     return { data, requestId: req.traceId };
   }
@@ -193,6 +222,7 @@ export class SubresourcesController {
       req.principal!,
       patientId,
       emergencyContactId,
+      req.correlationId,
     );
   }
 
@@ -205,6 +235,6 @@ export class SubresourcesController {
     @Param('patientId') patientId: string,
     @Query() query: SubresourcePageQueryDto,
   ) {
-    return this.subresourcesService.listAuditLogs(req.principal!, patientId, query);
+    return this.subresourcesService.listAuditLogs(req.principal!, patientId, query, req.correlationId);
   }
 }

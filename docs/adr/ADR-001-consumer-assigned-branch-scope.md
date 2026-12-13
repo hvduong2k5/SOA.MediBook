@@ -19,9 +19,12 @@ Theo nguyên tắc kiến trúc microservice của MediBook:
 ## 3. Quyết định
 Chọn **Phương án 1 (HTTP Internal API + Short TTL Cache + Fail-Closed Fallback)**, kết hợp hỗ trợ claim fallback khi chạy cô lập không có `SCHEDULING_SERVICE_URL`:
 
-- **Endpoint nguồn:** `GET ${SCHEDULING_SERVICE_URL}/api/v1/internal/scope/patients?actorUserId=<uuid>&scope=<ASSIGNED|BRANCH>` (kèm `x-trace-id` / `x-correlation-id`).
+- **Endpoint nguồn:** `GET ${SCHEDULING_SERVICE_URL}/api/v1/internal/scope/patients`:
+  - `scope=ASSIGNED`: gửi `doctorId=<uuid>` (doctorId lấy từ claim của principal).
+  - `scope=BRANCH`: gửi lặp `branchId=<uuid>` cho từng branch trong `branchIds` của principal.
+  - Kèm header `x-correlation-id` khi request có correlation ID.
 - **Timeout:** Mặc định **`1500ms`** (`ASSIGNMENT_HTTP_TIMEOUT_MS`), dùng `AbortSignal.timeout`.
-- **Cache ngắn hạn:** In-memory cache theo key `<scope>:<actorUserId>` với TTL **`30s`** (`ASSIGNMENT_CACHE_TTL_MS`), tránh gọi lặp lại liên tục trong cùng phiên khám.
+- **Cache ngắn hạn:** In-memory cache theo key `<scope>:<principalKey>:<doctorId>:<branchIds>` — trong đó `<branchIds>` là tập branch thực dùng khi resolve (`options.branchIds ?? principal.branchIds`) — với TTL **`30s`** mặc định (`ASSIGNMENT_CACHE_TTL_MS`), tránh gọi lặp lại liên tục trong cùng phiên khám.
 - **Fallback an toàn (Fail-Closed):**
   - Nếu Scheduling/Provider lỗi hoặc timeout khi `SCHEDULING_SERVICE_URL` đã cấu hình, resolver **từ chối truy cập** (trả `[]` / `false` → API trả `403 DATA_SCOPE_FORBIDDEN`), **tuyệt đối không fail-open**.
   - Chỉ khi `SCHEDULING_SERVICE_URL` chưa cấu hình (unit/standalone test), resolver mới đọc danh sách `assignedPatientIds` / `branchPatientIds` từ JWT principal.

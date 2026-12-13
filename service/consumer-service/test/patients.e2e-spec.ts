@@ -290,6 +290,95 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
     expect(emptyRes.body.meta.totalElements).toBe(0);
   });
 
+  it('GET /api/v1/patients rejects keyword longer than 100 chars (DTO validation)', async () => {
+    const recepToken = signToken({
+      sub: receptionistUserId,
+      roles: ['RECEPTIONIST'],
+      permissions: ['patient.read.all'],
+    });
+    const res = await request(app.getHttpServer())
+      .get(`/api/v1/patients?keyword=${'a'.repeat(101)}`)
+      .set('Authorization', `Bearer ${recepToken}`);
+    // Service ValidationPipe maps DTO validation failures to 422 VALIDATION_ERROR.
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('GET /api/v1/patients?branchId enforces BRANCH scope for receptionist (403 outside, 200 inside, 200 empty)', async () => {
+    const branchA = '20000000-0000-4000-8000-0000000000a1';
+    const branchB = '20000000-0000-4000-8000-0000000000b2';
+    const outsideBranch = '20000000-0000-4000-8000-0000000000ff';
+    // Standalone harness (no SCHEDULING_SERVICE_URL): branchPatientIds claim is the
+    // BRANCH scoped-id set, branchIds claim is the granted branch list.
+    const recepToken = signToken({
+      sub: receptionistUserId,
+      roles: ['RECEPTIONIST'],
+      permissions: ['patient.read.all'],
+      branchIds: [branchA, branchB],
+      branchPatientIds: [linkedPatientId],
+    });
+
+    // branchId outside the granted branches -> 403 DATA_SCOPE_FORBIDDEN (never widen scope)
+    const forbidden = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${outsideBranch}`)
+      .set('Authorization', `Bearer ${recepToken}`);
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body.code).toBe('DATA_SCOPE_FORBIDDEN');
+
+    // branchId inside the granted branches -> only the branch-scoped patient is returned
+    const inScope = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${branchA}`)
+      .set('Authorization', `Bearer ${recepToken}`);
+    expect(inScope.status).toBe(200);
+    expect(inScope.body.data.map((p: { patientId: string }) => p.patientId)).toEqual([
+      linkedPatientId,
+    ]);
+    expect(inScope.body.meta.totalElements).toBe(1);
+
+    // In-scope branch + keyword with no match -> 200 empty, not an error
+    const empty = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${branchA}&keyword=NO_MATCH_XYZ_999`)
+      .set('Authorization', `Bearer ${recepToken}`);
+    expect(empty.status).toBe(200);
+    expect(empty.body.data).toEqual([]);
+    expect(empty.body.meta.totalElements).toBe(0);
+  });
+
+  it('GET /api/v1/patients?branchId narrows ASSIGNED (doctor) and patient.read.all scopes', async () => {
+    const branchA = '20000000-0000-4000-8000-0000000000a1';
+
+    // ASSIGNED doctor: result is ASSIGNED ids intersected with the branch's patients.
+    const doctorBranchToken = signToken({
+      sub: doctorUserId,
+      roles: ['DOCTOR'],
+      permissions: ['patient.read.assigned'],
+      assignedPatientIds: [linkedPatientId, walkInPatientId],
+      branchPatientIds: [linkedPatientId],
+    });
+    const doctorRes = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${branchA}`)
+      .set('Authorization', `Bearer ${doctorBranchToken}`);
+    expect(doctorRes.status).toBe(200);
+    expect(doctorRes.body.data.map((p: { patientId: string }) => p.patientId)).toEqual([
+      linkedPatientId,
+    ]);
+
+    // patient.read.all (non-receptionist): branchId filters via the BRANCH scoped set.
+    const adminBranchToken = signToken({
+      sub: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      roles: ['ADMIN'],
+      permissions: ['patient.read.all'],
+      branchPatientIds: [linkedPatientId],
+    });
+    const adminRes = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${branchA}`)
+      .set('Authorization', `Bearer ${adminBranchToken}`);
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.body.data.map((p: { patientId: string }) => p.patientId)).toEqual([
+      linkedPatientId,
+    ]);
+  });
+
   it('PATCH /api/v1/patients/{patientId} enforces scope, forbids changing patientCode, and writes audit JSONB', async () => {
     const patientToken = signToken({
       sub: linkedUserId,

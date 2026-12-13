@@ -154,6 +154,10 @@ export class ListPatientsQueryDto {
   @IsOptional()
   @IsUUID()
   userId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  branchId?: string;
 }
 
 export interface PatientDto {

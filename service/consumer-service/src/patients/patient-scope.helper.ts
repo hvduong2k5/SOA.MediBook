@@ -42,6 +42,7 @@ export async function ensurePatientAccess(
   patientId: string,
   mode: 'SELF_OR_ASSIGNED' | 'ASSIGNED_OR_GLOBAL',
   manageAllPermission?: string,
+  correlationId?: string,
 ): Promise<{ patientId: string; userId: string | null }> {
   assertUuid(patientId, 'patientId');
 
@@ -69,17 +70,25 @@ export async function ensurePatientAccess(
     allowed =
       (hasGlobalOrBranch &&
         (!isReceptionistBranch ||
-          (await assignmentResolver.isPatientInScope(principal, patientId, 'BRANCH')))) ||
+          (await assignmentResolver.isPatientInScope(principal, patientId, 'BRANCH', {
+            correlationId,
+          })))) ||
       (row.user_id !== null && row.user_id === principal.userId) ||
-      (await assignmentResolver.isPatientInScope(principal, patientId, 'ASSIGNED'));
+      (await assignmentResolver.isPatientInScope(principal, patientId, 'ASSIGNED', {
+        correlationId,
+      }));
   } else {
     // ASSIGNED_OR_GLOBAL
     allowed =
       principal.roles.includes('ADMIN') ||
       ((perms.has('patient.read.all') || perms.has('patient.update.all')) &&
         (!isReceptionistBranch ||
-          (await assignmentResolver.isPatientInScope(principal, patientId, 'BRANCH')))) ||
-      (await assignmentResolver.isPatientInScope(principal, patientId, 'ASSIGNED'));
+          (await assignmentResolver.isPatientInScope(principal, patientId, 'BRANCH', {
+            correlationId,
+          })))) ||
+      (await assignmentResolver.isPatientInScope(principal, patientId, 'ASSIGNED', {
+        correlationId,
+      }));
   }
 
   if (!allowed) {
