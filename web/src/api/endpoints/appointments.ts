@@ -154,6 +154,13 @@ export const appointmentsApi = {
     return { ...res, data: toAppointmentView(res.data) };
   },
 
+  async confirmAppointment(appointmentId: string): Promise<DataEnvelope<Appointment>> {
+    const res = await apiClient.post<DataEnvelope<AppointmentDto>>(
+      `/api/v1/appointments/${encodeURIComponent(appointmentId)}/confirm`,
+    );
+    return { ...res, data: toAppointmentView(res.data) };
+  },
+
   async getSlotAvailability(params: {
     doctorId?: string;
     fromDate: string;

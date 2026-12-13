@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
@@ -135,5 +135,29 @@ describe('AppointmentsPage (#59)', () => {
     await waitFor(() => {
       expect(screen.getByText('Đã hủy lịch hẹn.')).toBeInTheDocument();
     });
+  });
+
+  it('receptionist confirms a PENDING appointment from the detail drawer', async () => {
+    const user = userEvent.setup();
+    renderAppointments('reception.demo@medibook.local');
+
+    await waitFor(
+      () => {
+        expect(
+          screen.getAllByText('Chờ xác nhận').some((el) => el.tagName !== 'OPTION'),
+        ).toBe(true);
+      },
+      { timeout: 8000 },
+    );
+    const pendingBadge = screen
+      .getAllByText('Chờ xác nhận')
+      .find((el) => el.tagName !== 'OPTION')!;
+    const row = pendingBadge.closest('tr')!;
+    await user.click(within(row).getByRole('button', { name: 'Chi tiết' }));
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Xác nhận lịch' }, { timeout: 8000 }),
+    );
+    expect(await screen.findByText('Đã xác nhận lịch hẹn.')).toBeInTheDocument();
   });
 });
