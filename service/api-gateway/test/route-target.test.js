@@ -16,6 +16,9 @@ test('every API contract path has a Gateway route', () => {
   const internalOnlyPaths = new Set([
     '/api/v1/internal/auth/introspect',
     '/api/v1/internal/doctors/{doctorId}/account',
+    '/api/v1/internal/scope/patients',
+    '/api/v1/internal/queue-tickets/{queueTicketId}',
+    '/api/v1/identity/internal/users/{userId}',
   ]);
   const unmapped = paths.filter((apiPath) => !internalOnlyPaths.has(apiPath) && routeTarget(apiPath) === undefined);
   assert.deepEqual(unmapped, [], `Unmapped API contract paths: ${unmapped.join(', ')}`);
@@ -53,4 +56,7 @@ test('routes use segment boundaries and no longer contain dead prefixes', () => 
   assert.equal(routeTarget('/api/v1/internal/auth/introspect'), undefined);
   assert.equal(routeTarget('/api/v1/internal/doctors/doctor-1/account'), undefined);
   assert.equal(routeTarget('/api/v1/internal/patients/patient-1/account'), undefined);
+  assert.equal(routeTarget('/api/v1/internal/scope/patients'), undefined);
+  assert.equal(routeTarget('/api/v1/internal/queue-tickets/queue-1'), undefined);
+  assert.equal(routeTarget('/api/v1/identity/internal/users/user-1'), undefined);
 });

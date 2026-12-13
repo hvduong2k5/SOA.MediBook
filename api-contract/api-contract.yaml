@@ -19142,6 +19142,120 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
+  /api/v1/internal/scope/patients:
+    get:
+      operationId: getScopedPatientIds
+      summary: Resolve patient IDs in a doctor or branch data scope
+      description: Internal Consumer-to-Scheduling lookup for ASSIGNED/BRANCH scope enforcement (ADR-001). Never expose through a public Gateway route. Bodies are not wrapped in `data`.
+      tags: [Scheduling & Queue Service]
+      x-owner-service: Scheduling & Queue Service
+      x-internal-only: true
+      x-required-permissions: []
+      x-data-scope: SERVICE_SCHEDULING_SCOPE
+      x-idempotency-required: false
+      parameters:
+        - in: query
+          name: scope
+          required: true
+          schema: { type: string, enum: [ASSIGNED, BRANCH] }
+        - in: query
+          name: doctorId
+          required: false
+          schema: { type: string, format: uuid }
+          description: Required for scope ASSIGNED; taken from the caller's doctorId claim.
+        - in: query
+          name: branchId
+          required: false
+          schema:
+            type: array
+            items: { type: string, format: uuid }
+          style: form
+          explode: true
+          description: Required one or more for scope BRANCH (repeat the parameter); taken from the caller's branchIds claim.
+        - in: query
+          name: actorUserId
+          required: false
+          schema: { type: string, format: uuid }
+          description: Accepted for backward compatibility; ignored by Scheduling.
+      responses:
+        '200':
+          description: Patient IDs in scope (bare body, not wrapped in data).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [patientIds]
+                properties:
+                  patientIds:
+                    type: array
+                    items: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/v1/internal/queue-tickets/{queueTicketId}:
+    get:
+      operationId: getInternalQueueTicket
+      summary: Resolve a queue ticket status and doctor for Clinical
+      description: Internal Clinical-to-Scheduling lookup before creating an encounter. Never expose through a public Gateway route. Bodies are not wrapped in `data`.
+      tags: [Scheduling & Queue Service]
+      x-owner-service: Scheduling & Queue Service
+      x-internal-only: true
+      x-required-permissions: []
+      x-data-scope: SERVICE_SCHEDULING_LOOKUP
+      x-idempotency-required: false
+      parameters:
+        - in: path
+          name: queueTicketId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Queue ticket status and assigned doctor (bare body, not wrapped in data).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [queueTicketId, status, assignedDoctorId]
+                properties:
+                  queueTicketId: { type: string, format: uuid }
+                  status: { type: string }
+                  assignedDoctorId: { type: string, format: uuid }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/identity/internal/users/{userId}:
+    get:
+      operationId: getInternalIdentityUser
+      summary: Resolve an Identity account status for Provider doctor linking
+      description: Internal Provider-to-Identity lookup used to validate doctors.user_id before linking. Requires the configured internal service token as Bearer credential. Never expose through a public Gateway route.
+      tags: [Identity & Access]
+      x-owner-service: Identity & Access Service
+      x-internal-only: true
+      x-required-permissions: []
+      x-data-scope: SERVICE_IDENTITY
+      x-idempotency-required: false
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Identity account status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [userId, status]
+                    properties:
+                      userId: { type: string, format: uuid }
+                      status:
+                        type: string
+                        enum: [PENDING, ACTIVE, LOCKED, DISABLED]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/v1/provider/credentials:
     get:
       operationId: listCredentials

@@ -3,12 +3,11 @@ import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminNotificationsApi } from '@/api/endpoints/adminNotifications';
 import { ApiError } from '@/api/errors';
-import type { NotificationChannelType, ReminderJob } from '@/api/types';
+import type { NotificationChannelType } from '@/api/types';
 import {
   Alert,
   Button,
   EmptyState,
-  Modal,
   PageHeader,
   RealtimeConnectionBadge,
   Skeleton,
@@ -55,7 +54,6 @@ export function AdminNotificationsPage() {
 
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [selectedNotificationId, setSelectedNotificationId] = useState('notif-001');
-  const [jobToCancel, setJobToCancel] = useState<ReminderJob | null>(null);
 
   const [auditChannel, setAuditChannel] = useState('');
   const [auditTemplate, setAuditTemplate] = useState('');
@@ -168,18 +166,6 @@ export function AdminNotificationsPage() {
       adminNotificationsApi.changeNotificationTemplateStatus(vars.id, vars.status),
     onSuccess: async () => {
       setFeedback({ tone: 'success', text: 'Đã cập nhật trạng thái template.' });
-      await invalidateAll();
-    },
-  });
-
-  const cancelJobMutation = useMutation({
-    mutationFn: (job: ReminderJob) => adminNotificationsApi.cancelReminderJob(job.reminderJobId),
-    onSuccess: async (res) => {
-      setJobToCancel(null);
-      setFeedback({
-        tone: 'success',
-        text: `Đã hủy reminder job ${res.data.jobCode} (idempotent, không ảnh hưởng lịch hẹn/hồ sơ).`,
-      });
       await invalidateAll();
     },
   });
@@ -459,15 +445,6 @@ export function AdminNotificationsPage() {
                               >
                                 Log gửi
                               </Button>
-                              {job.status === 'SCHEDULED' || job.status === 'RETRY' ? (
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  onClick={() => setJobToCancel(job)}
-                                >
-                                  Hủy job
-                                </Button>
-                              ) : null}
                             </div>
                           </td>
                         </tr>
@@ -692,32 +669,6 @@ export function AdminNotificationsPage() {
         </div>
       </div>
 
-      <Modal
-        open={Boolean(jobToCancel)}
-        onClose={() => setJobToCancel(null)}
-        title="Xác nhận hủy reminder job"
-        footer={
-          <div className="patient-actions-row">
-            <Button variant="secondary" onClick={() => setJobToCancel(null)}>
-              Đóng
-            </Button>
-            <Button
-              variant="danger"
-              loading={cancelJobMutation.isPending}
-              onClick={() => {
-                if (jobToCancel) cancelJobMutation.mutate(jobToCancel);
-              }}
-            >
-              Xác nhận hủy job
-            </Button>
-          </div>
-        }
-      >
-        <p>
-          Hủy job <strong>{jobToCancel?.jobCode}</strong> sẽ dừng các lần gửi nhắc lịch tiếp theo,
-          nhưng không ảnh hưởng các thông báo đã gửi thành công hoặc lịch hẹn của bệnh nhân.
-        </p>
-      </Modal>
     </StaffShell>
   );
 }
