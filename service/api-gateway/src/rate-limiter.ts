@@ -48,3 +48,46 @@ export class FixedWindowRateLimiter {
     };
   }
 }
+
+export interface RateLimitIdentity {
+  clientIp: string;
+  userId?: string;
+  method: string;
+  path: string;
+}
+
+export type RateLimitBucket = 'general' | 'auth';
+
+export interface GatewayRateLimitResult {
+  allowed: boolean;
+  bucket: RateLimitBucket;
+  result: RateLimitResult;
+}
+
+export function rateLimitKey(identity: Pick<RateLimitIdentity, 'clientIp' | 'userId'>): string {
+  return identity.userId ? `user:${identity.userId}` : `ip:${identity.clientIp}`;
+}
+
+const sensitiveAuthPaths = new Set(['/api/v1/auth/login', '/api/v1/auth/register', '/api/v1/auth/refresh']);
+
+export function isSensitiveAuthRoute(method: string, path: string): boolean {
+  return method.toUpperCase() === 'POST' && sensitiveAuthPaths.has(path);
+}
+
+export class GatewayRateLimiter {
+  constructor(
+    private readonly generalLimiter: FixedWindowRateLimiter,
+    private readonly authLimiter: FixedWindowRateLimiter,
+  ) {}
+
+  consume(identity: RateLimitIdentity): GatewayRateLimitResult {
+    const key = rateLimitKey(identity);
+    const general = this.generalLimiter.consume(key);
+    if (!general.allowed) return { allowed: false, bucket: 'general', result: general };
+    if (!isSensitiveAuthRoute(identity.method, identity.path)) {
+      return { allowed: true, bucket: 'general', result: general };
+    }
+    const auth = this.authLimiter.consume(key);
+    return { allowed: auth.allowed, bucket: 'auth', result: auth };
+  }
+}
