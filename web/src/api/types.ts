@@ -710,7 +710,7 @@ export interface PublishedEncounter {
   chiefComplaint?: string;
   summary?: string;
   diagnosis?: string;
-  status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS' | 'COMPLETED';
+  status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS' | 'PENDING_RESULTS' | 'READY_FOR_REVIEW' | 'COMPLETED';
   publishedAt: string;
 }
 
@@ -930,6 +930,7 @@ export interface CreatePrescriptionRequest {
 
 export interface UpdatePrescriptionRequest {
   instructions?: string;
+  status?: 'DRAFT' | 'ISSUED' | 'CANCELLED';
 }
 
 export interface PrescriptionItem {
