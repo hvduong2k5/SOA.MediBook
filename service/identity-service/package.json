@@ -8,6 +8,7 @@
     "start:dev": "nest start --watch",
     "typecheck": "tsc --noEmit",
     "test": "node -r ts-node/register --test test/*.test.ts",
+    "token:service": "node scripts/generate-service-token.mjs",
     "test:integration": "node -r ts-node/register --test --test-concurrency=1 test/*.integration.ts"
   },
   "dependencies": {
