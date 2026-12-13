@@ -12,6 +12,7 @@ import {
   resolvePatientId,
 } from './clinical-audit.helper';
 import {
+  CompletedByDoctorQueryDto,
   CreateEncounterDto,
   EncounterStatus,
   ListEncountersQueryDto,
@@ -237,6 +238,46 @@ export class EncountersService {
         totalPages: totalElements === 0 ? 0 : Math.ceil(totalElements / size),
       },
     };
+  }
+
+  /** Completed encounters grouped by doctor (contract scope GLOBAL: ADMIN role only). */
+  async completedByDoctor(principal: ClinicalPrincipal, query: CompletedByDoctorQueryDto) {
+    if (!principal.roles.includes('ADMIN')) {
+      throw new ProblemException(
+        HttpStatus.FORBIDDEN,
+        'DATA_SCOPE_FORBIDDEN',
+        'Thống kê lượt khám hoàn tất yêu cầu phạm vi toàn hệ thống (GLOBAL).',
+      );
+    }
+    const from = query.from?.slice(0, 10);
+    const to = query.to?.slice(0, 10);
+    if (from && to && from > to) {
+      throw new ProblemException(HttpStatus.UNPROCESSABLE_ENTITY, 'VALIDATION_ERROR', 'Dữ liệu đầu vào vi phạm quy tắc kiểm tra.', [
+        { field: 'to', reason: 'to must be on or after from' },
+      ]);
+    }
+    const rows = await this.db.query<{
+      doctor_id: string;
+      specialty_id: string | null;
+      completed_count: number;
+    }>(
+      `SELECT doctor_id, specialty_id, COUNT(*)::int AS completed_count
+       FROM medical_encounters
+       WHERE completed_at IS NOT NULL
+         AND ($1::date IS NULL OR completed_at >= $1::date)
+         AND ($2::date IS NULL OR completed_at < ($2::date + 1))
+         AND ($3::uuid IS NULL OR doctor_id = $3)
+         AND ($4::uuid IS NULL OR specialty_id = $4)
+       GROUP BY doctor_id, specialty_id
+       ORDER BY completed_count DESC, doctor_id ASC`,
+      [from ?? null, to ?? null, query.doctorId ?? null, query.specialtyId ?? null],
+    );
+    const items = rows.rows.map((r) => ({
+      doctorId: r.doctor_id,
+      specialtyId: r.specialty_id,
+      completedCount: Number(r.completed_count),
+    }));
+    return { items, total: items.length };
   }
 
   async listMyPublishedEncounters(principal: ClinicalPrincipal, query: ListEncountersQueryDto) {

@@ -538,7 +538,8 @@ function toAppointmentHistoryDto(entry: AppointmentHistoryEntry): AppointmentHis
 
 /**
  * MSW handlers strictly for MUST/SHOULD endpoints.
- * OUT / deferred features (F004 forgot/reset password, F007, F008, F039, F098–F105, F112) MUST NOT be mocked here.
+ * OUT / deferred features (F004 forgot/reset password, F007, F008, F112) MUST NOT be mocked here.
+ * F039 (confirmAppointment) and F098/F099/F101/F103/F104 statistics are implemented and mocked below.
  */
 function catalogMockWriteError(request: Request, body: Record<string, unknown>, allowed: string[], item?: { updatedAt?: string }) {
   if (Object.keys(body).some((key) => !allowed.includes(key))) return problemResponse(422, 'VALIDATION_FAILED', 'Field không thuộc hợp đồng Provider.');
@@ -2325,6 +2326,52 @@ export const handlers = [
     });
     autoResolveAffectedByAppointment(appointmentId);
     return HttpResponse.json({ data: toAppointmentDto(apt), requestId: 'mock-req-apt-cancel' });
+  }),
+
+  http.post(`${base}/api/v1/appointments/:appointmentId/confirm`, ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json(
+        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
+        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (!user.permissions.includes('appointment.manage')) {
+      return HttpResponse.json(
+        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xác nhận lịch hẹn.' },
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const appointmentId = String(params.appointmentId);
+    const apt = mockAppointments.find((a) => a.id === appointmentId);
+    if (!apt || !canAccessAppointment(user, apt)) {
+      return HttpResponse.json(
+        { status: 404, code: 'RESOURCE_NOT_FOUND', detail: 'Không tìm thấy lịch hẹn.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (apt.status !== 'PENDING') {
+      return HttpResponse.json(
+        {
+          status: 409,
+          code: 'INVALID_STATE_TRANSITION',
+          detail: `Chỉ xác nhận được lịch hẹn đang chờ xác nhận (PENDING), hiện tại: ${apt.status}.`,
+        },
+        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const prevStatus = apt.status;
+    apt.status = 'CONFIRMED';
+    mockAppointmentHistory.push({
+      id: `hist-${Date.now()}`,
+      appointmentId,
+      eventType: 'CONFIRMED',
+      fromStatus: prevStatus,
+      toStatus: 'CONFIRMED',
+      actorRole: user.roles[0],
+      occurredAt: new Date().toISOString(),
+    });
+    return HttpResponse.json({ data: toAppointmentDto(apt), requestId: 'mock-req-apt-confirm' });
   }),
 
   http.get(`${base}/api/v1/queue-tickets/me`, ({ request }) => {
@@ -5456,6 +5503,130 @@ export const handlers = [
       return true;
     });
     return HttpResponse.json({ items, page: 1, pageSize: 50, total: items.length });
+  }),
+
+  http.get(`${base}/api/v1/statistics/patients`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    return HttpResponse.json({
+      data: [
+        { profileStatus: 'ACTIVE', patientCount: 12 },
+        { profileStatus: 'INACTIVE', patientCount: 2 },
+      ],
+      requestId: 'mock-req-stats-patients',
+    });
+  }),
+
+  http.get(`${base}/api/v1/statistics/appointments/daily`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const data = [
+      {
+        date: '2030-01-05',
+        branchId: '20000000-0000-4000-8000-000000000001',
+        totalAppointments: 2,
+        byStatus: { CONFIRMED: 1, PENDING: 1 },
+      },
+    ];
+    return HttpResponse.json({
+      data,
+      meta: { page: 0, size: 20, totalElements: data.length, totalPages: 1 },
+      requestId: 'mock-req-stats-appointments-daily',
+    });
+  }),
+
+  http.get(`${base}/api/v1/statistics/queues/daily`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const data = [
+      {
+        date: '2030-01-05',
+        branchId: '20000000-0000-4000-8000-000000000001',
+        totalTickets: 4,
+        completedTickets: 1,
+        noShowTickets: 1,
+        averageWaitMinutes: 20,
+      },
+    ];
+    return HttpResponse.json({
+      data,
+      meta: { page: 0, size: 20, totalElements: data.length, totalPages: 1 },
+      requestId: 'mock-req-stats-queues-daily',
+    });
+  }),
+
+  http.get(`${base}/api/v1/statistics/queues/no-shows`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const data = [
+      {
+        date: '2030-01-05',
+        branchId: '20000000-0000-4000-8000-000000000001',
+        doctorId: '40000000-0000-4000-8000-000000000001',
+        appointmentCount: 2,
+        noShowCount: 1,
+        noShowRate: 0.5,
+      },
+    ];
+    return HttpResponse.json({
+      data,
+      meta: { page: 0, size: 20, totalElements: data.length, totalPages: 1 },
+      requestId: 'mock-req-stats-no-shows',
+    });
+  }),
+
+  http.get(`${base}/api/v1/statistics/queues/wait-times`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    return HttpResponse.json({
+      data: {
+        fromDate: '2030-01-01',
+        toDate: '2030-01-31',
+        branchId: null,
+        ticketsSampled: 2,
+        averageWaitMinutes: 20,
+        p50WaitMinutes: 20,
+        p90WaitMinutes: 28,
+        averageServiceMinutes: 20,
+      },
+      requestId: 'mock-req-stats-wait-times',
+    });
+  }),
+
+  http.get(`${base}/api/v1/statistics/clinical/completed-by-doctor`, ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    if (!user.roles.includes('ADMIN')) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    return HttpResponse.json({
+      data: {
+        items: [
+          {
+            doctorId: '40000000-0000-4000-8000-000000000001',
+            specialtyId: '30000000-0000-4000-8000-000000000001',
+            completedCount: 3,
+          },
+        ],
+        total: 1,
+      },
+      requestId: 'mock-req-stats-completed-by-doctor',
+    });
   }),
 
   http.get(`${base}/api/v1/admin/notification-audit-logs`, ({ request }) => {

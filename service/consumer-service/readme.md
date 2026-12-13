@@ -1,6 +1,6 @@
 # Consumer Service
 
-Consumer quản lý hồ sơ hành chính của bệnh nhân trong `consumer_db`: hồ sơ, liên hệ, địa chỉ, liên hệ khẩn cấp và audit. Có 18 operation HTTP dưới `/api/v1/patients`; operation thống kê thứ 19 `/api/v1/statistics/patients` được giữ trong contract nhưng deferred (F098 OUT), chưa triển khai.
+Consumer quản lý hồ sơ hành chính của bệnh nhân trong `consumer_db`: hồ sơ, liên hệ, địa chỉ, liên hệ khẩn cấp và audit. Có 18 operation HTTP dưới `/api/v1/patients`; operation thống kê thứ 19 `/api/v1/statistics/patients` (F098) đếm bệnh nhân theo `profileStatus`, phạm vi GLOBAL (chỉ vai trò ADMIN, quyền `patient.statistics.read`), lọc theo `from`/`to` trên `created_at`.
 
 [OpenAPI](../../api-contract/api-contract.yaml) · [API Matrix](../../api-contract/matrix-api.md) · [ADR scope](../../docs/adr/ADR-001-consumer-assigned-branch-scope.md)
 
@@ -58,6 +58,6 @@ npx tsc --noEmit -p tsconfig.json
 npm run test:e2e
 ```
 
-E2E dùng HTTP NestJS, PostgreSQL và RabbitMQ thật. Suite contract kiểm tra response theo OpenAPI cho đủ 18 operation đã triển khai, validate JSON body của các POST/PATCH, kiểm tra field nullable, mã tự sinh, lý do audit, body 204 và lỗi RFC 9457. Statistics được kiểm tra vẫn deferred và trả 404. Test khác kiểm tra scope, idempotency, TTL, mã hóa replay, outbox và PII-safe logging.
+E2E dùng HTTP NestJS, PostgreSQL và RabbitMQ thật. Suite contract kiểm tra response theo OpenAPI cho đủ 19 operation đã triển khai, validate JSON body của các POST/PATCH, kiểm tra field nullable, mã tự sinh, lý do audit, body 204 và lỗi RFC 9457. Statistics (F098) được kiểm tra đếm theo trạng thái, khoảng trống trả `data=[]`, từ chối principal ngoài phạm vi GLOBAL và khoảng ngày ngược (422). Test khác kiểm tra scope, idempotency, TTL, mã hóa replay, outbox và PII-safe logging.
 
 [Consumer CI](../../.github/workflows/consumer-ci.yml) tạo dependency kiểm thử riêng và chạy lại schema SQL, build, typecheck và E2E khi Consumer hoặc contract thay đổi.

@@ -417,7 +417,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     expect(patchB.status).toBe(403);
   });
 
-  it('Contract test: all 18 implemented Consumer operations match OpenAPI & 19th statistics op is deferred (404)', async () => {
+  it('Contract test: all 19 Consumer operations match OpenAPI incl. statistics op (F098)', async () => {
     const adminToken = signJwt({
       sub: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
       roles: ['ADMIN'],
@@ -656,14 +656,15 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     expect(invalidReason.body.errors).toEqual(expect.arrayContaining([
       expect.objectContaining({ field: 'reason', message: expect.any(String), reason: expect.any(String) }),
     ]));
-    expect(consumerOperation('getPatientCountStatistics').description).toMatch(/deferred/i);
+    expect(consumerOperation('getPatientCountStatistics').description).not.toMatch(/deferred/i);
 
-    // 19. getPatientCountStatistics (F098 OUT) remains deferred (404 problem+json)
+    // 19. getPatientCountStatistics (F098): patient counts grouped by profile status
     const statsRes = await request(app.getHttpServer())
       .get('/api/v1/statistics/patients')
       .set('Authorization', `Bearer ${adminToken}`);
-    expect(statsRes.status).toBe(404);
-    expect(statsRes.headers['content-type']).toMatch(/application\/problem\+json/);
+    expect(statsRes.status).toBe(200);
+    assertConsumerResponse('getPatientCountStatistics', statsRes);
+    expect(Array.isArray(statsRes.body.data)).toBe(true);
   });
 
   it('PiiSafeLogger never leaks patient name, phone, email, address, or token', () => {

@@ -1027,6 +1027,53 @@ export interface EncounterSummary {
   checklist: EncounterChecklistItem[];
 }
 
+export interface PatientCountStatistic {
+  profileStatus: string;
+  patientCount: number;
+}
+
+export interface AppointmentDailyStatistic {
+  date: string;
+  branchId?: string | null;
+  totalAppointments: number;
+  byStatus: Record<string, number>;
+}
+
+export interface QueueDailyStatistic {
+  date: string;
+  branchId?: string | null;
+  totalTickets: number;
+  completedTickets: number;
+  noShowTickets: number;
+  averageWaitMinutes: number | null;
+}
+
+export interface NoShowStatistic {
+  date: string;
+  branchId?: string | null;
+  doctorId?: string | null;
+  appointmentCount: number;
+  noShowCount: number;
+  noShowRate: number;
+}
+
+export interface QueueWaitTimeStatistic {
+  fromDate: string;
+  toDate: string;
+  branchId?: string | null;
+  ticketsSampled: number;
+  averageWaitMinutes: number | null;
+  p50WaitMinutes: number | null;
+  p90WaitMinutes: number | null;
+  averageServiceMinutes: number | null;
+}
+
+export interface CompletedEncountersByDoctorItem {
+  doctorId: string;
+  specialtyId?: string | null;
+  completedCount: number;
+}
+
 export interface SlotAvailabilityItem {
   slotId: string;
   doctorId: string;

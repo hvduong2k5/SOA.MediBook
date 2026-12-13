@@ -301,3 +301,21 @@ export class UpdateDiagnosisDto {
   @IsString()
   notes?: string | null;
 }
+
+export class CompletedByDoctorQueryDto {
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+
+  @IsOptional()
+  @IsUUID()
+  doctorId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  specialtyId?: string;
+}

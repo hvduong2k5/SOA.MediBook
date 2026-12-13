@@ -102,6 +102,8 @@ export const mockUsersByEmail: Record<string, CurrentUser> = {
       'queue.policy.manage',
       'queue.read.all',
       'queue.statistics.read',
+      'patient.statistics.read',
+      'encounter.statistics.read',
       'notification.admin',
       'clinical.audit.read',
       'consumer.admin',

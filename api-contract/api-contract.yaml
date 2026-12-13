@@ -2612,8 +2612,7 @@ paths:
     get:
       operationId: getPatientCountStatistics
       summary: Thống kê số lượng bệnh nhân theo trạng thái
-      description: 'deferred (F098 OUT) — giữ trong contract để tham chiếu, không implement hoặc mock trong bản demo. Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
-      deprecated: true
+      description: 'Owner: Consumer Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Patient profiles
       x-owner-service: Consumer Service
@@ -3634,7 +3633,7 @@ paths:
     post:
       operationId: confirmAppointment
       summary: Xác nhận lịch hẹn
-      description: '**Deferred (OUT, F039)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -3643,9 +3642,6 @@ paths:
       x-data-scope: ASSIGNED/GLOBAL
       x-idempotency-required: false
       x-empty-state: 404 appointment not found
-      x-deferred: true
-      x-demo-scope: OUT
-      x-demo-feature: F039
       parameters:
         - $ref: '#/components/parameters/AppointmentId'
       x-permission-logic: ALL
@@ -5434,7 +5430,7 @@ paths:
     get:
       operationId: getAppointmentDailyStatistics
       summary: Thống kê lịch hẹn theo ngày
-      description: '**Deferred (OUT, F099)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -5443,9 +5439,6 @@ paths:
       x-data-scope: GLOBAL
       x-idempotency-required: false
       x-empty-state: 200 data=[], meta.totalElements=0
-      x-deferred: true
-      x-demo-scope: OUT
-      x-demo-feature: F099
       parameters:
         - in: query
           name: fromDate
@@ -5513,7 +5506,7 @@ paths:
     get:
       operationId: getQueueDailyStatistics
       summary: Thống kê hàng đợi theo ngày
-      description: '**Deferred (OUT, F103)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -5522,9 +5515,6 @@ paths:
       x-data-scope: BRANCH/GLOBAL
       x-idempotency-required: false
       x-empty-state: 200 data=[], meta.totalElements=0
-      x-deferred: true
-      x-demo-scope: OUT
-      x-demo-feature: F103
       parameters:
         - in: query
           name: fromDate
@@ -5592,7 +5582,7 @@ paths:
     get:
       operationId: getNoShowStatistics
       summary: Thống kê bệnh nhân không đến
-      description: '**Deferred (OUT, F104)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -5601,9 +5591,6 @@ paths:
       x-data-scope: BRANCH/GLOBAL
       x-idempotency-required: false
       x-empty-state: 200 data=[], meta.totalElements=0
-      x-deferred: true
-      x-demo-scope: OUT
-      x-demo-feature: F104
       parameters:
         - in: query
           name: fromDate
@@ -5678,7 +5665,7 @@ paths:
     get:
       operationId: getQueueWaitTimeStatistics
       summary: Thống kê thời gian chờ hàng đợi
-      description: '**Deferred (OUT, F103)**: giữ trong contract, chưa triển khai và không mock trong demo. Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Tính trên queue ticket có ngày hoạt động của cơ sở (`queueDate`) trong khoảng `fromDate`–`toDate`: thời gian chờ = `called_at` − `checked_in_at` (chỉ ticket đã được gọi), thời gian khám = `completed_at` − `started_at` (chỉ ticket đã hoàn tất).'
+      description: 'Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Tính trên queue ticket có ngày hoạt động của cơ sở (`queueDate`) trong khoảng `fromDate`–`toDate`: thời gian chờ = `called_at` − `checked_in_at` (chỉ ticket đã được gọi), thời gian khám = `completed_at` − `started_at` (chỉ ticket đã hoàn tất).'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
@@ -5687,9 +5674,6 @@ paths:
       x-data-scope: BRANCH/GLOBAL
       x-idempotency-required: false
       x-empty-state: 200 data.ticketsSampled=0, các chỉ số thời gian = null
-      x-deferred: true
-      x-demo-scope: OUT
-      x-demo-feature: F103
       parameters:
         - in: query
           name: fromDate
@@ -17770,7 +17754,7 @@ paths:
     get:
       operationId: getCompletedEncountersByDoctor
       summary: Thống kê số lượt khám hoàn tất theo bác sĩ/chuyên khoa
-      description: 'deferred (F101 OUT) — giữ trong contract để tham chiếu, không implement hoặc mock trong bản demo. Owner:
+      description: 'Owner:
         Clinical Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. Scope: GLOBAL.'
       tags:
       - Clinical records
@@ -17868,7 +17852,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClinicalErrorEnvelope'
-      deprecated: true
   /api/v1/notifications:
     get:
       operationId: listMyNotifications
@@ -26104,8 +26087,23 @@ components:
           $ref: '#/components/schemas/PageMeta'
     PageCompletedEncounterStat:
       type: object
-      additionalProperties: true
-      description: Aggregate response; implementation must return documented resource projection.
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [items, total]
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                required: [doctorId, completedCount]
+                properties:
+                  doctorId: { type: string, format: uuid }
+                  specialtyId: { type: [string, 'null'], format: uuid }
+                  completedCount: { type: integer, minimum: 0 }
+            total: { type: integer, minimum: 0 }
+        requestId: { type: string }
     PageDiagnoses:
       type: object
       required:

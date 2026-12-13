@@ -368,6 +368,43 @@ export class PatientsService {
     };
   }
 
+  /** Patient counts grouped by profile status (contract scope GLOBAL: ADMIN role only). */
+  async patientCountStatistics(
+    principal: Principal,
+    query: { from?: string; to?: string },
+  ): Promise<Array<{ profileStatus: string; patientCount: number }>> {
+    if (!principal.roles.includes('ADMIN')) {
+      throw new ProblemException(
+        HttpStatus.FORBIDDEN,
+        'DATA_SCOPE_FORBIDDEN',
+        'Thống kê bệnh nhân yêu cầu phạm vi toàn hệ thống (GLOBAL).',
+      );
+    }
+    const from = query.from?.slice(0, 10);
+    const to = query.to?.slice(0, 10);
+    if (from && to && from > to) {
+      throw new ProblemException(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        'VALIDATION_ERROR',
+        'Dữ liệu đầu vào vi phạm quy tắc kiểm tra.',
+        [{ field: 'to', reason: 'to must be on or after from' }],
+      );
+    }
+    const rows = await this.db.query<{ profile_status: string; patient_count: number }>(
+      `SELECT profile_status, COUNT(*)::int AS patient_count
+       FROM patients
+       WHERE ($1::date IS NULL OR created_at >= $1::date)
+         AND ($2::date IS NULL OR created_at < ($2::date + 1))
+       GROUP BY profile_status
+       ORDER BY profile_status`,
+      [from ?? null, to ?? null],
+    );
+    return rows.rows.map((r) => ({
+      profileStatus: r.profile_status,
+      patientCount: Number(r.patient_count),
+    }));
+  }
+
   async getPatient(
     principal: Principal,
     patientId: string,

@@ -11,6 +11,7 @@ import { InternalModule } from './internal/internal.module';
 import { QueueModule } from './queue/queue.module';
 import { ReservationsModule } from './reservations/reservations.module';
 import { SlotsModule } from './slots/slots.module';
+import { StatisticsModule } from './statistics/statistics.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { SlotsModule } from './slots/slots.module';
     AffectedAppointmentsModule,
     QueueModule,
     InternalModule,
+    StatisticsModule,
   ],
 })
 export class AppModule implements NestModule {

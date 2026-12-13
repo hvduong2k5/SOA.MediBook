@@ -1,5 +1,6 @@
 import { HttpStatus, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { randomUUID } from 'crypto';
 import * as jwt from 'jsonwebtoken';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
@@ -100,16 +101,52 @@ describe('Clinical Service - Prescriptions, Follow-ups, Versions & Audit (#39) E
     await app.close();
   });
 
-  it('does NOT implement getCompletedEncountersByDoctor (F101 OUT)', async () => {
+  it('implements getCompletedEncountersByDoctor grouped by doctor (F101)', async () => {
     const adminToken = signJwt({
       sub: adminUserId,
       roles: ['ADMIN'],
       permissions: ['encounter.statistics.read'],
     });
-    const res = await request(app.getHttpServer())
-      .get('/api/v1/statistics/clinical/completed-by-doctor')
+    const specialtyId = randomUUID();
+    const seedCompleted = async (doctor: string, completedAt: string) => {
+      const id = randomUUID();
+      await db.query(
+        `INSERT INTO medical_encounters
+           (encounter_id, encounter_code, queue_ticket_id, patient_id, doctor_id, specialty_id, status, completed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'COMPLETED', $7)`,
+        [id, `ENC-STAT-${id.slice(0, 8)}`, randomUUID(), patientId, doctor, specialtyId, completedAt],
+      );
+      createdEncounterIds.push(id);
+    };
+    await seedCompleted(doctorId, '2030-01-05T02:00:00.000Z');
+    await seedCompleted(doctorId, '2030-01-05T03:00:00.000Z');
+    await seedCompleted(randomUUID(), '2030-01-06T02:00:00.000Z');
+
+    const day1 = await request(app.getHttpServer())
+      .get('/api/v1/statistics/clinical/completed-by-doctor?from=2030-01-05&to=2030-01-05')
       .set('Authorization', `Bearer ${adminToken}`);
-    expect(res.status).toBe(404);
+    expect(day1.status).toBe(200);
+    expect(day1.body.data).toEqual({
+      items: [{ doctorId, specialtyId, completedCount: 2 }],
+      total: 1,
+    });
+
+    const doctorToken = signJwt({
+      sub: doctorId,
+      doctorId,
+      roles: ['DOCTOR'],
+      permissions: ['encounter.statistics.read'],
+    });
+    const denied = await request(app.getHttpServer())
+      .get('/api/v1/statistics/clinical/completed-by-doctor')
+      .set('Authorization', `Bearer ${doctorToken}`);
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe('DATA_SCOPE_FORBIDDEN');
+
+    const inverted = await request(app.getHttpServer())
+      .get('/api/v1/statistics/clinical/completed-by-doctor?from=2030-02-01&to=2030-01-01')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(inverted.status).toBe(422);
   });
 
   it('Prescriptions CRUD + issue immutability (409) + Follow-up outbox non-PHI + Versions/Audit scope + Patient F070-F073 gate', async () => {

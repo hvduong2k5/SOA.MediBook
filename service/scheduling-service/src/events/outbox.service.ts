@@ -7,6 +7,7 @@ import { APP_CONFIG, AppConfig } from '../config';
 /** Routing keys this service publishes (event-api.yaml; the event type equals the routing key). */
 export const ROUTING = {
   appointmentCreated: 'scheduling.appointment.created.v1',
+  appointmentConfirmed: 'scheduling.appointment.confirmed.v1',
   appointmentRescheduled: 'scheduling.appointment.rescheduled.v1',
   appointmentCancelled: 'scheduling.appointment.cancelled.v1',
   appointmentExpired: 'scheduling.appointment.expired.v1',

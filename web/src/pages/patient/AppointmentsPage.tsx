@@ -172,6 +172,21 @@ export function AppointmentsPage() {
     },
   });
 
+  const confirmMutation = useMutation({
+    mutationFn: (appointmentId: string) => appointmentsApi.confirmAppointment(appointmentId),
+    onSuccess: () => {
+      setFeedback({ tone: 'success', text: 'Đã xác nhận lịch hẹn.' });
+      void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      if (detailId) {
+        void queryClient.invalidateQueries({ queryKey: ['appointments', 'detail', detailId] });
+        void queryClient.invalidateQueries({ queryKey: ['appointments', 'history', detailId] });
+      }
+    },
+    onError: (err) => {
+      setFeedback({ tone: 'danger', text: mapAppointmentActionError(err) });
+    },
+  });
+
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, location.pathname);
@@ -459,6 +474,16 @@ export function AppointmentsPage() {
 
                   {canModify(detailQuery.data.data) && (
                     <div className="patient-item-actions">
+                      {detailQuery.data.data.status === 'PENDING' &&
+                        user.permissions.includes('appointment.manage') && (
+                          <Button
+                            size="sm"
+                            onClick={() => confirmMutation.mutate(detailQuery.data!.data.id)}
+                            disabled={confirmMutation.isPending}
+                          >
+                            Xác nhận lịch
+                          </Button>
+                        )}
                       <Button
                         size="sm"
                         variant="outline"

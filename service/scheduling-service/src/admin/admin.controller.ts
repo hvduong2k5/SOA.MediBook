@@ -6,7 +6,7 @@ import { ListAuditLogsQueryDto, UpdateBookingPolicyDto, UpdateQueuePolicyDto } f
 import { AuditLogsService } from './audit-logs.service';
 import { PoliciesService } from './policies.service';
 
-/** Admin operations of issue #31. All are GLOBAL scope; statistics (F099/F103/F104) are deferred and have no route. */
+/** Admin operations of issue #31. All are GLOBAL scope. Statistics live in StatisticsController. */
 @Controller('api/v1/admin')
 @UseGuards(JwtAuthGuard, PermissionsGuard, RateLimitGuard)
 export class AdminController {

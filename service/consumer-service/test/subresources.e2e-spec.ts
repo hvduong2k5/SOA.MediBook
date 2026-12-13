@@ -81,7 +81,7 @@ describe('Consumer Service - Subresources & Audit API (#13) E2E', () => {
     await app.close();
   });
 
-  it('does NOT implement getPatientCountStatistics (F098 OUT)', async () => {
+  it('implements getPatientCountStatistics grouped by profile status (F098)', async () => {
     const adminToken = signToken({
       sub: adminUserId,
       roles: ['ADMIN'],
@@ -90,7 +90,8 @@ describe('Consumer Service - Subresources & Audit API (#13) E2E', () => {
     const res = await request(app.getHttpServer())
       .get('/api/v1/statistics/patients')
       .set('Authorization', `Bearer ${adminToken}`);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+    expect(Array.isArray(res.body.data)).toBe(true);
   });
 
   it('CRUD contacts: unique 409, atomic primary switch, SELF vs 403, hard delete 204 + audit', async () => {
