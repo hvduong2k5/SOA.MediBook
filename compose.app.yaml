@@ -35,6 +35,12 @@ services:
       JWT_ISSUER: "${JWT_ISSUER:-https://identity.medibook.local}"
       JWT_AUDIENCE: "${JWT_AUDIENCE:-medibook-api}"
       IDENTITY_INTROSPECTION_TOKEN: "${IDENTITY_INTROSPECTION_TOKEN:?Set IDENTITY_INTROSPECTION_TOKEN (token noi bo gateway <-> identity-service)}"
+      GATEWAY_CORS_ORIGINS: "${GATEWAY_CORS_ORIGINS:-http://localhost:3000,http://localhost:5173,http://localhost:4173}"
+      GATEWAY_AUTH_RATE_LIMIT_MAX_REQUESTS: "${GATEWAY_AUTH_RATE_LIMIT_MAX_REQUESTS:-10}"
+      GATEWAY_AUTH_RATE_LIMIT_WINDOW_MS: "${GATEWAY_AUTH_RATE_LIMIT_WINDOW_MS:-60000}"
+      GATEWAY_SSE_MAX_CONNECTIONS: "${GATEWAY_SSE_MAX_CONNECTIONS:-1000}"
+      GATEWAY_SHUTDOWN_TIMEOUT_MS: "${GATEWAY_SHUTDOWN_TIMEOUT_MS:-10000}"
+      GATEWAY_LOG_LEVEL: "${GATEWAY_LOG_LEVEL:-info}"
     depends_on:
       - identity-service
       - consumer-service
