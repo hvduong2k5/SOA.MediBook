@@ -1,0 +1,173 @@
+# compose.app.yaml - noi api-gateway <-> 6 backend service tren network chung appnet.
+#
+# File nay chua bao gom ha tang du lieu/broker: khi chay that can them
+# compose.broker.yaml (RabbitMQ, o thu muc goc repo) va PostgreSQL rieng cua
+# tung service (hoac DB URL ngoai qua cac bien *_DB_URL). Cac URL RabbitMQ/DB
+# trong file nay lay tu bien moi truong host, tro toi broker/DB do cac stack
+# kia cung cap (vi du host.docker.internal hoac ten service khi gop compose).
+#
+# Frontend chay ngoai compose: tro VITE_API_BASE_URL ve http://localhost:8080.
+# Chi api-gateway publish cong 8080 ra host; cac backend khong publish cong nao.
+#
+# Bien bat buoc (secret) dung ${VAR:?mo ta}; gia tri sau :- la mac dinh dev
+# khong nhay cam, doi chieu .env.example cua tung service.
+# Ten service trong compose trung voi ten thu muc service de DNS phan giai
+# (identity-service:8081, consumer-service:8082, provider-service:8083,
+# scheduling-service:8084, clinical-service:8085, reminder-service:8086).
+
+services:
+  api-gateway:
+    build:
+      context: ./service/api-gateway
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      NODE_ENV: "${NODE_ENV:-development}"
+      GATEWAY_PORT: "8080"
+      IDENTITY_SERVICE_URL: "http://identity-service:8081"
+      CONSUMER_SERVICE_URL: "http://consumer-service:8082"
+      PROVIDER_SERVICE_URL: "http://provider-service:8083"
+      SCHEDULING_SERVICE_URL: "http://scheduling-service:8084"
+      CLINICAL_SERVICE_URL: "http://clinical-service:8085"
+      REMINDER_SERVICE_URL: "http://reminder-service:8086"
+      JWT_JWKS_URL: "http://identity-service:8081/.well-known/jwks.json"
+      JWT_ISSUER: "${JWT_ISSUER:-https://identity.medibook.local}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-medibook-api}"
+      IDENTITY_INTROSPECTION_TOKEN: "${IDENTITY_INTROSPECTION_TOKEN:?Set IDENTITY_INTROSPECTION_TOKEN (token noi bo gateway <-> identity-service)}"
+    depends_on:
+      - identity-service
+      - consumer-service
+      - provider-service
+      - scheduling-service
+      - clinical-service
+      - reminder-service
+    networks:
+      - appnet
+
+  identity-service:
+    build:
+      context: ./service/identity-service
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: "${NODE_ENV:-development}"
+      PORT: "8081"
+      IDENTITY_DB_URL: "${IDENTITY_DB_URL:?Set IDENTITY_DB_URL (PostgreSQL cua identity-service)}"
+      IDENTITY_RABBITMQ_URL: "${IDENTITY_RABBITMQ_URL:?Set IDENTITY_RABBITMQ_URL (broker chung, xem compose.broker.yaml)}"
+      IDENTITY_RABBITMQ_ENABLED: "${IDENTITY_RABBITMQ_ENABLED:-true}"
+      IDENTITY_RABBITMQ_PREFETCH: "${IDENTITY_RABBITMQ_PREFETCH:-1}"
+      CONSUMER_SERVICE_URL: "http://consumer-service:8082"
+      IDENTITY_CONSUMER_SERVICE_TOKEN: "${IDENTITY_CONSUMER_SERVICE_TOKEN:?Set IDENTITY_CONSUMER_SERVICE_TOKEN (token noi bo identity-service -> consumer-service)}"
+      IDENTITY_INTROSPECTION_TOKEN: "${IDENTITY_INTROSPECTION_TOKEN:?Set IDENTITY_INTROSPECTION_TOKEN (phai khop api-gateway)}"
+      IDENTITY_PROVIDER_SERVICE_TOKEN: "${IDENTITY_PROVIDER_SERVICE_TOKEN:?Set IDENTITY_PROVIDER_SERVICE_TOKEN (phai khop PROVIDER_IDENTITY_SERVICE_TOKEN cua provider-service)}"
+      JWT_ISSUER: "${JWT_ISSUER:-https://identity.medibook.local}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-medibook-api}"
+      JWT_ACCESS_TOKEN_TTL: "${JWT_ACCESS_TOKEN_TTL:-15m}"
+      JWT_REFRESH_TOKEN_TTL: "${JWT_REFRESH_TOKEN_TTL:-30d}"
+      JWT_KEY_ID: "${JWT_KEY_ID:-local-signing-key}"
+      JWT_SIGNING_PRIVATE_KEY: "${JWT_SIGNING_PRIVATE_KEY:?Set JWT_SIGNING_PRIVATE_KEY (PEM private key RS256, \\n thay cho newline)}"
+      JWT_SIGNING_PUBLIC_KEY: "${JWT_SIGNING_PUBLIC_KEY:?Set JWT_SIGNING_PUBLIC_KEY (PEM public key khop private key)}"
+      JWT_PREVIOUS_PUBLIC_KEYS_JSON: "${JWT_PREVIOUS_PUBLIC_KEYS_JSON:-[]}"
+      IDEMPOTENCY_ENCRYPTION_KEY: "${IDEMPOTENCY_ENCRYPTION_KEY:?Set IDEMPOTENCY_ENCRYPTION_KEY (khoa ma hoa idempotency)}"
+      IDEMPOTENCY_ENCRYPTION_KEY_VERSION: "${IDEMPOTENCY_ENCRYPTION_KEY_VERSION:-v1}"
+    networks:
+      - appnet
+
+  consumer-service:
+    build:
+      context: ./service/consumer-service
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8082"
+      CONSUMER_DB_URL: "${CONSUMER_DB_URL:?Set CONSUMER_DB_URL (PostgreSQL cua consumer-service)}"
+      RABBITMQ_URL: "${RABBITMQ_URL:?Set RABBITMQ_URL (broker chung, xem compose.broker.yaml)}"
+      JWT_SIGNING_KEY: "${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY (HS256 shared key do Identity cap)}"
+      JWT_ISSUER: "${JWT_ISSUER:-https://identity.medibook.local}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-medibook-api}"
+      JWT_VERIFICATION: "jwks"
+      JWT_JWKS_URL: "http://identity-service:8081/.well-known/jwks.json"
+      IDEMPOTENCY_ENCRYPTION_KEY: "${IDEMPOTENCY_ENCRYPTION_KEY:?Set IDEMPOTENCY_ENCRYPTION_KEY (khoa ma hoa idempotency)}"
+      IDEMPOTENCY_KEY_VERSION: "${IDEMPOTENCY_KEY_VERSION:-v1}"
+      SCHEDULING_SERVICE_URL: "http://scheduling-service:8084"
+    networks:
+      - appnet
+
+  provider-service:
+    build:
+      context: ./service/provider-service
+      dockerfile: Dockerfile
+    environment:
+      # PROVIDER_HOST=0.0.0.0 dat trong Dockerfile (code mac dinh 127.0.0.1).
+      PROVIDER_PORT: "8083"
+      PROVIDER_DB_URL: "${PROVIDER_DB_URL:?Set PROVIDER_DB_URL (PostgreSQL cua provider-service; hoac PROVIDER_DB_PASSWORD + PROVIDER_DB_PORT theo readme)}"
+      PROVIDER_RABBITMQ_URL: "${PROVIDER_RABBITMQ_URL:?Set PROVIDER_RABBITMQ_URL (broker chung, xem compose.broker.yaml)}"
+      PROVIDER_JWKS_URL: "${PROVIDER_JWKS_URL:-http://identity-service:8081/.well-known/jwks.json}"
+      PROVIDER_JWT_ISSUER: "${PROVIDER_JWT_ISSUER:-https://identity.medibook.local}"
+      PROVIDER_IDENTITY_URL: "${PROVIDER_IDENTITY_URL:-http://identity-service:8081}"
+      PROVIDER_IDENTITY_SERVICE_TOKEN: "${PROVIDER_IDENTITY_SERVICE_TOKEN:?Set PROVIDER_IDENTITY_SERVICE_TOKEN (phai khop IDENTITY_PROVIDER_SERVICE_TOKEN cua identity-service)}"
+      PROVIDER_INTERNAL_API_TOKEN: "${PROVIDER_INTERNAL_API_TOKEN:?Set PROVIDER_INTERNAL_API_TOKEN (bearer noi bo, phai khop REMINDER_PROVIDER_API_TOKEN cua reminder-service)}"
+    volumes:
+      # provider doc OpenAPI tu ../../../api-contract/api-contract.yaml tinh tu
+      # /app/dist -> /api-contract/api-contract.yaml (xem Dockerfile cua service).
+      - ./api-contract:/api-contract:ro
+    networks:
+      - appnet
+
+  scheduling-service:
+    build:
+      context: ./service/scheduling-service
+      dockerfile: Dockerfile
+    environment:
+      # Cau hinh khong nhay cam nam trong config.json (bake vao image), env override.
+      PORT: "8084"
+      SCHEDULING_DB_URL: "${SCHEDULING_DB_URL:?Set SCHEDULING_DB_URL (PostgreSQL cua scheduling-service)}"
+      JWT_SIGNING_KEY: "${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY (HS256 theo config.json jwt.verification=hs256)}"
+      JWT_VERIFICATION: "jwks"
+      JWT_JWKS_URL: "http://identity-service:8081/.well-known/jwks.json"
+      IDEMPOTENCY_ENCRYPTION_KEY: "${IDEMPOTENCY_ENCRYPTION_KEY:?Set IDEMPOTENCY_ENCRYPTION_KEY (base64 cua 32 byte ngau nhien)}"
+      RABBITMQ_URL: "${RABBITMQ_URL:?Set RABBITMQ_URL (broker chung, xem compose.broker.yaml)}"
+    networks:
+      - appnet
+
+  clinical-service:
+    build:
+      context: ./service/clinical-service
+      dockerfile: Dockerfile
+    environment:
+      PORT: "8085"
+      CLINICAL_DB_URL: "${CLINICAL_DB_URL:?Set CLINICAL_DB_URL (PostgreSQL cua clinical-service)}"
+      RABBITMQ_URL: "${RABBITMQ_URL:?Set RABBITMQ_URL (broker chung, xem compose.broker.yaml)}"
+      JWT_SIGNING_KEY: "${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY (HS256 shared key do Identity cap)}"
+      JWT_ISSUER: "${JWT_ISSUER:-https://identity.medibook.local}"
+      JWT_AUDIENCE: "${JWT_AUDIENCE:-medibook-api}"
+      JWT_VERIFICATION: "jwks"
+      JWT_JWKS_URL: "http://identity-service:8081/.well-known/jwks.json"
+      SCHEDULING_SERVICE_URL: "http://scheduling-service:8084"
+    networks:
+      - appnet
+
+  reminder-service:
+    build:
+      context: ./service/reminder-service
+      dockerfile: Dockerfile
+    environment:
+      NODE_ENV: "${NODE_ENV:-development}"
+      # Code mac dinh PORT=8086 (khop gateway route-target mac dinh REMINDER_SERVICE_URL).
+      PORT: "8086"
+      REMINDER_DB_URL: "${REMINDER_DB_URL:?Set REMINDER_DB_URL (PostgreSQL cua reminder-service)}"
+      REMINDER_RABBITMQ_URL: "${REMINDER_RABBITMQ_URL:?Set REMINDER_RABBITMQ_URL (broker chung, xem compose.broker.yaml)}"
+      REMINDER_RABBITMQ_ENABLED: "${REMINDER_RABBITMQ_ENABLED:-true}"
+      REMINDER_JWT_ISSUER: "${REMINDER_JWT_ISSUER:-https://identity.medibook.local}"
+      REMINDER_JWT_AUDIENCE: "${REMINDER_JWT_AUDIENCE:-medibook-api}"
+      REMINDER_JWKS_URL: "${REMINDER_JWKS_URL:-http://identity-service:8081/.well-known/jwks.json}"
+      REMINDER_JWT_HS256_SECRET: "${REMINDER_JWT_HS256_SECRET:-}"
+      REMINDER_SCHEDULING_API_URL: "${REMINDER_SCHEDULING_API_URL:-http://scheduling-service:8084}"
+      REMINDER_SCHEDULING_API_TOKEN: "${REMINDER_SCHEDULING_API_TOKEN:?Set REMINDER_SCHEDULING_API_TOKEN (bearer co appointment.read.all de goi scheduling-service)}"
+      REMINDER_PROVIDER_API_URL: "${REMINDER_PROVIDER_API_URL:-http://provider-service:8083}"
+      REMINDER_PROVIDER_API_TOKEN: "${REMINDER_PROVIDER_API_TOKEN:?Set REMINDER_PROVIDER_API_TOKEN (phai khop PROVIDER_INTERNAL_API_TOKEN cua provider-service)}"
+    networks:
+      - appnet
+
+networks:
+  appnet:
+    driver: bridge

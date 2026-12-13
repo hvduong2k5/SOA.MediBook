@@ -5,6 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import * as jwt from 'jsonwebtoken';
+import { verifyTokenWithJwks } from './jwks-verifier';
 import { ProblemException } from './problem-details';
 
 export interface Principal {
@@ -31,7 +32,7 @@ export interface AuthenticatedRequest {
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const authHeader = req.headers['authorization'];
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
@@ -51,12 +52,8 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
 
-    const secret = process.env.JWT_SIGNING_KEY || 'change-me-in-local-only';
     try {
-      const payload = jwt.verify(token, secret, {
-        issuer: process.env.JWT_ISSUER || 'https://identity.medibook.local',
-        audience: process.env.JWT_AUDIENCE || 'medibook-api',
-      }) as jwt.JwtPayload;
+      const payload = await this.verify(token);
 
       const isService =
         payload.tokenType === 'SERVICE' ||
@@ -115,5 +112,16 @@ export class JwtAuthGuard implements CanActivate {
         'Token không hợp lệ hoặc đã hết hạn.',
       );
     }
+  }
+
+  /** JWT_VERIFICATION=jwks: RS256 qua JWKS của Identity (token qua Gateway); mặc định hs256 cho test/dev cô lập. */
+  private async verify(token: string): Promise<jwt.JwtPayload> {
+    const issuer = process.env.JWT_ISSUER || 'https://identity.medibook.local';
+    const audience = process.env.JWT_AUDIENCE || 'medibook-api';
+    if (process.env.JWT_VERIFICATION === 'jwks') {
+      return verifyTokenWithJwks(token, issuer, audience);
+    }
+    const secret = process.env.JWT_SIGNING_KEY || 'change-me-in-local-only';
+    return jwt.verify(token, secret, { issuer, audience }) as jwt.JwtPayload;
   }
 }

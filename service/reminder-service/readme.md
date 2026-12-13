@@ -72,7 +72,7 @@ npm run test:integration
 
 | Biến | Mặc định local | Ý nghĩa |
 |---|---|---|
-| `PORT` | `3006` | Cổng NestJS |
+| `PORT` | `8086` | Cổng NestJS (khớp mặc định `REMINDER_SERVICE_URL` của gateway) |
 | `REMINDER_DB_URL` | PostgreSQL local trong `.env.example` | URL kết nối (ưu tiên khi được đặt) |
 | `REMINDER_DB_HOST/PORT/NAME/USER/PASSWORD` | localhost / 5433 / reminder_notification_db / reminder | Kết nối theo từng trường khi không dùng URL |
 | `REMINDER_DB_SSL` | `false` | Bật TLS ngoài local khi cần |
