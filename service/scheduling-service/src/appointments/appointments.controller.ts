@@ -7,7 +7,7 @@ import { CreateAppointmentDto, HistoryQueryDto, ListAppointmentsQueryDto, Resche
 import { AppointmentsService } from './appointments.service';
 
 /**
- * Appointment operations of issue #29. confirmAppointment (F039) is OUT/deferred and has no route.
+ * Appointment operations of issue #29, plus confirmAppointment (F039).
  */
 @Controller('api/v1/appointments')
 @UseGuards(JwtAuthGuard, PermissionsGuard, RateLimitGuard)
@@ -58,6 +58,13 @@ export class AppointmentsController {
     @Body() dto: ReasonDto,
   ) {
     return { data: await this.appointments.cancel(req.principal!, id, dto.reason), requestId: req.traceId };
+  }
+
+  @Post(':appointmentId/confirm')
+  @HttpCode(200)
+  @RequirePermissions('ALL', 'appointment.manage')
+  async confirmAppointment(@Req() req: AuthenticatedRequest, @Param('appointmentId', ParseUUIDPipe) id: string) {
+    return { data: await this.appointments.confirm(req.principal!, id), requestId: req.traceId };
   }
 
   @Get(':appointmentId/history')

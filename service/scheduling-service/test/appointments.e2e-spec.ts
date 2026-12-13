@@ -369,4 +369,74 @@ describe('Appointments API (#29)', () => {
       await history(id, patient(), { sort: 'actionCode,asc' }).expect(422);
     });
   });
+
+  describe('confirmAppointment (F039)', () => {
+    const doctorManage = (id = doctorId) =>
+      bearer(ctx.config, { doctorId: id, permissions: ['appointment.manage', 'appointment.read.assigned'] });
+
+    const pendingAppointment = () =>
+      insertAppointment(ctx.db, {
+        branchId,
+        doctorId,
+        patientId,
+        startsAt: daysFromNow(4, (minute += 15)),
+        appointmentStatus: 'PENDING',
+      });
+
+    it('PENDING -> CONFIRMED by the assigned doctor, with history and outbox event', async () => {
+      const { appointmentId } = await pendingAppointment();
+      const res = await http()
+        .post(`/api/v1/appointments/${appointmentId}/confirm`)
+        .set('Authorization', doctorManage())
+        .expect(200);
+      expect(res.body.data.status).toBe('CONFIRMED');
+
+      const hist = await ctx.db.query(
+        `SELECT action_code, from_status, to_status FROM appointment_status_history
+         WHERE appointment_id = $1 ORDER BY occurred_at DESC, history_id DESC LIMIT 1`,
+        [appointmentId],
+      );
+      expect(hist.rows[0]).toMatchObject({
+        action_code: 'CONFIRMED',
+        from_status: 'PENDING',
+        to_status: 'CONFIRMED',
+      });
+
+      const events = await ctx.db.query(
+        `SELECT routing_key, payload FROM outbox_events
+         WHERE aggregate_id = $1 AND routing_key = 'scheduling.appointment.confirmed.v1'`,
+        [appointmentId],
+      );
+      expect(events.rows).toHaveLength(1);
+      expect(events.rows[0].payload.eventType).toBe('scheduling.appointment.confirmed.v1');
+      expect(events.rows[0].payload.data).toMatchObject({ appointmentId, patientId, doctorId });
+    });
+
+    it('rejects confirming an already CONFIRMED appointment with 409', async () => {
+      const { appointmentId } = await insertAppointment(ctx.db, {
+        branchId,
+        doctorId,
+        patientId,
+        startsAt: daysFromNow(4, (minute += 15)),
+      });
+      const res = await http()
+        .post(`/api/v1/appointments/${appointmentId}/confirm`)
+        .set('Authorization', doctorManage())
+        .expect(409);
+      expect(res.body.code).toBe('INVALID_STATE_TRANSITION');
+    });
+
+    it('hides out-of-scope appointments from other doctors (404) and requires appointment.manage (403)', async () => {
+      const { appointmentId } = await pendingAppointment();
+      await http()
+        .post(`/api/v1/appointments/${appointmentId}/confirm`)
+        .set('Authorization', doctorManage(otherDoctorId))
+        .expect(404);
+      await http()
+        .post(`/api/v1/appointments/${appointmentId}/confirm`)
+        .set('Authorization', doctor())
+        .expect(403);
+      await http().post(`/api/v1/appointments/${appointmentId}/confirm`).expect(401);
+    });
+  });
 });

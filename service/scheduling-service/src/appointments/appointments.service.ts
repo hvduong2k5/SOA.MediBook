@@ -209,6 +209,41 @@ export class AppointmentsService {
     });
   }
 
+  /** PENDING → CONFIRMED (F039): only a still-pending, not-yet-checked-in appointment can be confirmed. */
+  async confirm(principal: Principal, appointmentId: string) {
+    return this.db.withTransaction(async (client) => {
+      const { row, access } = await this.lockActive(client, principal, appointmentId, SCOPES.confirm, 'xác nhận');
+      // Contract scope for confirmAppointment is ASSIGNED/GLOBAL; a BRANCH-only broad
+      // grant does not confirm (hidden as not found, like other out-of-scope reads).
+      if (access === 'BRANCH') throw notFound();
+      if (row.status !== 'PENDING') {
+        throw new ProblemException(
+          HttpStatus.CONFLICT,
+          'INVALID_STATE_TRANSITION',
+          `Chỉ xác nhận được lịch hẹn đang chờ xác nhận (PENDING), hiện tại: ${row.status}.`,
+        );
+      }
+      const u = await client.query<AppointmentRow>(
+        `UPDATE appointments SET status = 'CONFIRMED', updated_at = now() WHERE appointment_id = $1 RETURNING ${APPOINTMENT_COLUMNS}`,
+        [appointmentId],
+      );
+      const confirmed = u.rows[0];
+      await this.writeHistory(client, appointmentId, 'CONFIRMED', row.status, 'CONFIRMED', undefined, principal.userId);
+      await this.outbox.enqueue(client, {
+        aggregateType: 'APPOINTMENT',
+        aggregateId: appointmentId,
+        routingKey: ROUTING.appointmentConfirmed,
+        data: {
+          appointmentId,
+          patientId: confirmed.patient_id,
+          doctorId: confirmed.doctor_id,
+          confirmedAt: new Date().toISOString(),
+        },
+      });
+      return toAppointment(confirmed);
+    });
+  }
+
   async history(principal: Principal, appointmentId: string, q: HistoryQueryDto) {
     await this.findInScope(principal, appointmentId, SCOPES.history);
     const { page, size } = resolvePage(q, this.config.pagination);
@@ -311,7 +346,7 @@ export class AppointmentsService {
   private async writeHistory(
     client: PoolClient,
     appointmentId: string,
-    action: 'RESCHEDULED' | 'CANCELLED',
+    action: 'RESCHEDULED' | 'CANCELLED' | 'CONFIRMED',
     from: string,
     to: string,
     reason: string | undefined,
