@@ -464,4 +464,76 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
     expect(third.body.code).toBe('RATE_LIMIT_EXCEEDED');
     expect(third.body.traceId).toBeTruthy();
   });
+
+  describe('patient count statistics (F098)', () => {
+    const adminStatsToken = () =>
+      signToken({
+        sub: 'dddddddd-dddd-4ddd-8ddd-dddddddddd01',
+        roles: ['ADMIN'],
+        permissions: ['patient.statistics.read'],
+      });
+    const receptionistStatsToken = () =>
+      signToken({
+        sub: receptionistUserId,
+        roles: ['RECEPTIONIST'],
+        permissions: ['patient.statistics.read'],
+        branchIds: ['20000000-0000-4000-8000-000000000001'],
+      });
+
+    async function insertPatientAt(status: string, createdAt: string): Promise<string> {
+      const id = `99999999-9999-4999-8999-${String(createdPatientIds.length + 1).padStart(12, '0')}`;
+      const code = `BN-STAT-${createdPatientIds.length + 1}`;
+      await db.query(
+        `INSERT INTO patients (patient_id, patient_code, first_name, last_name, profile_status, created_at)
+         VALUES ($1, $2, 'Stat', 'Test', $3, $4)`,
+        [id, code, status, createdAt],
+      );
+      createdPatientIds.push(id);
+      return id;
+    }
+
+    it('counts patients grouped by profile status within the created_at range', async () => {
+      await insertPatientAt('ACTIVE', '2030-01-05T02:00:00.000Z');
+      await insertPatientAt('ACTIVE', '2030-01-05T03:00:00.000Z');
+      await insertPatientAt('INACTIVE', '2030-01-06T02:00:00.000Z');
+
+      const day1 = await request(app.getHttpServer())
+        .get('/api/v1/statistics/patients?from=2030-01-05&to=2030-01-05')
+        .set('Authorization', `Bearer ${adminStatsToken()}`);
+      expect(day1.status).toBe(200);
+      expect(day1.body.data).toEqual([{ profileStatus: 'ACTIVE', patientCount: 2 }]);
+
+      const all = await request(app.getHttpServer())
+        .get('/api/v1/statistics/patients?from=2030-01-01&to=2030-01-31')
+        .set('Authorization', `Bearer ${adminStatsToken()}`);
+      expect(all.status).toBe(200);
+      expect(all.body.data).toEqual(
+        expect.arrayContaining([
+          { profileStatus: 'ACTIVE', patientCount: 2 },
+          { profileStatus: 'INACTIVE', patientCount: 1 },
+        ]),
+      );
+    });
+
+    it('returns an empty list for a range without patients', async () => {
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/statistics/patients?from=2031-01-01&to=2031-01-31')
+        .set('Authorization', `Bearer ${adminStatsToken()}`);
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual([]);
+    });
+
+    it('rejects non-GLOBAL principals and inverted ranges', async () => {
+      const recep = await request(app.getHttpServer())
+        .get('/api/v1/statistics/patients')
+        .set('Authorization', `Bearer ${receptionistStatsToken()}`);
+      expect(recep.status).toBe(403);
+      expect(recep.body.code).toBe('DATA_SCOPE_FORBIDDEN');
+
+      const inverted = await request(app.getHttpServer())
+        .get('/api/v1/statistics/patients?from=2030-02-01&to=2030-01-01')
+        .set('Authorization', `Bearer ${adminStatsToken()}`);
+      expect(inverted.status).toBe(422);
+    });
+  });
 });

@@ -160,6 +160,16 @@ export class ListPatientsQueryDto {
   branchId?: string;
 }
 
+export class PatientCountStatisticsQueryDto {
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+}
+
 export interface PatientDto {
   patientId: string;
   patientCode: string;
