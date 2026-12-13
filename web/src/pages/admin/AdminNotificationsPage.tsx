@@ -3,7 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminNotificationsApi } from '@/api/endpoints/adminNotifications';
 import { ApiError } from '@/api/errors';
-import type { NotificationChannelType, ReminderJob } from '@/api/types';
+import type { NotificationChannelType } from '@/api/types';
 import {
   Alert,
   Button,
