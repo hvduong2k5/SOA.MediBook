@@ -37,6 +37,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
   let scopeServer: http.Server;
   let scopeServerPort: number;
   let scopeServerHits = 0;
+  let scopeBranchRequests: string[][] = [];
   let simulateDelayMs = 0;
 
   const linkedPatientId = '11111111-1111-4111-8111-111111111101';
@@ -46,6 +47,8 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
 
   const doctorId = 'cccccccc-0000-4ccc-8ccc-cccccccc0001';
   const branchId = '20000000-0000-4000-8000-000000000001';
+  const branchId2 = '20000000-0000-4000-8000-000000000002';
+  const outsideBranchId = '20000000-0000-4000-8000-0000000000ff';
   const sagaUserId = '88888888-8888-4888-8888-888888888801';
   const createdPatientIds: string[] = [];
 
@@ -75,8 +78,13 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
       }
 
       let patientIds: string[] = [];
+      if (scope === 'BRANCH') {
+        scopeBranchRequests.push([...reqBranchIds]);
+      }
       if (scope === 'BRANCH' && reqBranchIds.includes(branchId)) {
         patientIds = [linkedPatientId, walkInPatientId]; // Receptionist branch excludes allergyPatientId
+      } else if (scope === 'BRANCH' && reqBranchIds.includes(branchId2)) {
+        patientIds = [allergyPatientId];
       } else if (scope === 'ASSIGNED' && reqDoctorId === doctorId) {
         patientIds = [walkInPatientId];
       }
@@ -151,6 +159,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     delete process.env.ASSIGNMENT_HTTP_TIMEOUT_MS;
     simulateDelayMs = 0;
     scopeServerHits = 0;
+    scopeBranchRequests = [];
     resolver.clearCache();
   });
 
@@ -301,6 +310,53 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
       .get(`/api/v1/patients/${walkInPatientId}`)
       .set('Authorization', `Bearer ${recepToken}`);
     expect(timeoutDenied.status).toBe(403);
+  });
+
+  it('listPatients branchId filter: per-branch upstream requests, separated cache, 403 outside granted branches', async () => {
+    process.env.SCHEDULING_SERVICE_URL = `http://127.0.0.1:${scopeServerPort}`;
+
+    const recepToken = signJwt({
+      sub: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
+      roles: ['RECEPTIONIST'],
+      permissions: ['patient.read.all'],
+      branchIds: [branchId, branchId2],
+    });
+
+    // branchId=<branch 1>: only that branch's upstream patients come back.
+    const branch1Res = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${branchId}&keyword=BN-DEMO`)
+      .set('Authorization', `Bearer ${recepToken}`);
+    expect(branch1Res.status).toBe(200);
+    const branch1Codes = branch1Res.body.data.map((p: { patientCode: string }) => p.patientCode);
+    expect(branch1Codes).toContain('BN-DEMO-0001');
+    expect(branch1Codes).toContain('BN-DEMO-0002');
+    expect(branch1Codes).not.toContain('BN-DEMO-0003');
+    expect(scopeBranchRequests).toEqual([[branchId]]);
+
+    // branchId=<branch 2>: a second upstream request with the other branchId
+    // (cache entries must be separated per effective branch set).
+    const branch2Res = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${branchId2}&keyword=BN-DEMO`)
+      .set('Authorization', `Bearer ${recepToken}`);
+    expect(branch2Res.status).toBe(200);
+    const branch2Codes = branch2Res.body.data.map((p: { patientCode: string }) => p.patientCode);
+    expect(branch2Codes).toEqual(['BN-DEMO-0003']);
+    expect(scopeBranchRequests).toEqual([[branchId], [branchId2]]);
+
+    // Repeating branch 1 hits its own cache entry: no third upstream request.
+    const branch1Again = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${branchId}&keyword=BN-DEMO`)
+      .set('Authorization', `Bearer ${recepToken}`);
+    expect(branch1Again.status).toBe(200);
+    expect(scopeBranchRequests).toEqual([[branchId], [branchId2]]);
+
+    // branchId outside the token grants -> 403 before any upstream request.
+    const outsideRes = await request(app.getHttpServer())
+      .get(`/api/v1/patients?branchId=${outsideBranchId}`)
+      .set('Authorization', `Bearer ${recepToken}`);
+    expect(outsideRes.status).toBe(403);
+    expect(outsideRes.body.code).toBe('DATA_SCOPE_FORBIDDEN');
+    expect(scopeBranchRequests).toEqual([[branchId], [branchId2]]);
   });
 
   it('SELF scope: patient A cannot read or update patient B (403)', async () => {
