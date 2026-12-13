@@ -69,11 +69,15 @@ export class HttpAssignmentResolver implements AssignmentResolver {
   ): Promise<string[]> {
     const baseUrl = process.env.SCHEDULING_SERVICE_URL?.trim();
     if (!baseUrl) {
-      // Standalone mode without upstream Scheduling service: read claims if present
+      // Standalone mode without upstream Scheduling service: read claims if present.
+      // Claims carry no branch -> patient mapping, so a branchIds override cannot
+      // subset branchPatientIds here; the override only takes effect via upstream.
       return mode === 'BRANCH'
         ? (principal.branchPatientIds ?? [])
         : (principal.assignedPatientIds ?? []);
     }
+
+    const effectiveBranchIds = options?.branchIds ?? principal.branchIds;
 
     const params = new URLSearchParams({ scope: mode });
     if (mode === 'ASSIGNED') {
@@ -82,16 +86,15 @@ export class HttpAssignmentResolver implements AssignmentResolver {
       }
       params.set('doctorId', principal.doctorId);
     } else {
-      if (!principal.branchIds?.length) {
+      if (!effectiveBranchIds?.length) {
         return [];
       }
-      for (const branchId of principal.branchIds) {
+      for (const branchId of effectiveBranchIds) {
         params.append('branchId', branchId);
       }
     }
 
-    const effectiveBranchIds = options?.branchIds ?? principal.branchIds ?? [];
-    const cacheKey = `${mode}:${principal.principalKey}:${principal.doctorId ?? ''}:${effectiveBranchIds.join(',')}`;
+    const cacheKey = `${mode}:${principal.principalKey}:${principal.doctorId ?? ''}:${(effectiveBranchIds ?? []).join(',')}`;
     const now = Date.now();
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
