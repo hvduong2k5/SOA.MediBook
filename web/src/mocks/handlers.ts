@@ -5329,32 +5329,23 @@ export const handlers = [
     }
     const ch = mockNotificationChannels.find((c) => c.notificationChannelId === params.notificationChannelId);
     if (!ch) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<NotificationChannelConfig>;
-    Object.assign(ch, body);
-    return HttpResponse.json({ data: ch, requestId: 'mock-req-ch-patch' });
-  }),
-
-  http.patch(`${base}/api/v1/admin/notification-channels/:notificationChannelId/enabled`, async ({ request, params }) => {
-    const user = resolveUserFromToken(request.headers.get('authorization'));
-    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
-    if (!user.roles.includes('ADMIN') || !user.permissions.includes('notification.admin')) {
-      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    const body = (await request.json()) as Partial<NotificationChannelConfig> & { isActive?: boolean };
+    if (body.isActive !== undefined) {
+      ch.enabled = body.isActive;
+      ch.status = body.isActive ? 'ACTIVE' : 'INACTIVE';
+      mockNotificationAuditLogs.unshift({
+        id: `AUD-NOTIF-${Date.now()}`,
+        occurredAt: new Date().toISOString(),
+        actorUserId: user.id,
+        actorEmail: user.email,
+        action: body.isActive ? 'ENABLE_CHANNEL' : 'DISABLE_CHANNEL',
+        channelType: ch.channelType,
+        detail: `${body.isActive ? 'Bật' : 'Tắt'} kênh ${ch.name}`,
+      });
+    } else {
+      Object.assign(ch, body);
     }
-    const ch = mockNotificationChannels.find((c) => c.notificationChannelId === params.notificationChannelId);
-    if (!ch) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as { enabled: boolean };
-    ch.enabled = body.enabled;
-    ch.status = body.enabled ? 'ACTIVE' : 'INACTIVE';
-    mockNotificationAuditLogs.unshift({
-      id: `AUD-NOTIF-${Date.now()}`,
-      occurredAt: new Date().toISOString(),
-      actorUserId: user.id,
-      actorEmail: user.email,
-      action: body.enabled ? 'ENABLE_CHANNEL' : 'DISABLE_CHANNEL',
-      channelType: ch.channelType,
-      detail: `${body.enabled ? 'Bật' : 'Tắt'} kênh ${ch.name}`,
-    });
-    return HttpResponse.json({ data: ch, requestId: 'mock-req-ch-enabled' });
+    return HttpResponse.json({ data: ch, requestId: 'mock-req-ch-patch' });
   }),
 
   http.get(`${base}/api/v1/admin/notification-templates`, ({ request }) => {
@@ -5396,45 +5387,36 @@ export const handlers = [
     }
     const tpl = mockNotificationTemplates.find((t) => t.notificationTemplateId === params.notificationTemplateId);
     if (!tpl) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<NotificationTemplateConfig>;
-    Object.assign(tpl, body);
-    mockNotificationAuditLogs.unshift({
-      id: `AUD-NOTIF-${Date.now()}`,
-      occurredAt: new Date().toISOString(),
-      actorUserId: user.id,
-      actorEmail: user.email,
-      action: 'UPDATE_TEMPLATE',
-      channelType: tpl.channelType,
-      templateCode: tpl.code,
-      detail: `Cập nhật template ${tpl.name}`,
-    });
+    const body = (await request.json()) as Partial<NotificationTemplateConfig> & { isActive?: boolean };
+    if (body.isActive !== undefined) {
+      tpl.status = body.isActive ? 'ACTIVE' : 'INACTIVE';
+      mockNotificationAuditLogs.unshift({
+        id: `AUD-NOTIF-${Date.now()}`,
+        occurredAt: new Date().toISOString(),
+        actorUserId: user.id,
+        actorEmail: user.email,
+        action: 'CHANGE_TEMPLATE_STATUS',
+        channelType: tpl.channelType,
+        templateCode: tpl.code,
+        detail: `Đổi trạng thái template ${tpl.code} sang ${tpl.status}`,
+      });
+    } else {
+      Object.assign(tpl, body);
+      mockNotificationAuditLogs.unshift({
+        id: `AUD-NOTIF-${Date.now()}`,
+        occurredAt: new Date().toISOString(),
+        actorUserId: user.id,
+        actorEmail: user.email,
+        action: 'UPDATE_TEMPLATE',
+        channelType: tpl.channelType,
+        templateCode: tpl.code,
+        detail: `Cập nhật template ${tpl.name}`,
+      });
+    }
     return HttpResponse.json({ data: tpl, requestId: 'mock-req-tpl-patch' });
   }),
 
-  http.patch(`${base}/api/v1/admin/notification-templates/:notificationTemplateId/status`, async ({ request, params }) => {
-    const user = resolveUserFromToken(request.headers.get('authorization'));
-    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
-    if (!user.roles.includes('ADMIN') || !user.permissions.includes('notification.admin')) {
-      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
-    }
-    const tpl = mockNotificationTemplates.find((t) => t.notificationTemplateId === params.notificationTemplateId);
-    if (!tpl) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as { status: 'ACTIVE' | 'INACTIVE' };
-    tpl.status = body.status;
-    mockNotificationAuditLogs.unshift({
-      id: `AUD-NOTIF-${Date.now()}`,
-      occurredAt: new Date().toISOString(),
-      actorUserId: user.id,
-      actorEmail: user.email,
-      action: 'CHANGE_TEMPLATE_STATUS',
-      channelType: tpl.channelType,
-      templateCode: tpl.code,
-      detail: `Đổi trạng thái template ${tpl.code} sang ${body.status}`,
-    });
-    return HttpResponse.json({ data: tpl, requestId: 'mock-req-tpl-status' });
-  }),
-
-  http.get(`${base}/api/v1/admin/reminder-jobs`, ({ request }) => {
+  http.get(`${base}/api/v1/admin/reminder/jobs`, ({ request }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('notification.admin')) {
@@ -5448,59 +5430,7 @@ export const handlers = [
     });
   }),
 
-  http.post(`${base}/api/v1/admin/reminder-jobs`, async ({ request }) => {
-    const user = resolveUserFromToken(request.headers.get('authorization'));
-    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
-    if (!user.roles.includes('ADMIN') || !user.permissions.includes('notification.admin')) {
-      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
-    }
-    const body = (await request.json()) as Omit<ReminderJob, 'reminderJobId' | 'jobCode' | 'notificationId' | 'status'>;
-    const created: ReminderJob = {
-      ...body,
-      reminderJobId: `job-${Date.now()}`,
-      jobCode: `RM-${String(mockReminderJobs.length + 1).padStart(3, '0')}`,
-      notificationId: `notif-${Date.now()}`,
-      status: 'SCHEDULED',
-    };
-    mockReminderJobs.push(created);
-    return HttpResponse.json({ data: created, requestId: 'mock-req-job-create' }, { status: 201 });
-  }),
-
-  http.get(`${base}/api/v1/admin/reminder-jobs/:reminderJobId`, ({ request, params }) => {
-    const user = resolveUserFromToken(request.headers.get('authorization'));
-    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
-    if (!user.roles.includes('ADMIN') || !user.permissions.includes('notification.admin')) {
-      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
-    }
-    const job = mockReminderJobs.find((j) => j.reminderJobId === params.reminderJobId);
-    if (!job) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    return HttpResponse.json({ data: job, requestId: 'mock-req-job-get' });
-  }),
-
-  http.post(`${base}/api/v1/admin/reminder-jobs/:reminderJobId/cancel`, ({ request, params }) => {
-    const user = resolveUserFromToken(request.headers.get('authorization'));
-    if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
-    if (!user.roles.includes('ADMIN') || !user.permissions.includes('notification.admin')) {
-      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
-    }
-    const job = mockReminderJobs.find((j) => j.reminderJobId === params.reminderJobId);
-    if (!job) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    if (job.status !== 'CANCELLED' && job.status !== 'SENT') {
-      job.status = 'CANCELLED';
-      mockNotificationAuditLogs.unshift({
-        id: `AUD-NOTIF-${Date.now()}`,
-        occurredAt: new Date().toISOString(),
-        actorUserId: user.id,
-        actorEmail: user.email,
-        action: 'CANCEL_REMINDER_JOB',
-        channelType: job.channelType,
-        detail: `Hủy reminder job ${job.jobCode}`,
-      });
-    }
-    return HttpResponse.json({ data: job, requestId: 'mock-req-job-cancel' });
-  }),
-
-  http.get(`${base}/api/v1/admin/reminder-jobs/:reminderJobId/attempts`, ({ request, params }) => {
+  http.get(`${base}/api/v1/admin/reminder/jobs/:reminderJobId/attempts`, ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('notification.admin')) {
@@ -5510,13 +5440,21 @@ export const handlers = [
     return HttpResponse.json({ items, page: 1, pageSize: 50, total: items.length });
   }),
 
-  http.get(`${base}/api/v1/admin/notifications/:notificationId/delivery-logs`, ({ request, params }) => {
+  http.get(`${base}/api/v1/admin/notification-delivery-logs`, ({ request }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('notification.admin')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const items = mockDeliveryLogs.filter((d) => d.notificationId === params.notificationId);
+    const url = new URL(request.url);
+    const status = url.searchParams.get('status');
+    const appointmentId = url.searchParams.get('appointmentId');
+    const items = mockDeliveryLogs.filter((d) => {
+      const rec = d as unknown as { status?: string; appointmentId?: string };
+      if (status && rec.status !== status) return false;
+      if (appointmentId && rec.appointmentId !== appointmentId) return false;
+      return true;
+    });
     return HttpResponse.json({ items, page: 1, pageSize: 50, total: items.length });
   }),
 

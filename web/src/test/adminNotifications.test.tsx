@@ -39,7 +39,7 @@ function renderAdminNotificationsPage(email = 'admin.demo@medibook.local') {
 }
 
 describe('AdminNotificationsPage (#88)', () => {
-  it('hiển thị trạng thái kênh gửi, reminder jobs, preview template và hủy job có confirm', async () => {
+  it('hiển thị trạng thái kênh gửi, reminder jobs và preview template', async () => {
     const user = userEvent.setup();
     renderAdminNotificationsPage();
 
@@ -55,12 +55,9 @@ describe('AdminNotificationsPage (#88)', () => {
     expect(await within(jobsSection).findByText('RM-001')).toBeInTheDocument();
     expect(within(jobsSection).getByText('RM-003')).toBeInTheDocument();
 
-    // Hủy job RM-001 với confirm modal
+    // Contract không có operation hủy job nên UI không còn nút hủy (tránh gọi đường dẫn không tồn tại)
     const rm1Row = within(jobsSection).getByText('RM-001').closest('tr')!;
-    await user.click(within(rm1Row).getByRole('button', { name: 'Hủy job' }));
-    const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận hủy job' }));
-    expect(await screen.findByText(/Đã hủy reminder job RM-001/)).toBeInTheDocument();
+    expect(within(rm1Row).queryByRole('button', { name: 'Hủy job' })).not.toBeInTheDocument();
 
     // Xem delivery logs của RM-003
     const rm3Row = within(jobsSection).getByText('RM-003').closest('tr')!;

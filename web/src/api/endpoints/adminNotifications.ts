@@ -59,8 +59,8 @@ export const adminNotificationsApi = {
     enabled: boolean,
   ): Promise<DataEnvelope<NotificationChannelConfig>> {
     return apiClient.patch<DataEnvelope<NotificationChannelConfig>>(
-      `/api/v1/admin/notification-channels/${encodeURIComponent(notificationChannelId)}/enabled`,
-      { enabled },
+      `/api/v1/admin/notification-channels/${encodeURIComponent(notificationChannelId)}`,
+      { isActive: enabled },
     );
   },
 
@@ -102,58 +102,31 @@ export const adminNotificationsApi = {
     status: 'ACTIVE' | 'INACTIVE',
   ): Promise<DataEnvelope<NotificationTemplateConfig>> {
     return apiClient.patch<DataEnvelope<NotificationTemplateConfig>>(
-      `/api/v1/admin/notification-templates/${encodeURIComponent(notificationTemplateId)}/status`,
-      { status },
+      `/api/v1/admin/notification-templates/${encodeURIComponent(notificationTemplateId)}`,
+      { isActive: status === 'ACTIVE' },
     );
   },
 
   listReminderJobs(): Promise<PaginatedResponse<ReminderJob>> {
-    return apiClient.get<PaginatedResponse<ReminderJob>>('/api/v1/admin/reminder-jobs');
-  },
-
-  createReminderJob(
-    body: {
-      jobType: string;
-      channelType: NotificationChannelType;
-      scheduledAt: string;
-      targetLabel: string;
-    },
-    idempotencyKey = generateUuid(),
-  ): Promise<DataEnvelope<ReminderJob>> {
-    return apiClient.post<DataEnvelope<ReminderJob>>('/api/v1/admin/reminder-jobs', body, {
-      idempotencyKey,
-    });
-  },
-
-  getReminderJob(reminderJobId: string): Promise<DataEnvelope<ReminderJob>> {
-    return apiClient.get<DataEnvelope<ReminderJob>>(
-      `/api/v1/admin/reminder-jobs/${encodeURIComponent(reminderJobId)}`,
-    );
-  },
-
-  cancelReminderJob(
-    reminderJobId: string,
-    idempotencyKey = generateUuid(),
-  ): Promise<DataEnvelope<ReminderJob>> {
-    return apiClient.post<DataEnvelope<ReminderJob>>(
-      `/api/v1/admin/reminder-jobs/${encodeURIComponent(reminderJobId)}/cancel`,
-      undefined,
-      { idempotencyKey },
-    );
+    return apiClient.get<PaginatedResponse<ReminderJob>>('/api/v1/admin/reminder/jobs');
   },
 
   listReminderAttempts(reminderJobId: string): Promise<PaginatedResponse<ReminderAttempt>> {
     return apiClient.get<PaginatedResponse<ReminderAttempt>>(
-      `/api/v1/admin/reminder-jobs/${encodeURIComponent(reminderJobId)}/attempts`,
+      `/api/v1/admin/reminder/jobs/${encodeURIComponent(reminderJobId)}/attempts`,
     );
   },
 
-  listNotificationDeliveryLogs(
+  async listNotificationDeliveryLogs(
     notificationId: string,
   ): Promise<PaginatedResponse<NotificationDeliveryLog>> {
-    return apiClient.get<PaginatedResponse<NotificationDeliveryLog>>(
-      `/api/v1/admin/notifications/${encodeURIComponent(notificationId)}/delivery-logs`,
+    // Contract chỉ có danh sách phẳng (không lọc theo notificationId);
+    // lọc ở client để giữ nguyên cách xem theo từng thông báo của trang admin.
+    const res = await apiClient.get<PaginatedResponse<NotificationDeliveryLog>>(
+      `/api/v1/admin/notification-delivery-logs${toQuery({ page: '1', pageSize: '100' })}`,
     );
+    const items = (res.items ?? []).filter((d) => d.notificationId === notificationId);
+    return { ...res, items, total: items.length };
   },
 
   listNotificationAuditLogs(params?: {
