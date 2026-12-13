@@ -1,12 +1,13 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Patch, Post, Req, Res, UseGuards, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Inject, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Req, Res, UseGuards, UnauthorizedException } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import type { Pool } from 'pg';
 import { AuthService } from './auth.service';
 import { ChangePasswordRequest, LoginRequest, LogoutRequest, RefreshRequest, RegisterRequest } from './auth.dto';
 import { CurrentPrincipal } from './principal.decorator';
 import { RequirePermission } from './require-permission.decorator';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PermissionsGuard } from './permissions.guard';
-import type { Principal } from './auth.types';
+import { IDENTITY_DB, type Principal } from './auth.types';
 import { JwtKeyService } from './jwt-key.service';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 
@@ -94,6 +95,35 @@ export class InternalAuthController {
       throw new UnauthorizedException({ code: 'SERVICE_AUTH_REQUIRED', message: 'A valid service credential is required.' });
     }
     return { data: { active: true, userId: principal.userId, sessionId: principal.sessionId } };
+  }
+}
+
+// Provider's checkIdentity calls this endpoint with its configured service
+// token (PROVIDER_IDENTITY_SERVICE_TOKEN, mirrored here as
+// IDENTITY_PROVIDER_SERVICE_TOKEN) to validate doctors.user_id links.
+@Controller('identity/internal/users')
+export class InternalUsersController {
+  constructor(@Inject(IDENTITY_DB) private readonly db: Pool) {}
+
+  @Get(':userId')
+  @HttpCode(HttpStatus.OK)
+  async getUser(
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Headers('authorization') authorization: string | undefined,
+  ) {
+    const expected = process.env.IDENTITY_PROVIDER_SERVICE_TOKEN ?? '';
+    const presented = authorization?.replace(/^Bearer\s+/i, '') ?? '';
+    if (!expected || !constantTimeEqual(presented, expected)) {
+      throw new UnauthorizedException({ code: 'SERVICE_AUTH_REQUIRED', message: 'A valid service credential is required.' });
+    }
+    const result = await this.db.query<{ status: string }>(
+      'SELECT status FROM users WHERE user_id = $1',
+      [userId],
+    );
+    if (!result.rowCount) {
+      throw new NotFoundException({ code: 'USER_NOT_FOUND', message: 'Identity user not found.' });
+    }
+    return { data: { userId, status: result.rows[0].status } };
   }
 }
 

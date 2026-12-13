@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtKeyService } from './jwt-key.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { PermissionsGuard } from './permissions.guard';
-import { AuthController, InternalAuthController, JwksController } from './auth.controller';
+import { AuthController, InternalAuthController, InternalUsersController, JwksController } from './auth.controller';
 import { AuthService } from './auth.service';
 import {
   AdminDataScopesController, AdminIdentityAuditController, AdminPermissionsController, AdminRolesController,
@@ -13,7 +13,7 @@ import { Pool } from 'pg';
 import { IDENTITY_DB } from './auth.types';
 
 @Module({
-  controllers: [AuthController, InternalAuthController, JwksController, AdminUsersController, AdminRolesController,
+  controllers: [AuthController, InternalAuthController, InternalUsersController, JwksController, AdminUsersController, AdminRolesController,
     AdminPermissionsController, AdminDataScopesController, AdminUserSessionsController, AdminSessionsController, AdminIdentityAuditController],
   providers: [
     { provide: IDENTITY_DB, useFactory: () => new Pool({ connectionString: process.env.IDENTITY_DB_URL }) },
