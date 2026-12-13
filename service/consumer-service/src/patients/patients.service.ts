@@ -236,6 +236,7 @@ export class PatientsService {
   async listPatients(
     principal: Principal,
     query: ListPatientsQueryDto,
+    correlationId?: string,
   ): Promise<{
     data: PatientDto[];
     meta: { page: number; size: number; totalElements: number; totalPages: number };
@@ -261,7 +262,9 @@ export class PatientsService {
         );
       }
       const scopeMode = isReceptionistBranch ? 'BRANCH' : 'ASSIGNED';
-      const scopedIds = await this.assignmentResolver.getScopedPatientIds(principal, scopeMode);
+      const scopedIds = await this.assignmentResolver.getScopedPatientIds(principal, scopeMode, {
+        correlationId,
+      });
       if (scopedIds.length === 0) {
         return {
           data: [],
@@ -327,7 +330,11 @@ export class PatientsService {
     };
   }
 
-  async getPatient(principal: Principal, patientId: string): Promise<PatientDto> {
+  async getPatient(
+    principal: Principal,
+    patientId: string,
+    correlationId?: string,
+  ): Promise<PatientDto> {
     this.assertUuid(patientId, 'patientId');
 
     const res = await this.db.query<PatientRow>(
@@ -354,6 +361,7 @@ export class PatientsService {
             principal,
             patient.patient_id,
             'BRANCH',
+            { correlationId },
           )))) ||
       (perms.has('patient.read.self') && patient.user_id === principal.userId) ||
       (perms.has('patient.read.assigned') &&
@@ -361,6 +369,7 @@ export class PatientsService {
           principal,
           patient.patient_id,
           'ASSIGNED',
+          { correlationId },
         )));
 
     if (!allowed) {
@@ -422,11 +431,9 @@ export class PatientsService {
       const hasAll =
         perms.has('patient.update.all') &&
         (!isReceptionistBranch ||
-          (await this.assignmentResolver.isPatientInScope(
-            principal,
-            patientId,
-            'BRANCH',
-          )));
+          (await this.assignmentResolver.isPatientInScope(principal, patientId, 'BRANCH', {
+            correlationId,
+          })));
       const isSelf = perms.has('patient.update.self') && current.user_id === principal.userId;
 
       if (!hasAll && !isSelf) {

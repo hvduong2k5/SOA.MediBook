@@ -37,6 +37,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
   let scopeServer: http.Server;
   let scopeServerPort: number;
   let scopeServerHits = 0;
+  let lastScopeCorrelationId: string | undefined;
   let simulateDelayMs = 0;
 
   const linkedPatientId = '11111111-1111-4111-8111-111111111101';
@@ -55,6 +56,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     // Start real local HTTP server matching Scheduling /api/v1/internal/scope/patients contract
     scopeServer = http.createServer(async (req, res) => {
       scopeServerHits += 1;
+      lastScopeCorrelationId = req.headers['x-correlation-id'] as string | undefined;
       if (simulateDelayMs > 0) {
         await new Promise((r) => setTimeout(r, simulateDelayMs));
       }
@@ -151,6 +153,7 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
     delete process.env.ASSIGNMENT_HTTP_TIMEOUT_MS;
     simulateDelayMs = 0;
     scopeServerHits = 0;
+    lastScopeCorrelationId = undefined;
     resolver.clearCache();
   });
 
@@ -301,6 +304,42 @@ describe('Consumer Service - Registration Saga, Scope ADR & Contract (#15) E2E',
       .get(`/api/v1/patients/${walkInPatientId}`)
       .set('Authorization', `Bearer ${recepToken}`);
     expect(timeoutDenied.status).toBe(403);
+  });
+
+  it('HttpAssignmentResolver forwards x-correlation-id and separates cache by branchIds option', async () => {
+    process.env.SCHEDULING_SERVICE_URL = `http://127.0.0.1:${scopeServerPort}`;
+
+    const doctorPrincipal = {
+      userId: doctorId,
+      principalKey: `user:${doctorId}`,
+      isService: false,
+      roles: ['DOCTOR'],
+      permissions: ['patient.read.assigned'],
+      doctorId,
+    };
+    const ids = await resolver.getScopedPatientIds(doctorPrincipal, 'ASSIGNED', {
+      correlationId: 'corr-test-1',
+    });
+    expect(ids).toEqual([walkInPatientId]);
+    expect(lastScopeCorrelationId).toBe('corr-test-1');
+
+    // Cache key follows the effective branch set (options.branchIds ?? principal.branchIds):
+    // two different branch sets must NOT share one cache entry; repeating one set hits cache.
+    const recepPrincipal = {
+      userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
+      principalKey: 'user:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01',
+      isService: false,
+      roles: ['RECEPTIONIST'],
+      permissions: ['patient.read.all'],
+      branchIds: [branchId],
+    };
+    resolver.clearCache();
+    scopeServerHits = 0;
+    await resolver.getScopedPatientIds(recepPrincipal, 'BRANCH', { branchIds: ['branch-a'] });
+    await resolver.getScopedPatientIds(recepPrincipal, 'BRANCH', { branchIds: ['branch-b'] });
+    expect(scopeServerHits).toBe(2);
+    await resolver.getScopedPatientIds(recepPrincipal, 'BRANCH', { branchIds: ['branch-a'] });
+    expect(scopeServerHits).toBe(2);
   });
 
   it('SELF scope: patient A cannot read or update patient B (403)', async () => {
