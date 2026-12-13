@@ -71,10 +71,21 @@ Khi nâng cấp RabbitMQ đã chạy consumer phiên bản cũ, cần tạm dừ
 | `JWT_REFRESH_TOKEN_TTL` | Default `30d` |
 | `JWT_SIGNING_PRIVATE_KEY` / `JWT_SIGNING_PUBLIC_KEY` | RS256 PEM key pair; private key stays in a secret manager outside local development |
 | `JWT_KEY_ID` / `JWT_PREVIOUS_PUBLIC_KEYS_JSON` | Active `kid` and public keys retained during rotation |
-| `IDENTITY_CONSUMER_SERVICE_TOKEN` | Shared service credential for Consumer profile creation during registration |
+| `IDENTITY_CONSUMER_SERVICE_TOKEN` | RS256 service JWT (permission `patient.create`) signed with `JWT_SIGNING_PRIVATE_KEY`, used to call Consumer profile creation during registration; mint with `npm run token:service` |
 | `IDENTITY_INTROSPECTION_TOKEN` | Shared service credential for Gateway session introspection |
 | `IDEMPOTENCY_ENCRYPTION_KEY` | Base64 encoding of a random 32-byte AES-256-GCM key |
 | `LOG_LEVEL` | Mức log |
+
+### Sinh `IDENTITY_CONSUMER_SERVICE_TOKEN`
+
+Consumer xác thực Bearer bằng JWT (JWKS) và yêu cầu quyền `patient.create`, nên token tĩnh sẽ luôn bị từ chối (401) và đăng ký bệnh nhân trả 503 `CONSUMER_UNAVAILABLE`. Sinh token từ thư mục service này (cần khoá riêng RS256 khớp `JWT_SIGNING_PUBLIC_KEY` đã cấu hình):
+
+```bash
+JWT_SIGNING_PRIVATE_KEY_FILE=/path/to/id-private.pem npm run token:service
+# IDENTITY_CONSUMER_SERVICE_TOKEN=eyJ...
+```
+
+Mặc định token có `sub=service:identity`, `clientId=identity-service`, permissions `patient.create`, hạn 30 ngày; tuỳ chỉnh bằng `--permissions`, `--expiry-days`, `--subject`, `--client-id`, `--env-name` (xem header của `scripts/generate-service-token.mjs`). Dán dòng output vào `.env` (không commit token thật) và khởi động lại identity-service.
 
 ## 9. Hợp đồng & kiểm thử
 
