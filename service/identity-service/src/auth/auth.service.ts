@@ -9,6 +9,7 @@ import { JwtKeyService } from './jwt-key.service';
 import { restrictUnlinkedPatientGrants } from './token-grants';
 import { resolvePatientId } from '../patient-link/patient-id.resolver';
 import { isUuid } from '../common/uuid';
+import { RegistrationCircuitBreaker } from './registration-circuit-breaker';
 
 interface RequestContext {
   ipAddress?: string;
@@ -37,6 +38,7 @@ interface SessionRecord {
 @Injectable()
 export class AuthService {
   private dummyPasswordHash?: Promise<string>;
+  private readonly consumerRegistrationCircuit = new RegistrationCircuitBreaker();
 
   constructor(
     @Inject(IDENTITY_DB) private readonly db: Pool,
@@ -354,8 +356,18 @@ export class AuthService {
       dateOfBirth: body.dateOfBirth,
       gender: body.gender,
     };
+    const permit = this.consumerRegistrationCircuit.tryAcquire();
+    if (!permit.allowed) {
+      const retryAfterSeconds = permit.retryAfterSeconds;
+      throw new HttpException({ code: 'CONSUMER_CIRCUIT_OPEN', message: 'Patient profile service is temporarily unavailable.', retryAfterSeconds }, 503);
+    }
     let lastError: unknown;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < (permit.halfOpenProbe ? 1 : 2); attempt += 1) {
+      const retryAfterSeconds = this.consumerRegistrationCircuit.retryAfterSeconds();
+      if (retryAfterSeconds > 0) {
+        lastError = new Error('Consumer registration circuit is open');
+        break;
+      }
       try {
         const response = await fetch(url, {
           method: 'POST',
@@ -371,18 +383,29 @@ export class AuthService {
         if (response.ok) {
           const result = await response.json() as { data?: { patientId?: unknown } };
           if (typeof result.data?.patientId !== 'string' || !isUuid(result.data.patientId)) {
+            this.consumerRegistrationCircuit.recordFailure();
             throw this.http(503, 'PATIENT_PROFILE_RESPONSE_INVALID', 'Patient profile service returned an invalid profile ID.');
           }
+          this.consumerRegistrationCircuit.recordSuccess();
           return;
         }
-        if (response.status < 500) throw this.http(503, 'PATIENT_PROFILE_REJECTED', 'Patient profile could not be created.');
+        if (response.status < 500) {
+          this.consumerRegistrationCircuit.recordSuccess();
+          throw this.http(503, 'PATIENT_PROFILE_REJECTED', 'Patient profile could not be created.');
+        }
+        this.consumerRegistrationCircuit.recordFailure();
         lastError = new Error(`Consumer returned ${response.status}`);
       } catch (error) {
         lastError = error;
         if (error instanceof HttpException) break;
+        this.consumerRegistrationCircuit.recordFailure();
       }
     }
     await this.audit(this.db, null, userId, 'REGISTER_PROFILE_FAILURE', 'FAILURE', context, { dependency: 'consumer-service' });
+    const openForSeconds = this.consumerRegistrationCircuit.retryAfterSeconds();
+    if (openForSeconds > 0) {
+      throw new HttpException({ code: 'CONSUMER_CIRCUIT_OPEN', message: 'Patient profile service is temporarily unavailable.', retryAfterSeconds: openForSeconds }, 503);
+    }
     throw this.http(503, 'CONSUMER_UNAVAILABLE', 'Patient profile service is temporarily unavailable.');
   }
 

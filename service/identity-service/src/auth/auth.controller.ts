@@ -26,7 +26,11 @@ export class AuthController {
       return await this.auth.registerPatient(body, idempotencyKey, requestContext(request));
     } catch (error) {
       if (typeof error === 'object' && error !== null && 'getStatus' in error && (error as { getStatus(): number }).getStatus() === 503) {
-        response.setHeader('Retry-After', '5');
+        const body = (error as unknown as { getResponse(): unknown }).getResponse();
+        const retryAfter = typeof body === 'object' && body !== null && 'retryAfterSeconds' in body
+          ? Number((body as { retryAfterSeconds: unknown }).retryAfterSeconds)
+          : 5;
+        response.setHeader('Retry-After', String(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 5));
       }
       throw error;
     }

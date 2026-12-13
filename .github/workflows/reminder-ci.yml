@@ -5,6 +5,7 @@ on:
     branches: [main, dev]
     paths:
       - 'service/reminder-service/**'
+      - 'service/scheduling-service/**'
       - 'api-contract/**'
       - '.github/workflows/reminder-ci.yml'
 
@@ -57,6 +58,7 @@ jobs:
       REMINDER_TEST_RABBITMQ_MANAGEMENT_URL: http://localhost:15673
       REMINDER_TEST_RABBITMQ_USER: reminder_ci
       REMINDER_TEST_RABBITMQ_PASSWORD: reminder_ci_only
+      REMINDER_TEST_SCHEDULING_DB_URL: postgresql://postgres@localhost:5432/scheduling_queue_db
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -66,6 +68,11 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: service/reminder-service/package-lock.json
+      - name: Create disposable Scheduling integration database
+        run: psql "$REMINDER_DB_URL" -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE scheduling_queue_db'
+      - name: Install Scheduling dependencies for read-only integration coverage
+        working-directory: service/scheduling-service
+        run: npm ci
       - name: Install dependencies
         run: npm ci
       - name: Typecheck

@@ -5,8 +5,10 @@ on:
     branches: [main, dev]
     paths:
       - 'service/identity-service/**'
+      - 'service/api-gateway/**'
       - 'api-contract/**'
       - '.github/workflows/identity-ci.yml'
+      - '.github/workflows/gateway-ci.yml'
 
 permissions:
   contents: read
@@ -66,6 +68,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
       - name: Build
+        run: npm run build
+      - name: Install API Gateway dependencies
+        working-directory: service/api-gateway
+        run: npm ci
+      - name: Build API Gateway for Identity end-to-end integration
+        working-directory: service/api-gateway
         run: npm run build
       - name: Test
         run: npm test

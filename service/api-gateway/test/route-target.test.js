@@ -26,6 +26,7 @@ test('routes contract areas to their owning services', () => {
     ['/api/v2/provider/rooms/room-id', 'http://localhost:8083'],
     ['/api/v2/provider/doctor-schedules/schedule-id/publish', 'http://localhost:8083'],
     ['/api/v1/queue-tickets', 'http://localhost:8084'],
+    ['/api/v1/queue-tickets/me', 'http://localhost:8084'],
     ['/api/v1/queue-transfer-histories', 'http://localhost:8084'],
     ['/api/v1/check-ins', 'http://localhost:8084'],
     ['/api/v1/walk-ins', 'http://localhost:8084'],

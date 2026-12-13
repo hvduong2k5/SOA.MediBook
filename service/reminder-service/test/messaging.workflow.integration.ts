@@ -10,6 +10,13 @@ import { DataSource } from 'typeorm';
 import { SignJWT } from 'jose';
 import { AppModule } from '../src/app.module';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
+import {
+  insertAppointment,
+  minutesFromNow,
+  startApp as startSchedulingApp,
+  upsertQueuePolicy,
+  type TestContext as SchedulingTestContext,
+} from '../../scheduling-service/test/helpers';
 
 const userId = randomUUID();
 const patientId = randomUUID();
@@ -68,7 +75,24 @@ before(async () => {
     const authorization = `Basic ${Buffer.from(`${rabbitManagementUser}:${rabbitManagementPassword}`).toString('base64')}`;
     const queue = await fetch(`${rabbitManagementUrl}/api/queues/%2F/q.reminder.appointment-created`, { headers: { authorization } });
     const exchange = await fetch(`${rabbitManagementUrl}/api/exchanges/%2F/clinic.realtime`, { headers: { authorization } });
-    return queue.ok && exchange.ok;
+    const requiredBindings = [
+      ['q.notification.appointment-created', 'scheduling.appointment.created.v1'],
+      ['q.notification.patient-checked-in', 'queue.patient.checked-in.v1'],
+      ['q.notification.queue-ticket-reordered', 'queue.ticket.reordered.v1'],
+    ];
+    if (!queue.ok || !exchange.ok) return false;
+    for (const [requiredQueue, routingKey] of requiredBindings) {
+      const response = await fetch(
+        `${rabbitManagementUrl}/api/bindings/%2F/e/clinic.events/q/${requiredQueue}`,
+        { headers: { authorization } },
+      );
+      if (!response.ok) return false;
+      const bindings = await response.json() as Array<{ routing_key: string }>;
+      if (!bindings.some((binding) => binding.routing_key === routingKey)) {
+        return false;
+      }
+    }
+    return true;
   }, 'Reminder Service RabbitMQ queues and realtime exchange');
 });
 
@@ -89,10 +113,11 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
   const token = await new SignJWT({
     grants: [
       { permission: 'realtime.patient.subscribe', scope: 'SELF' },
+      { permission: 'queue.read.self', scope: 'SELF' },
       { permission: 'notification.read.self', scope: 'SELF' },
       { permission: 'appointment.read.self', scope: 'SELF' },
     ],
-    patientId: userId,
+    patientId,
   }).setProtectedHeader({ alg: 'HS256' })
     .setIssuer(process.env.REMINDER_JWT_ISSUER!)
     .setAudience(process.env.REMINDER_JWT_AUDIENCE!)
@@ -154,6 +179,34 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
   const body = await snapshot.json() as { data: { items: Array<{ notificationId: string; notificationType: string }> } };
   assert.equal(body.data.items.filter((item) => item.notificationType === 'APPOINTMENT_CONFIRMED').length, 1);
 
+  const queueTicketId = randomUUID();
+  const queueEventId = randomUUID();
+  const queueEvent = {
+    eventId: queueEventId, eventType: 'queue.ticket.reordered.v1', eventVersion: 1,
+    occurredAt: new Date().toISOString(), producer: 'SCHEDULING_QUEUE_SERVICE', correlationId,
+    aggregateId: queueTicketId, aggregateVersion: 1,
+    data: {
+      queueTicketId, patientId, doctorId, branchId, previousPosition: 3, newPosition: 2,
+      reasonCode: 'REPRIORITIZE', actorUserId: randomUUID(), changedAt: new Date().toISOString(),
+    },
+  };
+  publisher!.publish('clinic.events', queueEvent.eventType, Buffer.from(JSON.stringify(queueEvent)), {
+    persistent: true, contentType: 'application/json', messageId: queueEventId, correlationId,
+    headers: { 'x-event-id': queueEventId, 'x-correlation-id': correlationId },
+  });
+  await publisher!.waitForConfirms();
+  let queueFrame = '';
+  await waitFor(async () => {
+    const chunk = await Promise.race([
+      reader.read(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Queue SSE event timed out')), 4_000)),
+    ]);
+    queueFrame += new TextDecoder().decode(chunk.value);
+    return queueFrame.includes('event: queue.ticket.updated');
+  }, 'queue.ticket.updated SSE projection', 5_000);
+  assert.match(queueFrame, /"position":2/);
+  assert.match(queueFrame, new RegExp(queueTicketId));
+
   publisher!.publish('clinic.events', 'scheduling.appointment.created.v1', Buffer.from('{"eventType":"scheduling.appointment.created.v1"}'), {
     persistent: true, contentType: 'application/json',
   });
@@ -172,3 +225,190 @@ test('RabbitMQ duplicate events persist once and reach the authorized SSE client
   await reader.cancel();
   controller.abort();
 });
+
+test('Scheduling API queue changes reach Reminder SSE after database-backed test fixture setup', {
+  skip: !process.env.REMINDER_TEST_SCHEDULING_DB_URL,
+}, async () => {
+  const environmentKeys = [
+    'SCHEDULING_DB_URL', 'JWT_SIGNING_KEY', 'JWT_VERIFICATION', 'JWT_ISSUER', 'JWT_AUDIENCE',
+    'IDEMPOTENCY_ENCRYPTION_KEY', 'RABBITMQ_URL',
+  ];
+  const originalEnvironment = new Map(environmentKeys.map((key) => [key, process.env[key]]));
+  const schedulingSecret = Buffer.from(signingKey).toString('utf8');
+  Object.assign(process.env, {
+    SCHEDULING_DB_URL: process.env.REMINDER_TEST_SCHEDULING_DB_URL!,
+    JWT_SIGNING_KEY: schedulingSecret,
+    JWT_VERIFICATION: 'hs256',
+    JWT_ISSUER: process.env.REMINDER_JWT_ISSUER!,
+    JWT_AUDIENCE: process.env.REMINDER_JWT_AUDIENCE!,
+    IDEMPOTENCY_ENCRYPTION_KEY: Buffer.alloc(32, 11).toString('base64'),
+    RABBITMQ_URL: rabbitUrl,
+  });
+
+  let scheduling: SchedulingTestContext | undefined;
+  let streamController: AbortController | undefined;
+  let streamReader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let queueDoctorId: string | undefined;
+  try {
+    scheduling = await startSchedulingApp((config) => { config.events.outbox.enabled = true; });
+    await scheduling.app.listen(0, '127.0.0.1');
+    const schedulingAddress = scheduling.app.getHttpServer().address() as AddressInfo;
+    const schedulingUrl = `http://127.0.0.1:${schedulingAddress.port}`;
+    await upsertQueuePolicy(scheduling.db, { averageMinutes: 12 });
+
+    const queueBranchId = randomUUID();
+    queueDoctorId = randomUUID();
+    await dataSource.query(
+      'INSERT INTO doctor_account_links (doctor_id, user_id) VALUES ($1, $2)',
+      [queueDoctorId, randomUUID()],
+    );
+    const queuePatientId = randomUUID();
+    const queueUserId = randomUUID();
+    const deskToken = await signedToken({
+      sub: randomUUID(),
+      permissions: ['queue.checkin', 'queue.reprioritize'],
+      branchIds: [queueBranchId],
+    });
+    const patientToken = await signedToken({
+      sub: queueUserId,
+      patientId: queuePatientId,
+      permissions: ['queue.read.self'],
+      grants: [
+        { permission: 'realtime.patient.subscribe', scope: 'SELF' },
+        { permission: 'queue.read.self', scope: 'SELF' },
+      ],
+    });
+
+    const checkIn = async (minutesUntilAppointment: number): Promise<string> => {
+      const { appointmentId } = await insertAppointment(scheduling!.db, {
+        branchId: queueBranchId,
+        doctorId: queueDoctorId,
+        patientId: queuePatientId,
+        startsAt: minutesFromNow(minutesUntilAppointment),
+      });
+      const response = await fetch(`${schedulingUrl}/api/v1/check-ins`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${deskToken}`,
+          'content-type': 'application/json',
+          'idempotency-key': randomUUID(),
+        },
+        body: JSON.stringify({ appointmentId }),
+      });
+      const responseText = await response.text();
+      assert.equal(response.status, 201, responseText);
+      const body = JSON.parse(responseText) as { data: { queueTicket: { queueTicketId: string } } };
+      return body.data.queueTicket.queueTicketId;
+    };
+
+    const processedCheckInsBefore = await dataSource.query(
+      `SELECT COUNT(*)::int AS count FROM processed_events
+       WHERE consumer_name = 'reminder-service' AND event_type = 'queue.patient.checked-in.v1'`,
+    );
+    const earlierTicketId = await checkIn(30);
+    const reprioritizedTicketId = await checkIn(40);
+    await waitFor(async () => {
+      const rows = await dataSource.query(
+        `SELECT COUNT(*)::int AS count FROM processed_events
+         WHERE consumer_name = 'reminder-service' AND event_type = 'queue.patient.checked-in.v1'`,
+      );
+      return rows[0]?.count >= processedCheckInsBefore[0].count + 2;
+    }, 'Scheduling outbox worker to publish check-in events for Reminder');
+
+    const streamUrl = `${baseUrl}/api/v1/realtime/stream`;
+    streamController = new AbortController();
+    const stream = await fetch(streamUrl, {
+      headers: { accept: 'text/event-stream', authorization: `Bearer ${patientToken}` },
+      signal: streamController.signal,
+    });
+    assert.equal(stream.status, 200);
+    streamReader = stream.body!.getReader();
+    assert.match(new TextDecoder().decode((await streamReader.read()).value), /retry: 5000/);
+
+    const reprioritize = await fetch(`${schedulingUrl}/api/v1/queue-tickets/${reprioritizedTicketId}/reprioritize`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${deskToken}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ priorityScore: 600, reason: 'integration test priority change' }),
+    });
+    const reprioritizeText = await reprioritize.text();
+    assert.equal(reprioritize.status, 200, reprioritizeText);
+    const reprioritizedBody = JSON.parse(reprioritizeText) as { data: { position: number } };
+    assert.equal(reprioritizedBody.data.position, 1);
+
+    let receivedFrames = '';
+    await waitFor(async () => {
+      const chunk = await Promise.race([
+        streamReader!.read(),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Queue SSE event timed out')), 4_000)),
+      ]);
+      receivedFrames += new TextDecoder().decode(chunk.value);
+      return receivedFrames.split(/\r?\n\r?\n/).some((frame) =>
+        frame.includes('event: queue.ticket.updated') && frame.includes(reprioritizedTicketId));
+    }, 'the real Scheduling queue reorder in the Reminder SSE stream', 8_000);
+    const eventFrame = receivedFrames.split(/\r?\n\r?\n/).find((frame) =>
+      frame.includes('event: queue.ticket.updated') && frame.includes(reprioritizedTicketId));
+    const eventDataLine = eventFrame?.split(/\r?\n/).find((line) => line.startsWith('data: '));
+    assert.ok(eventDataLine);
+    const projection = JSON.parse(eventDataLine.slice('data: '.length)) as {
+      data: { queueTicketId: string; position: number; estimatedWaitMinutes: number | null };
+    };
+    assert.equal(projection.data.queueTicketId, reprioritizedTicketId);
+    assert.equal(projection.data.position, 1);
+
+    await streamReader.cancel();
+    streamController.abort();
+    streamController = undefined;
+    streamReader = undefined;
+
+    const reconnectedController = new AbortController();
+    const reconnected = await fetch(streamUrl, {
+      headers: { accept: 'text/event-stream', authorization: `Bearer ${patientToken}` },
+      signal: reconnectedController.signal,
+    });
+    assert.equal(reconnected.status, 200);
+    const reconnectedReader = reconnected.body!.getReader();
+    assert.match(new TextDecoder().decode((await reconnectedReader.read()).value), /retry: 5000/);
+
+    const snapshot = await fetch(`${schedulingUrl}/api/v1/queue-tickets/me`, {
+      headers: { authorization: `Bearer ${patientToken}` },
+    });
+    assert.equal(snapshot.status, 200);
+    const snapshotBody = await snapshot.json() as {
+      data: Array<{ queueTicketId: string; position: number | null; estimatedWaitMinutes: number | null }>;
+    };
+    const snapshotTicket = snapshotBody.data.find((item) => item.queueTicketId === reprioritizedTicketId);
+    assert.ok(snapshotTicket, 'Scheduling REST snapshot contains the reprioritized ticket');
+    assert.equal(snapshotTicket.position, projection.data.position);
+    if (projection.data.estimatedWaitMinutes !== undefined) {
+      assert.equal(snapshotTicket.estimatedWaitMinutes, projection.data.estimatedWaitMinutes,
+        'Reminder SSE estimated wait matches Scheduling REST for the same queue ticket');
+    }
+    assert.deepEqual(
+      snapshotBody.data.map(({ queueTicketId }) => queueTicketId).sort(),
+      [earlierTicketId, reprioritizedTicketId].sort(),
+    );
+
+    await reconnectedReader.cancel();
+    reconnectedController.abort();
+  } finally {
+    await streamReader?.cancel().catch(() => undefined);
+    streamController?.abort();
+    if (queueDoctorId) await dataSource.query('DELETE FROM doctor_account_links WHERE doctor_id = $1', [queueDoctorId]);
+    await scheduling?.app.close();
+    for (const [key, value] of originalEnvironment) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+async function signedToken(claims: Record<string, unknown>): Promise<string> {
+  const { sub, ...payload } = claims;
+  return new SignJWT(payload)
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuer(process.env.REMINDER_JWT_ISSUER!)
+    .setAudience(process.env.REMINDER_JWT_AUDIENCE!)
+    .setSubject(String(sub ?? randomUUID()))
+    .setExpirationTime('5m')
+    .sign(signingKey);
+}

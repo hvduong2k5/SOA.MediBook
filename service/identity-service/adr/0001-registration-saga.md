@@ -9,7 +9,7 @@ Identity owns accounts and sessions. Consumer owns patient profiles in a separat
 
 ## Decision
 
-Identity creates a `PENDING` user, PATIENT role/scope, and idempotency reservation in one local transaction. It calls Consumer with the same idempotency key and correlation ID, a two-second timeout, and at most two attempts. Consumer enforces one profile per Identity user through its unique `patients.user_id` key. On success, Identity activates the account and creates a session/token pair in a second local transaction. On failure, Identity leaves the account and idempotency reservation pending so the same request can retry. Repeated dependency failures open a process-local 15-second circuit.
+Identity creates a `PENDING` user, PATIENT role/scope, and idempotency reservation in one local transaction. It calls Consumer with the same idempotency key and correlation ID, a two-second timeout, and at most two attempts. Consumer enforces one profile per Identity user through its unique `patients.user_id` key. On success, Identity activates the account and creates a session/token pair in a second local transaction. On failure, Identity leaves the account and idempotency reservation pending so the same request can retry. Three consecutive Consumer request failures open a process-local 15-second circuit; while open, registration fails fast with `503` and `Retry-After`. Once the cooldown expires, only one half-open probe is admitted. A successful probe closes the circuit; a failed probe opens it again.
 
 ## Consequences
 
