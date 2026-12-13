@@ -454,8 +454,8 @@ describe('Clinical Service - Full E2E Flow, PHI Audit & 57-Op Contract Test (#41
     await conn.close();
   });
 
-  it('Contract test: all 56 active Clinical operations are registered in Express router + stats deferred (404) + error codes 400/401/403/404/409/422/429', async () => {
-    // 1. Verify every Clinical route from matrix-api.md (56 active + 1 deferred F101)
+  it('Contract test: all 57 Clinical operations are registered in Express router + error codes 400/401/403/404/409/422/429', async () => {
+    // 1. Verify every Clinical route from matrix-api.md (57 operations incl. F101 statistics)
     const matrixPath = path.resolve(__dirname, '../../../api-contract/matrix-api.md');
     const matrixLines = fs.readFileSync(matrixPath, 'utf8').split('\n');
     const matrixClinical: Array<{ method: string; path: string; operationId: string }> = [];
@@ -490,14 +490,10 @@ describe('Clinical Service - Full E2E Flow, PHI Audit & 57-Op Contract Test (#41
         const [rm, rp] = r.split(' ');
         return rm === op.method && rp.replace(/\{[^}]+\}/g, '{param}') === normalizedMatrixPath;
       });
-      if (op.operationId === 'getCompletedEncountersByDoctor') {
-        expect(matched).toBe(false); // F101 OUT deferred
-      } else {
-        expect({ operationId: op.operationId, matched }).toEqual({
-          operationId: op.operationId,
-          matched: true,
-        });
-      }
+      expect({ operationId: op.operationId, matched }).toEqual({
+        operationId: op.operationId,
+        matched: true,
+      });
     }
 
     // 2. Verify RFC 9457 ErrorEnvelope on 400/401/403/404/409/422/429
