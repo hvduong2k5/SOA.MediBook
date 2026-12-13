@@ -80,7 +80,12 @@ export class SubresourcesService {
 
   // ---------------- CONTACTS ----------------
 
-  async listContacts(principal: Principal, patientId: string, query: ListContactsQueryDto) {
+  async listContacts(
+    principal: Principal,
+    patientId: string,
+    query: ListContactsQueryDto,
+    correlationId?: string,
+  ) {
     await ensurePatientAccess(
       this.db,
       this.assignmentResolver,
@@ -88,6 +93,7 @@ export class SubresourcesService {
       patientId,
       'SELF_OR_ASSIGNED',
       'patient.contact.manage.all',
+      correlationId,
     );
 
     const { page, size } = this.getPageParams(query);
@@ -117,7 +123,12 @@ export class SubresourcesService {
     };
   }
 
-  async createContact(principal: Principal, patientId: string, dto: CreatePatientContactDto) {
+  async createContact(
+    principal: Principal,
+    patientId: string,
+    dto: CreatePatientContactDto,
+    correlationId?: string,
+  ) {
     this.validateContactValue(dto.contactType, dto.contactValue);
 
     return this.db.withTransaction(async (client) => {
@@ -128,6 +139,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.contact.manage.all',
+        correlationId,
       );
 
       if (dto.isPrimary) {
@@ -179,6 +191,7 @@ export class SubresourcesService {
     patientId: string,
     contactId: string,
     dto: UpdatePatientContactDto,
+    correlationId?: string,
   ) {
     assertUuid(contactId, 'contactId');
     if (
@@ -201,6 +214,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.contact.manage.all',
+        correlationId,
       );
 
       const curRes = await client.query<ContactRow>(
@@ -268,7 +282,12 @@ export class SubresourcesService {
     });
   }
 
-  async deleteContact(principal: Principal, patientId: string, contactId: string): Promise<void> {
+  async deleteContact(
+    principal: Principal,
+    patientId: string,
+    contactId: string,
+    correlationId?: string,
+  ): Promise<void> {
     assertUuid(contactId, 'contactId');
 
     await this.db.withTransaction(async (client) => {
@@ -279,6 +298,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.contact.manage.all',
+        correlationId,
       );
 
       const curRes = await client.query<ContactRow>(
@@ -312,7 +332,12 @@ export class SubresourcesService {
 
   // ---------------- ADDRESSES ----------------
 
-  async listAddresses(principal: Principal, patientId: string, query: SubresourcePageQueryDto) {
+  async listAddresses(
+    principal: Principal,
+    patientId: string,
+    query: SubresourcePageQueryDto,
+    correlationId?: string,
+  ) {
     await ensurePatientAccess(
       this.db,
       this.assignmentResolver,
@@ -320,6 +345,7 @@ export class SubresourcesService {
       patientId,
       'SELF_OR_ASSIGNED',
       'patient.address.manage.all',
+      correlationId,
     );
 
     const { page, size } = this.getPageParams(query);
@@ -342,7 +368,12 @@ export class SubresourcesService {
     };
   }
 
-  async createAddress(principal: Principal, patientId: string, dto: CreatePatientAddressDto) {
+  async createAddress(
+    principal: Principal,
+    patientId: string,
+    dto: CreatePatientAddressDto,
+    correlationId?: string,
+  ) {
     return this.db.withTransaction(async (client) => {
       await ensurePatientAccess(
         client,
@@ -351,6 +382,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.address.manage.all',
+        correlationId,
       );
 
       if (dto.isPrimary) {
@@ -398,6 +430,7 @@ export class SubresourcesService {
     patientId: string,
     addressId: string,
     dto: UpdatePatientAddressDto,
+    correlationId?: string,
   ) {
     assertUuid(addressId, 'addressId');
     if (
@@ -424,6 +457,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.address.manage.all',
+        correlationId,
       );
 
       const curRes = await client.query<AddressRow>(
@@ -488,7 +522,12 @@ export class SubresourcesService {
     });
   }
 
-  async deleteAddress(principal: Principal, patientId: string, addressId: string): Promise<void> {
+  async deleteAddress(
+    principal: Principal,
+    patientId: string,
+    addressId: string,
+    correlationId?: string,
+  ): Promise<void> {
     assertUuid(addressId, 'addressId');
 
     await this.db.withTransaction(async (client) => {
@@ -499,6 +538,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.address.manage.all',
+        correlationId,
       );
 
       const curRes = await client.query<AddressRow>(
@@ -536,6 +576,7 @@ export class SubresourcesService {
     principal: Principal,
     patientId: string,
     query: SubresourcePageQueryDto,
+    correlationId?: string,
   ) {
     await ensurePatientAccess(
       this.db,
@@ -544,6 +585,7 @@ export class SubresourcesService {
       patientId,
       'SELF_OR_ASSIGNED',
       'patient.emergency.manage.all',
+      correlationId,
     );
 
     const { page, size } = this.getPageParams(query);
@@ -570,6 +612,7 @@ export class SubresourcesService {
     principal: Principal,
     patientId: string,
     dto: CreateEmergencyContactDto,
+    correlationId?: string,
   ) {
     this.validateContactValue(ContactType.PHONE, dto.phone);
 
@@ -581,6 +624,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.emergency.manage.all',
+        correlationId,
       );
 
       const res = await client.query<EmergencyContactRow>(
@@ -616,6 +660,7 @@ export class SubresourcesService {
     patientId: string,
     emergencyContactId: string,
     dto: UpdateEmergencyContactDto,
+    correlationId?: string,
   ) {
     assertUuid(emergencyContactId, 'emergencyContactId');
     if (
@@ -642,6 +687,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.emergency.manage.all',
+        correlationId,
       );
 
       const curRes = await client.query<EmergencyContactRow>(
@@ -696,6 +742,7 @@ export class SubresourcesService {
     principal: Principal,
     patientId: string,
     emergencyContactId: string,
+    correlationId?: string,
   ): Promise<void> {
     assertUuid(emergencyContactId, 'emergencyContactId');
 
@@ -707,6 +754,7 @@ export class SubresourcesService {
         patientId,
         'SELF_OR_ASSIGNED',
         'patient.emergency.manage.all',
+        correlationId,
       );
 
       const curRes = await client.query<EmergencyContactRow>(
@@ -742,13 +790,20 @@ export class SubresourcesService {
 
   // ---------------- AUDIT LOGS ----------------
 
-  async listAuditLogs(principal: Principal, patientId: string, query: SubresourcePageQueryDto) {
+  async listAuditLogs(
+    principal: Principal,
+    patientId: string,
+    query: SubresourcePageQueryDto,
+    correlationId?: string,
+  ) {
     await ensurePatientAccess(
       this.db,
       this.assignmentResolver,
       principal,
       patientId,
       'ASSIGNED_OR_GLOBAL',
+      undefined,
+      correlationId,
     );
 
     const { page, size } = this.getPageParams(query);

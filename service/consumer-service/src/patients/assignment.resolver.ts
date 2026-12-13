@@ -5,13 +5,27 @@ export const ASSIGNMENT_RESOLVER = Symbol('ASSIGNMENT_RESOLVER');
 
 export type ScopeMode = 'ASSIGNED' | 'BRANCH';
 
+export interface ScopeResolveOptions {
+  correlationId?: string;
+  branchIds?: string[];
+}
+
 /**
  * Port for resolving ASSIGNED (Doctor) and BRANCH (Receptionist) patient scope
  * owned by Scheduling/Provider without duplicating assignment tables in consumer_db.
  */
 export interface AssignmentResolver {
-  isPatientInScope(principal: Principal, patientId: string, mode?: ScopeMode): Promise<boolean>;
-  getScopedPatientIds(principal: Principal, mode?: ScopeMode): Promise<string[]>;
+  isPatientInScope(
+    principal: Principal,
+    patientId: string,
+    mode?: ScopeMode,
+    options?: ScopeResolveOptions,
+  ): Promise<boolean>;
+  getScopedPatientIds(
+    principal: Principal,
+    mode?: ScopeMode,
+    options?: ScopeResolveOptions,
+  ): Promise<string[]>;
   // Backwards-compatible aliases
   isPatientAssigned(principal: Principal, patientId: string): Promise<boolean>;
   getAssignedPatientIds(principal: Principal): Promise<string[]>;
@@ -42,14 +56,16 @@ export class HttpAssignmentResolver implements AssignmentResolver {
     principal: Principal,
     patientId: string,
     mode: ScopeMode = 'ASSIGNED',
+    options?: ScopeResolveOptions,
   ): Promise<boolean> {
-    const ids = await this.getScopedPatientIds(principal, mode);
+    const ids = await this.getScopedPatientIds(principal, mode, options);
     return ids.includes(patientId);
   }
 
   async getScopedPatientIds(
     principal: Principal,
     mode: ScopeMode = 'ASSIGNED',
+    options?: ScopeResolveOptions,
   ): Promise<string[]> {
     const baseUrl = process.env.SCHEDULING_SERVICE_URL?.trim();
     if (!baseUrl) {
@@ -74,7 +90,8 @@ export class HttpAssignmentResolver implements AssignmentResolver {
       }
     }
 
-    const cacheKey = `${mode}:${principal.principalKey}:${principal.doctorId ?? ''}:${(principal.branchIds ?? []).join(',')}`;
+    const effectiveBranchIds = options?.branchIds ?? principal.branchIds ?? [];
+    const cacheKey = `${mode}:${principal.principalKey}:${principal.doctorId ?? ''}:${effectiveBranchIds.join(',')}`;
     const now = Date.now();
     const cached = this.cache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
@@ -88,7 +105,10 @@ export class HttpAssignmentResolver implements AssignmentResolver {
     try {
       const response = await fetch(url, {
         method: 'GET',
-        headers: { accept: 'application/json' },
+        headers: {
+          accept: 'application/json',
+          ...(options?.correlationId ? { 'x-correlation-id': options.correlationId } : {}),
+        },
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!response.ok) {

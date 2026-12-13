@@ -41,7 +41,7 @@ export class PatientsController {
     @Req() req: AuthenticatedRequest,
     @Query() query: ListPatientsQueryDto,
   ) {
-    return this.patientsService.listPatients(req.principal!, query);
+    return this.patientsService.listPatients(req.principal!, query, req.correlationId);
   }
 
   @Post()
@@ -67,7 +67,11 @@ export class PatientsController {
     @Req() req: AuthenticatedRequest,
     @Param('patientId') patientId: string,
   ) {
-    const data = await this.patientsService.getPatient(req.principal!, patientId);
+    const data = await this.patientsService.getPatient(
+      req.principal!,
+      patientId,
+      req.correlationId,
+    );
     return { data, requestId: req.traceId };
   }
 
