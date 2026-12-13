@@ -51,23 +51,28 @@ function renderPublishPage(
 }
 
 describe('DoctorPublishPage (#83)', () => {
-  it('hiển thị checklist 5/5 ĐẠT và preview hồ sơ sẵn sàng công bố', async () => {
+  it('hiển thị checklist 2/3 ĐẠT khi chưa hoàn tất và chỉ mở nút Hoàn tất (#163: publish cần COMPLETED)', async () => {
     renderPublishPage();
 
     expect(
       await screen.findByRole('heading', { name: 'Hoàn tất và công bố hồ sơ' }),
     ).toBeInTheDocument();
-    expect(await screen.findByText('5/5 ĐẠT (100%)')).toBeInTheDocument();
-    expect(screen.getByText('READY')).toBeInTheDocument();
+    // Composed summary fans out to 8 GETs (#163) — allow more than the 1s default.
+    expect(
+      await screen.findByText('2/3 ĐẠT (67%)', undefined, { timeout: 15000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('INCOMPLETE')).toBeInTheDocument();
     expect(screen.getByText('Encounter ENC-1028')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hoàn tất lần khám' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeDisabled();
   });
 
   it('khóa nút Hoàn tất và Công bố khi thiếu chẩn đoán / ghi chú tối thiểu', async () => {
     renderPublishPage('/doctor/encounters/a0000000-0000-4000-8000-000000000011/publish');
 
-    expect(await screen.findByText('INCOMPLETE')).toBeInTheDocument();
+    expect(
+      await screen.findByText('INCOMPLETE', undefined, { timeout: 15000 }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hoàn tất lần khám' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeDisabled();
   });
@@ -75,11 +80,18 @@ describe('DoctorPublishPage (#83)', () => {
   it('complete -> publish tạo version v1, audit log, khóa sửa và cho phép patient xem kết quả', async () => {
     const user = userEvent.setup();
     renderPublishPage();
-    await screen.findByText('5/5 ĐẠT (100%)');
+    await screen.findByText('2/3 ĐẠT (67%)', undefined, { timeout: 15000 });
 
     // Complete encounter
     await user.click(screen.getByRole('button', { name: 'Hoàn tất lần khám' }));
-    expect(await screen.findByText(/Đã hoàn tất lần khám/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Đã hoàn tất lần khám\. Sẵn sàng công bố hồ sơ cho bệnh nhân\./),
+    ).toBeInTheDocument();
+    // After completion the summary must allow publish (COMPLETED guard, #133/#163)
+    expect(
+      await screen.findByText('3/3 ĐẠT (100%)', undefined, { timeout: 15000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeEnabled();
 
     // Publish encounter with confirmation modal
     await user.click(screen.getByRole('button', { name: 'Công bố hồ sơ' }));

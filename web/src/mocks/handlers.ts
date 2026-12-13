@@ -3498,97 +3498,6 @@ export const handlers = [
     return HttpResponse.json(enc);
   }),
 
-  http.get(`${base}/api/v1/clinical/encounters/:encounterId/summary`, ({ request, params }) => {
-    const user = resolveUserFromToken(request.headers.get('authorization'));
-    if (!user) {
-      return HttpResponse.json(
-        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
-        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
-      );
-    }
-    const enc = mockPublishedEncounters.find((e) => e.id === params.encounterId);
-    if (!enc) {
-      return HttpResponse.json(
-        { status: 404, code: 'ENCOUNTER_NOT_FOUND', detail: 'Không tìm thấy hồ sơ khám.' },
-        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
-      );
-    }
-    const allowed =
-      user.roles.includes('DOCTOR')
-        ? enc.doctorId === user.doctorId
-        : enc.patientId === user.patientId && enc.status === 'PUBLISHED';
-    if (!allowed) {
-      return HttpResponse.json(
-        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền xem tóm tắt hồ sơ.' },
-        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
-      );
-    }
-    const symptomsCount = mockEncounterSymptoms.filter((s) => s.encounterId === enc.id).length;
-    const findingsCount = mockEncounterFindings.filter((f) => f.encounterId === enc.id).length;
-    const diags = mockEncounterDiagnoses.filter((d) => d.encounterId === enc.id);
-    const diagnosesCount = diags.length;
-    const notesCount = mockEncounterNotes.filter((n) => n.encounterId === enc.id).length;
-    const prescriptionsCount = mockPrescriptions.filter((p) => p.encounterId === enc.id).length;
-    const testOrdersCount = mockTestOrders.filter((t) => t.encounterId === enc.id).length;
-    const versions = mockMedicalRecordVersions.filter((v) => v.encounterId === enc.id);
-    const primary = diags.find((d) => d.diagnosisKind === 'PRIMARY') ?? diags[0];
-
-    const checklist = [
-      {
-        key: 'info',
-        label: 'Thông tin lần khám đã đầy đủ',
-        description: 'Hành chính, lý do khám và thời gian tiếp nhận đã ghi nhận.',
-        passed: Boolean(enc.patientId && enc.visitDate),
-      },
-      {
-        key: 'clinical',
-        label: 'Triệu chứng và findings đã lưu',
-        description: 'Lý do khám và kết quả khám thực thể lâm sàng.',
-        passed: symptomsCount > 0 || findingsCount > 0 || Boolean(enc.chiefComplaint),
-      },
-      {
-        key: 'diagnosis',
-        label: 'Chẩn đoán đã được xác nhận',
-        description: primary
-          ? `${primary.diagnosisCode ? `${primary.diagnosisCode} - ` : ''}${primary.diagnosisName}`
-          : 'Cần ít nhất 1 chẩn đoán trước khi hoàn tất.',
-        passed: diagnosesCount > 0,
-      },
-      {
-        key: 'orders',
-        label: 'Đơn thuốc / xét nghiệm đã rà soát',
-        description: `${prescriptionsCount} đơn thuốc, ${testOrdersCount} phiếu xét nghiệm.`,
-        passed: true,
-      },
-      {
-        key: 'notes',
-        label: 'Tóm tắt & ghi chú hồ sơ đã sẵn sàng',
-        description: notesCount > 0 ? `Đã ghi nhận ${notesCount} ghi chú chuyên môn.` : 'Cần ít nhất 1 ghi chú chuyên môn.',
-        passed: notesCount > 0,
-      },
-    ];
-
-    const canComplete = diagnosesCount > 0 && notesCount > 0 && enc.status !== 'PUBLISHED';
-    const canPublish = diagnosesCount > 0 && notesCount > 0 && enc.status !== 'PUBLISHED';
-
-    return HttpResponse.json({
-      encounter: enc,
-      symptomsCount,
-      findingsCount,
-      diagnosesCount,
-      notesCount,
-      prescriptionsCount,
-      testOrdersCount,
-      primaryDiagnosis: primary
-        ? `${primary.diagnosisCode ? `${primary.diagnosisCode} - ` : ''}${primary.diagnosisName}`
-        : enc.diagnosis,
-      nextVersionNumber: versions.length + 1,
-      canComplete,
-      canPublish,
-      checklist,
-    });
-  }),
-
   http.post(`${base}/api/v1/clinical/encounters/:encounterId/complete`, ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) {
@@ -4534,6 +4443,7 @@ export const handlers = [
     }
     const body = (await request.json()) as UpdatePrescriptionRequest;
     if (body.instructions !== undefined) rx.instructions = body.instructions.trim();
+    if (body.status !== undefined) rx.status = body.status;
     return HttpResponse.json(rx);
   }),
 
@@ -4590,32 +4500,6 @@ export const handlers = [
     }
     rx.status = 'ISSUED';
     rx.issuedAt = new Date().toISOString();
-    return HttpResponse.json(rx);
-  }),
-
-  http.post(`${base}/api/v1/clinical/prescriptions/:prescriptionId/cancel`, ({ request, params }) => {
-    const user = resolveUserFromToken(request.headers.get('authorization'));
-    if (!user) {
-      return HttpResponse.json(
-        { status: 401, code: 'UNAUTHORIZED', detail: 'Chưa xác thực.' },
-        { status: 401, headers: { 'Content-Type': 'application/problem+json' } },
-      );
-    }
-    const rx = mockPrescriptions.find((p) => p.prescriptionId === params.prescriptionId);
-    const enc = rx ? mockPublishedEncounters.find((e) => e.id === rx.encounterId) : null;
-    if (!rx || !enc || !user.permissions.includes('encounter.update.assigned') || enc.doctorId !== user.doctorId) {
-      return HttpResponse.json(
-        { status: 403, code: 'FORBIDDEN', detail: 'Không có quyền hủy đơn thuốc.' },
-        { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
-      );
-    }
-    if (rx.status === 'ISSUED') {
-      return HttpResponse.json(
-        { status: 409, code: 'PRESCRIPTION_ALREADY_ISSUED', detail: 'Không thể hủy đơn thuốc đã phát hành.' },
-        { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
-      );
-    }
-    rx.status = 'CANCELLED';
     return HttpResponse.json(rx);
   }),
 

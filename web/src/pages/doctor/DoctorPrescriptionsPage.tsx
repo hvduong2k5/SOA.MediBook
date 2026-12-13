@@ -64,7 +64,6 @@ export function DoctorPrescriptionsPage() {
   // Confirm modals
   const [issueOpen, setIssueOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [cancelReason, setCancelReason] = useState('');
 
   const encountersQuery = useQuery({
     queryKey: ['clinical', 'encounters', 'assigned', user?.doctorId],
@@ -266,15 +265,14 @@ export function DoctorPrescriptionsPage() {
   });
 
   const cancelMutation = useMutation({
+    // Contract PATCH accepts status only (additionalProperties: false, no
+    // reason field): cancel via status CANCELLED mapped to the real operation.
     mutationFn: () =>
-      clinicalApi.cancelPrescription(
-        activePrescription!.prescriptionId,
-        cancelReason.trim() || undefined,
-        generateUuid(),
-      ),
+      clinicalApi.updateEncounterPrescription(activeEncounterId, activePrescription!.prescriptionId, {
+        status: 'CANCELLED',
+      }),
     onSuccess: () => {
       setCancelOpen(false);
-      setCancelReason('');
       setFeedback({ tone: 'success', text: 'Đã hủy đơn thuốc nháp.' });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'prescriptions', activeEncounterId] });
     },
@@ -668,14 +666,10 @@ export function DoctorPrescriptionsPage() {
         title="Xác nhận hủy đơn thuốc"
       >
         <div className="reception-modal-form">
-          <FormField id="rx-cancel-reason" label="Lý do hủy đơn">
-            <Input
-              id="rx-cancel-reason"
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="Nhập lý do hủy đơn thuốc..."
-            />
-          </FormField>
+          <Alert tone="warning">
+            Đơn thuốc nháp sẽ bị hủy và không thể khôi phục. Đơn thuốc đã phát hành (ISSUED)
+            không thể hủy.
+          </Alert>
           <div className="reception-verify-actions">
             <Button type="button" variant="outline" onClick={() => setCancelOpen(false)}>
               Đóng
