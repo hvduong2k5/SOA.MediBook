@@ -10,6 +10,19 @@ import { ProviderConfig } from "../provider-config.js";
 const retryDelays = [5, 30, 300];
 const deadLetterQueue = "dlq.provider.outbox";
 
+// Retry cadence by failures before this attempt: 0->clinic/5s, 1->clinic/30s,
+// 2->clinic/300s, 3->clinic/0s (last retry; next tick dead-letters), >=4->DLQ/30s.
+export function nextPublishState(failuresBeforeAttempt: number): {
+  deadLetter: boolean;
+  retryInSeconds: number;
+} {
+  const deadLetter = failuresBeforeAttempt > retryDelays.length;
+  return {
+    deadLetter,
+    retryInSeconds: deadLetter ? 30 : (retryDelays[failuresBeforeAttempt] ?? 0),
+  };
+}
+
 interface OutboxEvent {
   event_id: string;
   routing_key: string;
@@ -104,7 +117,8 @@ export class OutboxPublisher {
       [this.owner],
     );
     for (const row of claimed.rows) {
-      const deadLetter = row.publish_failures > retryDelays.length;
+      const decision = nextPublishState(row.publish_failures);
+      const deadLetter = decision.deadLetter;
       const event = {
         eventId: row.event_id,
         correlationId: row.payload.correlationId,
@@ -114,14 +128,14 @@ export class OutboxPublisher {
         await this.publish(row, deadLetter);
       } catch {
         const code = deadLetter ? "OUTBOX_DEAD_LETTER_FAILED" : "OUTBOX_PUBLISH_FAILED";
-        const retryIn = deadLetter ? 30 : (retryDelays[row.publish_failures] ?? 0);
+        const retryIn = decision.retryInSeconds;
         console.warn(JSON.stringify({ code, ...event, retryIn }));
         await this.disconnect();
         await this.pool.query(
           `UPDATE outbox_events SET locked_by=NULL,locked_until=NULL,last_error=$3,
           publish_failures=publish_failures+$4,available_at=now()+make_interval(secs => $5)
           WHERE event_id=$1 AND locked_by=$2`,
-          [row.event_id, this.owner, code, deadLetter ? 0 : 1, retryIn],
+          [row.event_id, this.owner, code, 1, retryIn],
         );
         continue;
       }

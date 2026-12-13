@@ -5,6 +5,7 @@ import { contract, operations } from "../dist/contract.js";
 import { resources, toWire } from "../dist/resources.js";
 import { ApiError, ApiErrorFilter } from "../dist/http.js";
 import { ProviderService, extractResourceId } from "../dist/provider.service.js";
+import { nextPublishState } from "../dist/outbox/publisher.js";
 
 function makeRequest({
   method = "POST",
@@ -680,5 +681,16 @@ describe("Provider review fixes", () => {
 
     await provider.execute("createDoctor", req, "corr-iam-order");
     assert.deepEqual(events, ["iam-check", "tx-start"]);
+  });
+});
+
+describe("OutboxPublisher nextPublishState (#23)", () => {
+  it("pins the retry/DLQ decision table", () => {
+    assert.deepEqual(nextPublishState(0), { deadLetter: false, retryInSeconds: 5 });
+    assert.deepEqual(nextPublishState(1), { deadLetter: false, retryInSeconds: 30 });
+    assert.deepEqual(nextPublishState(2), { deadLetter: false, retryInSeconds: 300 });
+    assert.deepEqual(nextPublishState(3), { deadLetter: false, retryInSeconds: 0 });
+    assert.deepEqual(nextPublishState(4), { deadLetter: true, retryInSeconds: 30 });
+    assert.deepEqual(nextPublishState(7), { deadLetter: true, retryInSeconds: 30 });
   });
 });
