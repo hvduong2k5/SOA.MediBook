@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, RequestMethod } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { ProblemDetailsFilter } from './common/problem-details.filter';
+import { validationExceptionFactory } from './common/validation';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
@@ -13,6 +14,7 @@ async function bootstrap(): Promise<void> {
     transform: true,
     whitelist: true,
     forbidNonWhitelisted: true,
+    exceptionFactory: validationExceptionFactory,
   }));
   app.useGlobalFilters(new ProblemDetailsFilter());
   app.enableShutdownHooks();

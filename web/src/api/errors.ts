@@ -91,13 +91,28 @@ export async function parseApiError(response: Response): Promise<ApiError> {
             ? problem.title
             : `Request failed with status ${response.status}`;
 
+      // Backends emit { field, reason }; normalize to the FE { field, message } shape here.
+      const rawErrors = problem.errors as unknown as Array<Record<string, unknown>> | undefined;
+      const fieldErrors = Array.isArray(rawErrors)
+        ? rawErrors.map((entry) => ({
+            field: typeof entry.field === 'string' ? entry.field : '',
+            message:
+              typeof entry.message === 'string' && entry.message
+                ? entry.message
+                : typeof entry.reason === 'string'
+                  ? entry.reason
+                  : '',
+            ...(typeof entry.code === 'string' ? { code: entry.code } : {}),
+          }))
+        : undefined;
+
       return new ApiError({
         message,
         status: response.status,
         code,
         traceId,
         retryAfterSeconds,
-        fieldErrors: Array.isArray(problem.errors) ? problem.errors : undefined,
+        fieldErrors,
       });
     } catch {
       // Fallback when JSON body is malformed

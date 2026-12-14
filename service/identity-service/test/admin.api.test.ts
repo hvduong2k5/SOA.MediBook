@@ -9,6 +9,7 @@ import { AdminService } from '../src/auth/admin.service';
 import { JwtKeyService } from '../src/auth/jwt-key.service';
 import { PermissionsGuard } from '../src/auth/permissions.guard';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
+import { validationExceptionFactory } from '../src/common/validation';
 
 const actorId = '00000000-0000-4000-8000-000000000001';
 const missingUserId = '00000000-0000-4000-8000-000000000099';
@@ -74,7 +75,7 @@ before(async () => {
   try {
     app = await NestFactory.create(AdminApiTestModule, { logger: false, abortOnError: false });
     app.setGlobalPrefix('api/v1');
-    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
+    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true, exceptionFactory: validationExceptionFactory }));
     app.useGlobalFilters(new ProblemDetailsFilter());
     await app.listen(0, '127.0.0.1');
     const address = app.getHttpServer().address() as { port: number };
@@ -124,7 +125,10 @@ test('admin API preserves UUID, validation, missing-resource, and conflict respo
     method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'idempotency-key': 'test-invalid-role' },
     body: JSON.stringify({ roleCode: 'bad code', roleName: 'Invalid' }),
   });
-  assert.equal(invalidBody.status, 400);
+  assert.equal(invalidBody.status, 422);
+  const invalidBodyProblem = await invalidBody.json();
+  assert.equal(invalidBodyProblem.code, 'VALIDATION_ERROR');
+  assert.ok(Array.isArray(invalidBodyProblem.errors) && invalidBodyProblem.errors.length > 0);
 
   const conflict = await fetch(`${baseUrl}/api/v1/admin/roles`, {
     method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'idempotency-key': 'test-conflict-role' },

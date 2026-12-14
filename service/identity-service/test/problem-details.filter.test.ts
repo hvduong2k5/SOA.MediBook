@@ -55,3 +55,14 @@ test('plain string messages are preserved', () => {
   const result = run(new HttpException({ code: 'UNAUTHORIZED', message: 'Invalid credentials.' }, HttpStatus.UNAUTHORIZED));
   assert.equal(result.payload?.detail, 'Invalid credentials.');
 });
+
+test('field errors are passed through for VALIDATION_ERROR responses', () => {
+  const errors = [{ field: 'password', reason: 'password must be longer than or equal to 10 characters' }];
+  const result = run(new HttpException(
+    { message: 'Dữ liệu đầu vào vi phạm quy tắc kiểm tra.', code: 'VALIDATION_ERROR', errors },
+    HttpStatus.UNPROCESSABLE_ENTITY,
+  ));
+  assert.equal(result.statusCode, 422);
+  assert.equal(result.payload?.code, 'VALIDATION_ERROR');
+  assert.deepEqual(result.payload?.errors, errors);
+});
