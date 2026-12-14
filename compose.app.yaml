@@ -119,6 +119,24 @@ services:
     networks:
       - appnet
 
+  # Outbox publisher la tien trinh rieng bat buoc de publish cac event
+  # provider ghi vao outbox_events (main API khong tu publish). Khong co
+  # worker nay thi event khong bao gio toi duoc broker/cac service khac.
+  provider-outbox-worker:
+    build:
+      context: ./service/provider-service
+      dockerfile: Dockerfile
+    command: ["node", "dist/outbox/publisher.js"]
+    environment:
+      PROVIDER_DB_URL: "${PROVIDER_DB_URL:?Set PROVIDER_DB_URL (PostgreSQL cua provider-service; hoac PROVIDER_DB_PASSWORD + PROVIDER_DB_PORT theo readme)}"
+      PROVIDER_RABBITMQ_URL: "${PROVIDER_RABBITMQ_URL:?Set PROVIDER_RABBITMQ_URL (broker chung, xem compose.broker.yaml)}"
+    # Image mac dinh healthcheck HTTP /health (cho API server); worker
+    # khong serve HTTP nen tat de tranh trang thai unhealthy gia.
+    healthcheck:
+      disable: true
+    networks:
+      - appnet
+
   scheduling-service:
     build:
       context: ./service/scheduling-service
