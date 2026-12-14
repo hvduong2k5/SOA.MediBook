@@ -45,7 +45,7 @@ import type {
 } from '@/api/types';
 
 export const clinicalApi = {
-  listMyPublishedEncounters(params?: {
+  async listMyPublishedEncounters(params?: {
     page?: number;
     pageSize?: number;
   }): Promise<PaginatedResponse<PublishedEncounter>> {
@@ -53,9 +53,15 @@ export const clinicalApi = {
     if (params?.page) search.set('page', String(params.page));
     if (params?.pageSize) search.set('pageSize', String(params.pageSize));
     const qs = search.toString();
-    return apiClient.get<PaginatedResponse<PublishedEncounter>>(
-      `/api/v1/clinical/encounters/me${qs ? `?${qs}` : ''}`,
-    );
+    // Clinical returns { data: [...] } for /encounters/me, not the
+    // PaginatedResponse { items } shape the pages read; normalize so the
+    // dashboard/history counts match the API.
+    const res = await apiClient.get<
+      PaginatedResponse<PublishedEncounter> | { data: PublishedEncounter[] }
+    >(`/api/v1/clinical/encounters/me${qs ? `?${qs}` : ''}`);
+    if ('items' in res) return res;
+    const items = res.data ?? [];
+    return { items, page: params?.page ?? 1, pageSize: params?.pageSize ?? items.length, total: items.length };
   },
 
   listEncounters(params?: {
