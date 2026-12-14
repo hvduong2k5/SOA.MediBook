@@ -27,6 +27,18 @@ export function mapAuthError(error: unknown): string {
     if (error.status === 401 && !CODE_MESSAGES[error.code]) {
       return CODE_MESSAGES.INVALID_CREDENTIALS ?? 'Xác thực thất bại.';
     }
+    if (error.code === 'BAD_REQUEST' || error.code === 'VALIDATION_ERROR') {
+      // Surface the server's field-level validation detail instead of a generic message.
+      if (error.fieldErrors?.some((fieldError) => fieldError.field === 'password')) {
+        return 'Mật khẩu tối thiểu 10 ký tự.';
+      }
+      const reasons = (error.fieldErrors ?? []).map((fieldError) => fieldError.message).filter(Boolean);
+      if (reasons.length > 0) return reasons.join('; ');
+      if (error.code === 'BAD_REQUEST' && error.message && !error.message.startsWith('Request failed')) {
+        return error.message;
+      }
+      return CODE_MESSAGES.VALIDATION_ERROR ?? 'Thông tin nhập chưa hợp lệ. Vui lòng kiểm tra lại.';
+    }
     return CODE_MESSAGES[error.code] ?? 'Đã xảy ra lỗi. Vui lòng thử lại.';
   }
 
