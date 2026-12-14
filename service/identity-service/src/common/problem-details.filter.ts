@@ -15,6 +15,8 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     const message = Array.isArray(rawMessage) ? rawMessage[0] ?? 'The request could not be processed.' : rawMessage;
     const code = typeof body === 'object' && body !== null && 'code' in body
       ? String((body as { code: unknown }).code) : statusCode(status);
+    const errors = typeof body === 'object' && body !== null && 'errors' in body
+      ? (body as { errors: unknown }).errors : undefined;
     if (status === 429) {
       // Mirrors the login throttle in AuthService (5 failures per minute).
       response.setHeader('Retry-After', '60');
@@ -29,6 +31,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       detail: message,
       code,
       traceId: request.header('x-correlation-id') ?? request.header('x-request-id') ?? 'unavailable',
+      ...(Array.isArray(errors) ? { errors } : {}),
     });
   }
 }

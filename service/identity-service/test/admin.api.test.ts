@@ -124,7 +124,10 @@ test('admin API preserves UUID, validation, missing-resource, and conflict respo
     method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'idempotency-key': 'test-invalid-role' },
     body: JSON.stringify({ roleCode: 'bad code', roleName: 'Invalid' }),
   });
-  assert.equal(invalidBody.status, 400);
+  assert.equal(invalidBody.status, 422);
+  const invalidBodyProblem = await invalidBody.json();
+  assert.equal(invalidBodyProblem.code, 'VALIDATION_ERROR');
+  assert.ok(Array.isArray(invalidBodyProblem.errors) && invalidBodyProblem.errors.length > 0);
 
   const conflict = await fetch(`${baseUrl}/api/v1/admin/roles`, {
     method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'idempotency-key': 'test-conflict-role' },
