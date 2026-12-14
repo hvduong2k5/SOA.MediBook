@@ -99,6 +99,7 @@ WITH grants(role_code, permission_code) AS (VALUES
     ('PATIENT', 'appointment.update.self'),
     ('PATIENT', 'appointment.cancel.self'),
     ('PATIENT', 'queue.read.self'),
+    ('PATIENT', 'encounter.read.self'),
     ('PATIENT', 'notification.read.self'),
     ('PATIENT', 'notification.preference.manage.self'),
 
