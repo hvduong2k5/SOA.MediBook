@@ -15,6 +15,7 @@ import amqp, { type ConfirmChannel, type ChannelModel } from 'amqplib';
 import { Client, Pool } from 'pg';
 import { AppModule } from '../src/app.module';
 import { ProblemDetailsFilter } from '../src/common/problem-details.filter';
+import { validationExceptionFactory } from '../src/common/validation';
 import { IDENTITY_DB } from '../src/auth/auth.types';
 
 const databaseUrl = process.env.IDENTITY_DB_URL;
@@ -148,7 +149,7 @@ test('real Identity auth operations work through Gateway against a Consumer cont
     identityApp.setGlobalPrefix('api/v1', {
       exclude: [{ path: '.well-known/jwks.json', method: RequestMethod.GET }],
     });
-    identityApp.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }));
+    identityApp.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true, exceptionFactory: validationExceptionFactory }));
     identityApp.useGlobalFilters(new ProblemDetailsFilter());
     await identityApp.listen(0, '127.0.0.1');
     const identityPort = (identityApp.getHttpServer().address() as AddressInfo).port;
