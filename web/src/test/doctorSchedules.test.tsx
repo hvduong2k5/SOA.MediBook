@@ -179,6 +179,11 @@ describe('DoctorSchedulesPage (#68)', () => {
 
   it('tài khoản thiếu branchId hiện ErrorState thay vì crash', async () => {
     server.use(
+      // getMe suy ra branchId từ lịch khám của bác sĩ; trả rỗng để giữ
+      // đúng kịch bản tài khoản chưa được gán cơ sở.
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
+        HttpResponse.json({ data: [] }),
+      ),
       http.get(`${env.VITE_API_BASE_URL}/api/v1/auth/me`, () =>
         HttpResponse.json({
           data: {

@@ -65,6 +65,20 @@ export function toContractRegisterRequest(payload: RegisterRequest): ContractReg
   };
 }
 
+interface RawCurrentUser {
+  id?: string;
+  userId?: string;
+  username?: string;
+  email: string;
+  fullName?: string;
+  roles?: CurrentUser['roles'];
+  permissions?: string[];
+  grants?: { permission: string; scope: string; branchIds?: string[]; doctorIds?: string[] }[];
+  branchId?: string | null;
+  doctorId?: string | null;
+  patientId?: string | null;
+}
+
 export const authApi = {
   login(payload: LoginRequest): Promise<DataEnvelope<TokenPair>> {
     return apiClient.post<DataEnvelope<TokenPair>>('/api/v1/auth/login', toContractLoginRequest(payload), {
@@ -94,8 +108,45 @@ export const authApi = {
     return apiClient.post<void>('/api/v1/auth/logout', refreshToken ? { refreshToken } : undefined);
   },
 
-  getMe(): Promise<DataEnvelope<CurrentUser>> {
-    return apiClient.get<DataEnvelope<CurrentUser>>('/api/v1/auth/me');
+  async getMe(): Promise<DataEnvelope<CurrentUser>> {
+    // Identity /auth/me returns { userId, username, email, roles, grants }
+    // with no fullName and no flat permissions array, while the UI's
+    // CurrentUser expects both (StaffShell reads fullName, staff pages call
+    // permissions.includes). Normalize here so every consumer is safe.
+    const res = await apiClient.get<DataEnvelope<RawCurrentUser>>('/api/v1/auth/me');
+    const raw = res.data;
+    const grants = raw.grants ?? [];
+    const doctorId =
+      raw.doctorId ?? grants.find((g) => g.doctorIds?.length)?.doctorIds?.[0] ?? null;
+    let branchId =
+      raw.branchId ?? grants.find((g) => g.branchIds?.length)?.branchIds?.[0] ?? null;
+    if (!branchId && doctorId) {
+      // Doctor grants are ASSIGNED-scoped (doctorIds only, no branchIds),
+      // but staff pages need the doctor's branch. Derive it from the
+      // doctor's published schedule; failure just leaves branchId null.
+      try {
+        const schedules = await apiClient.get<DataEnvelope<{ branchId?: string }[]>>(
+          `/api/v1/provider/doctor-schedules?doctorId=${encodeURIComponent(doctorId)}&page=0&size=1`,
+          { skipAuth: true },
+        );
+        branchId = schedules.data?.[0]?.branchId ?? null;
+      } catch {
+        branchId = null;
+      }
+    }
+    return {
+      ...res,
+      data: {
+        id: raw.id ?? raw.userId ?? '',
+        email: raw.email,
+        fullName: raw.fullName ?? raw.username ?? raw.email.split('@')[0] ?? '',
+        roles: raw.roles ?? [],
+        permissions: raw.permissions ?? [...new Set(grants.map((g) => g.permission))],
+        branchId,
+        doctorId,
+        patientId: raw.patientId ?? null,
+      },
+    };
   },
 
   changeOwnPassword(payload: ChangePasswordRequest): Promise<void> {
