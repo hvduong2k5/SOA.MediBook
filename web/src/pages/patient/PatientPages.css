@@ -655,6 +655,53 @@
   background: var(--color-surface-muted);
 }
 
+/* --- Admin audit (AD06): filter bar, action text, summary strip --- */
+.audit-filter-bar {
+  display: grid;
+  grid-template-columns: 2fr 2fr 2fr 1.2fr;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+@media (max-width: 900px) {
+  .audit-filter-bar {
+    grid-template-columns: 1fr;
+  }
+}
+
+.audit-action-text {
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audit-summary-strip {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.audit-summary-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+@media (max-width: 900px) {
+  .audit-summary-meta {
+    grid-template-columns: 1fr;
+  }
+}
+
+.audit-summary-meta > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 @media (max-width: 768px) {
   .catalog-filter-bar {
     grid-template-columns: 1fr;

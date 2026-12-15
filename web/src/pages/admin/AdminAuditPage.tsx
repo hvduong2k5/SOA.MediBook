@@ -7,6 +7,7 @@ import {
   Button,
   EmptyState,
   ErrorState,
+  Modal,
   PageHeader,
   RealtimeConnectionBadge,
   Skeleton,
@@ -65,6 +66,15 @@ const RECEPTION_TABS: Array<{ key: AuditServiceTab; label: string }> = [
   { key: 'patient', label: 'Patient' },
 ];
 
+const SERVICE_DISPLAY: Record<string, string> = {
+  Identity: 'Identity & Access',
+  Provider: 'Provider/Resource',
+  Patient: 'Consumer',
+  Scheduling: 'Scheduling & Queue',
+  Clinical: 'Clinical',
+  Notification: 'Nhắc nhở & Thông báo',
+};
+
 export function AdminAuditPage() {
   usePageMeta(
     'Nhật ký kiểm toán & vận hành',
@@ -83,6 +93,9 @@ export function AdminAuditPage() {
   const [toInput, setToInput] = useState('');
   const [actorInput, setActorInput] = useState('');
   const [actionInput, setActionInput] = useState('');
+  const [resultInput, setResultInput] = useState('');
+  const [detailRow, setDetailRow] = useState<NormalizedAuditRow | null>(null);
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [patientIdInput, setPatientIdInput] = useState('00000000-0000-4000-8000-000000000201');
   const [encounterIdInput, setEncounterIdInput] = useState('a0000000-0000-4000-8000-000000000010');
   const [page, setPage] = useState(1);
@@ -92,6 +105,7 @@ export function AdminAuditPage() {
     to: '',
     actor: '',
     action: '',
+    result: '',
     patientId: '00000000-0000-4000-8000-000000000201',
     encounterId: 'a0000000-0000-4000-8000-000000000010',
   });
@@ -213,6 +227,13 @@ export function AdminAuditPage() {
   const rows = useMemo(() => auditQuery.data?.items ?? [], [auditQuery.data?.items]);
   const total = auditQuery.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 10));
+  const pageScope = isAdmin ? 'GLOBAL' : 'BRANCH';
+  const visibleRows = useMemo(
+    () => rows.filter((r) => !applied.result || r.result === applied.result),
+    [rows, applied.result],
+  );
+  const selectedRow =
+    visibleRows.find((r) => r.id === selectedRowId) ?? visibleRows[0] ?? rows[0] ?? null;
 
   if (!user) return null;
 
@@ -227,6 +248,7 @@ export function AdminAuditPage() {
       to: toInput,
       actor: actorInput.trim(),
       action: actionInput.trim(),
+      result: resultInput,
       patientId: patientIdInput.trim() || '00000000-0000-4000-8000-000000000201',
       encounterId: encounterIdInput.trim() || 'a0000000-0000-4000-8000-000000000010',
     });
@@ -246,101 +268,141 @@ export function AdminAuditPage() {
         <PageHeader
           breadcrumbs={[{ label: 'Administration' }, { label: 'Audit đa service (F111)' }]}
           title="Nhật ký kiểm toán vận hành"
-          subtitle="Truy vết thao tác nghiệp vụ theo service và phạm vi quyền (Admin: GLOBAL · Lễ tân: BRANCH)."
+          subtitle="Truy vết thao tác nghiệp vụ theo service và phạm vi quyền."
           actions={
-            <StatusBadge
-              label={isAdmin ? 'Scope: GLOBAL' : 'Scope: BRANCH'}
-              tone="info"
-            />
+            <div className="iam-header-actions">
+              <span className="catalog-feature-badge">AD06</span>
+              <StatusBadge label={isAdmin ? 'Scope: GLOBAL' : 'Scope: BRANCH'} tone="info" />
+            </div>
           }
         />
 
-        <Alert tone="info" title="Thống kê KPI & biểu đồ (F098–F105, F112): Deferred">
-          Các chỉ số thống kê và biểu đồ tổng hợp nằm ngoài phạm vi demo (OUT) nên không hiển thị
-          hay mock số liệu giả. Màn hình này chỉ phục vụ kiểm toán nghiệp vụ (F111 — SHOULD) và
-          không hiển thị PHI ngoài quyền.
+        <Alert tone="info">
+          Áp dụng cho <strong>ADMIN</strong> và <strong>RECEPTIONIST (BRANCH)</strong> theo phạm vi
+          quyền được gán.
         </Alert>
 
         <section className="ui-card patient-panel" aria-label="Bộ lọc audit log">
-          <form className="patient-filters" onSubmit={handleApply}>
-            <div className="ui-field">
-              <label className="ui-field__label" htmlFor="audit-from-date">
-                Từ ngày
-              </label>
-              <input
-                id="audit-from-date"
-                className="ui-input"
-                type="date"
-                value={fromInput}
-                onChange={(e) => setFromInput(e.target.value)}
-              />
-            </div>
-            <div className="ui-field">
-              <label className="ui-field__label" htmlFor="audit-to-date">
-                Đến ngày
-              </label>
-              <input
-                id="audit-to-date"
-                className="ui-input"
-                type="date"
-                value={toInput}
-                onChange={(e) => setToInput(e.target.value)}
-              />
-            </div>
-            <div className="ui-field">
-              <label className="ui-field__label" htmlFor="audit-actor-input">
-                Actor
-              </label>
-              <input
-                id="audit-actor-input"
-                className="ui-input"
-                value={actorInput}
-                onChange={(e) => setActorInput(e.target.value)}
-                placeholder="Email hoặc tên"
-              />
-            </div>
-            <div className="ui-field">
-              <label className="ui-field__label" htmlFor="audit-action-input">
-                Hành động
-              </label>
-              <input
-                id="audit-action-input"
-                className="ui-input"
-                value={actionInput}
-                onChange={(e) => setActionInput(e.target.value)}
-                placeholder="VD: QUEUE_DISPATCH"
-              />
-            </div>
-            {activeTab === 'patient' ? (
+          <form onSubmit={handleApply}>
+            <div className="audit-filter-bar">
               <div className="ui-field">
-                <label className="ui-field__label" htmlFor="audit-patient-id">
-                  Patient ID
+                <label className="ui-field__label" htmlFor="audit-actor-input">
+                  Actor
                 </label>
                 <input
-                  id="audit-patient-id"
+                  id="audit-actor-input"
                   className="ui-input"
-                  value={patientIdInput}
-                  onChange={(e) => setPatientIdInput(e.target.value)}
+                  value={actorInput}
+                  onChange={(e) => setActorInput(e.target.value)}
+                  placeholder="Email hoặc tên"
                 />
               </div>
-            ) : null}
-            {activeTab === 'clinical' ? (
               <div className="ui-field">
-                <label className="ui-field__label" htmlFor="audit-encounter-id">
-                  Encounter ID
+                <label className="ui-field__label" htmlFor="audit-service-select">
+                  Service
+                </label>
+                <select
+                  id="audit-service-select"
+                  className="ui-input"
+                  value={activeTab}
+                  onChange={(e) => {
+                    setActiveTab(e.target.value as AuditServiceTab);
+                    setPage(1);
+                  }}
+                >
+                  {availableTabs.map((tab) => (
+                    <option key={tab.key} value={tab.key}>
+                      {SERVICE_DISPLAY[tab.label] ?? tab.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="audit-result-select">
+                  Phạm vi quyền / Trạng thái
+                </label>
+                <select
+                  id="audit-result-select"
+                  className="ui-input"
+                  value={resultInput}
+                  onChange={(e) => setResultInput(e.target.value)}
+                >
+                  <option value="">Tất cả phạm vi</option>
+                  <option value="SUCCESS">SUCCESS</option>
+                  <option value="DENIED">DENIED</option>
+                  <option value="FAILED">FAILED</option>
+                </select>
+              </div>
+              <div className="catalog-filter-bar__action">
+                <Button type="submit" variant="primary">
+                  Áp dụng
+                </Button>
+              </div>
+            </div>
+
+            <div className="patient-filters" style={{ marginTop: 'var(--space-3)' }}>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="audit-from-date">
+                  Từ ngày
                 </label>
                 <input
-                  id="audit-encounter-id"
+                  id="audit-from-date"
                   className="ui-input"
-                  value={encounterIdInput}
-                  onChange={(e) => setEncounterIdInput(e.target.value)}
+                  type="date"
+                  value={fromInput}
+                  onChange={(e) => setFromInput(e.target.value)}
                 />
               </div>
-            ) : null}
-            <div className="patient-filters__action">
-              <Button type="submit" variant="primary">
-                Áp dụng
-              </Button>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="audit-to-date">
+                  Đến ngày
+                </label>
+                <input
+                  id="audit-to-date"
+                  className="ui-input"
+                  type="date"
+                  value={toInput}
+                  onChange={(e) => setToInput(e.target.value)}
+                />
+              </div>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="audit-action-input">
+                  Hành động
+                </label>
+                <input
+                  id="audit-action-input"
+                  className="ui-input"
+                  value={actionInput}
+                  onChange={(e) => setActionInput(e.target.value)}
+                  placeholder="VD: QUEUE_DISPATCH"
+                />
+              </div>
+              {activeTab === 'patient' ? (
+                <div className="ui-field">
+                  <label className="ui-field__label" htmlFor="audit-patient-id">
+                    Patient ID
+                  </label>
+                  <input
+                    id="audit-patient-id"
+                    className="ui-input"
+                    value={patientIdInput}
+                    onChange={(e) => setPatientIdInput(e.target.value)}
+                  />
+                </div>
+              ) : null}
+              {activeTab === 'clinical' ? (
+                <div className="ui-field">
+                  <label className="ui-field__label" htmlFor="audit-encounter-id">
+                    Encounter ID
+                  </label>
+                  <input
+                    id="audit-encounter-id"
+                    className="ui-input"
+                    value={encounterIdInput}
+                    onChange={(e) => setEncounterIdInput(e.target.value)}
+                  />
+                </div>
+              ) : null}
             </div>
           </form>
         </section>
@@ -374,7 +436,7 @@ export function AdminAuditPage() {
               title="Không tải được dữ liệu audit"
               onRetry={() => void auditQuery.refetch()}
             />
-          ) : rows.length === 0 ? (
+          ) : visibleRows.length === 0 ? (
             <EmptyState
               title="Không có bản ghi audit phù hợp"
               description="Thử điều chỉnh bộ lọc thời gian, actor hoặc hành động."
@@ -385,35 +447,98 @@ export function AdminAuditPage() {
                 <table className="patient-table">
                   <thead>
                     <tr>
-                      <th>Thời gian</th>
                       <th>Service</th>
                       <th>Actor</th>
                       <th>Hành động</th>
+                      <th>Phạm vi</th>
                       <th>Kết quả</th>
+                      <th>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((row) => (
+                    {visibleRows.map((row) => (
                       <tr key={row.id}>
-                        <td>{formatDateTimeVi(row.occurredAt)}</td>
                         <td>
-                          <StatusBadge label={row.service} tone="info" />
+                          <strong>{SERVICE_DISPLAY[row.service] ?? row.service}</strong>
                         </td>
-                        <td>{row.actor}</td>
                         <td>
-                          <strong>{row.action}</strong>
+                          <div>{row.actor}</div>
+                          <div className="patient-panel__meta">
+                            {formatDateTimeVi(row.occurredAt)}
+                          </div>
+                        </td>
+                        <td>
+                          <div className="audit-action-text">{row.action}</div>
                           <div className="patient-panel__meta">{row.detail}</div>
+                        </td>
+                        <td>
+                          <StatusBadge label={pageScope} tone="info" />
                         </td>
                         <td>
                           <StatusBadge
                             label={row.result}
-                            tone={row.result === 'SUCCESS' ? 'success' : 'danger'}
+                            tone={
+                              row.result === 'SUCCESS'
+                                ? 'success'
+                                : row.result === 'DENIED'
+                                  ? 'warning'
+                                  : row.result === 'FAILED'
+                                    ? 'danger'
+                                    : 'neutral'
+                            }
                           />
+                        </td>
+                        <td>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => {
+                              setSelectedRowId(row.id);
+                              setDetailRow(row);
+                            }}
+                          >
+                            Xem chi tiết
+                          </Button>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="audit-summary-strip">
+                <div className="patient-panel__head">
+                  <span className="patient-panel__meta">
+                    Chỉ hiển thị theo permission • audit reason (ẩn dữ liệu nhạy cảm ngoài phạm vi
+                    quyền)
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!selectedRow}
+                    onClick={() => selectedRow && setDetailRow(selectedRow)}
+                  >
+                    Mở Drawer chi tiết
+                  </Button>
+                </div>
+                {selectedRow ? (
+                  <div className="audit-summary-meta">
+                    <span>
+                      <span className="patient-panel__meta">Service / Phạm vi</span>
+                      <strong>
+                        {SERVICE_DISPLAY[selectedRow.service] ?? selectedRow.service} • {pageScope}
+                      </strong>
+                    </span>
+                    <span>
+                      <span className="patient-panel__meta">Actor</span>
+                      <strong>{selectedRow.actor}</strong>
+                    </span>
+                    <span>
+                      <span className="patient-panel__meta">Audit Reason</span>
+                      <strong className="audit-action-text">{selectedRow.detail}</strong>
+                    </span>
+                  </div>
+                ) : null}
               </div>
 
               <div className="patient-panel__head">
@@ -443,6 +568,61 @@ export function AdminAuditPage() {
           )}
         </section>
       </div>
+
+      <Modal
+        open={Boolean(detailRow)}
+        onClose={() => setDetailRow(null)}
+        className="ui-modal--wide"
+        title="Chi tiết bản ghi Audit"
+        footer={
+          <div
+            className="patient-actions-row"
+            style={{ justifyContent: 'space-between', width: '100%' }}
+          >
+            <span className="patient-panel__meta">
+              Dữ liệu nhạy cảm ngoài phạm vi quyền đã được che (masked).
+            </span>
+            <Button variant="secondary" onClick={() => setDetailRow(null)}>
+              Đóng
+            </Button>
+          </div>
+        }
+      >
+        {detailRow ? (
+          <div className="patient-stack">
+            <p className="patient-panel__meta">
+              {detailRow.id} • {formatDateTimeVi(detailRow.occurredAt)}
+            </p>
+            <div className="audit-summary-meta">
+              <span>
+                <span className="patient-panel__meta">Service / Phạm vi</span>
+                <strong>
+                  {SERVICE_DISPLAY[detailRow.service] ?? detailRow.service} • {pageScope}
+                </strong>
+              </span>
+              <span>
+                <span className="patient-panel__meta">Actor</span>
+                <strong>{detailRow.actor}</strong>
+              </span>
+              <span>
+                <span className="patient-panel__meta">Kết quả</span>
+                <strong>{detailRow.result}</strong>
+              </span>
+            </div>
+            <div className="ui-field">
+              <span className="ui-field__label">Hành động</span>
+              <p>
+                <strong>{detailRow.action}</strong>
+              </p>
+            </div>
+            <div className="ui-field">
+              <span className="ui-field__label">Audit Reason</span>
+              <p>{detailRow.detail}</p>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
     </StaffShell>
   );
 }
