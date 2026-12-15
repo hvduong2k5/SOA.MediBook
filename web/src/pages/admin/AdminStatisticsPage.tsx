@@ -286,11 +286,6 @@ export function AdminStatisticsPage() {
           actions={<span className="catalog-feature-badge">AD07</span>}
         />
 
-        <Alert tone="info" title="Dữ liệu trực tiếp từ Statistics REST API">
-          Số liệu chi tiết được tải trực tiếp từ Statistics REST API theo khoảng ngày và cơ sở đã
-          chọn. Hệ thống không hiển thị số liệu giả để đảm bảo tính minh bạch.
-        </Alert>
-
         {!canAnyStats ? (
           <Alert tone="warning">
             Tài khoản hiện tại không có quyền xem thống kê (cần ít nhất một quyền thống kê tương ứng).

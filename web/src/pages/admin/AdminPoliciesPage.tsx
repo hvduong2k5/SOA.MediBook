@@ -237,8 +237,7 @@ export function AdminPoliciesPage() {
 
         <Alert tone="warning">
           Thay đổi chính sách sẽ áp dụng cho các lượt đặt lịch và hàng đợi mới; các lượt đã tạo
-          trước đó giữ nguyên cấu hình tại thời điểm khởi tạo. Chính sách có thể được seed từ hệ
-          thống.
+          trước đó giữ nguyên cấu hình tại thời điểm khởi tạo.
         </Alert>
 
         {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
