@@ -990,6 +990,50 @@ export const handlers = [
     return HttpResponse.json({ data: toRoomDto(item) });
   }),
 
+  http.get(`${base}/api/v1/admin/roles`, () => {
+    const roleCodes = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+    const roles = roleCodes.map((roleCode, i) => ({
+      roleId: `00000000-0000-4000-8000-00000000020${i + 1}`,
+      roleCode,
+      roleName: roleCode,
+      description: '',
+      isSystem: true,
+      permissions: [
+        ...new Set(
+          Object.values(mockUsersByEmail)
+            .filter((u) => u.roles.includes(roleCode))
+            .flatMap((u) => u.permissions),
+        ),
+      ],
+    }));
+    return HttpResponse.json({
+      data: roles,
+      meta: { page: 0, size: roles.length, totalElements: roles.length, totalPages: 1 },
+    });
+  }),
+
+  http.get(`${base}/api/v1/admin/roles`, () => {
+    const roleCodes = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+    const roles = roleCodes.map((roleCode, i) => ({
+      roleId: `00000000-0000-4000-8000-00000000020${i + 1}`,
+      roleCode,
+      roleName: roleCode,
+      description: '',
+      isSystem: true,
+      permissions: [
+        ...new Set(
+          Object.values(mockUsersByEmail)
+            .filter((u) => u.roles.includes(roleCode))
+            .flatMap((u) => u.permissions),
+        ),
+      ],
+    }));
+    return HttpResponse.json({
+      data: roles,
+      meta: { page: 0, size: roles.length, totalElements: roles.length, totalPages: 1 },
+    });
+  }),
+
   http.get(`${base}/api/v1/provider/doctor-assignments`, ({ request }) => {
     const url = new URL(request.url);
     const doctorId = url.searchParams.get('doctorId');
