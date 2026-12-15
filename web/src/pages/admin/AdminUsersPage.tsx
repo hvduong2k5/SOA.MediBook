@@ -281,12 +281,6 @@ export function AdminUsersPage() {
           actions={<span className="catalog-feature-badge">AD02</span>}
         />
 
-        <Alert tone="info" title="Phạm vi triển khai demo (F022 — SHOULD)">
-          Màn hình hỗ trợ tra cứu tài khoản IAM, bật/tắt trạng thái tài khoản, xem & thu hồi phiên
-          đăng nhập và kiểm toán IAM. Chức năng tạo người dùng mới và chỉnh sửa Role/Permission
-          (F007/F008) được đánh dấu <strong>Deferred</strong> theo phạm vi demo.
-        </Alert>
-
         {feedback && !detailOpen ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
 
         <div className="patient-stack">
@@ -412,7 +406,7 @@ export function AdminUsersPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSelected ? 'primary' : 'secondary'}
+                                  variant="secondary" className="admin-detail-button"
                                   onClick={() => openDetailUser(item)}
                                 >
                                   Chi tiết
@@ -630,7 +624,7 @@ export function AdminUsersPage() {
                       <option value="PATIENT">PATIENT</option>
                     </select>
                     <p className="patient-panel__meta">
-                      Chỉnh sửa role/scope thuộc phạm vi Deferred (F007/F008) — đang hiển thị cấu hình hiện tại.
+                      Vai trò và Data Scope đang hiển thị theo cấu hình hiện tại của tài khoản.
                     </p>
                   </div>
                   <div className="ui-field">

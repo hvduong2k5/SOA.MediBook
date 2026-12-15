@@ -741,7 +741,7 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
+                                  variant="secondary" className="admin-detail-button"
                                   onClick={() => openDetail('hospitals', h.id)}
                                 >
                                   Chi tiết
@@ -785,7 +785,7 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
+                                  variant="secondary" className="admin-detail-button"
                                   onClick={() => openDetail('branches', b.id)}
                                 >
                                   Chi tiết
@@ -829,7 +829,7 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
+                                  variant="secondary" className="admin-detail-button"
                                   onClick={() => openDetail('specialties', s.id)}
                                 >
                                   Chi tiết
@@ -876,7 +876,7 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
+                                  variant="secondary" className="admin-detail-button"
                                   onClick={() => openDetail('rooms', r.roomId)}
                                 >
                                   Chi tiết
@@ -929,7 +929,7 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
+                                  variant="secondary" className="admin-detail-button"
                                   onClick={() => openDetail('doctors', d.id)}
                                 >
                                   Chi tiết
@@ -978,7 +978,7 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
+                                  variant="secondary" className="admin-detail-button"
                                   onClick={() => openDetail('services', sv.id)}
                                 >
                                   Chi tiết

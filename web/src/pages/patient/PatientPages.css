@@ -243,6 +243,19 @@
   margin-bottom: var(--space-4);
 }
 
+/* Shared style for every admin row "Chi tiết" button (Catalog AD01 + Users AD02): always identical. */
+.admin-detail-button {
+  min-width: 5.5rem;
+  white-space: nowrap;
+}
+
+.patient-actions-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
 .catalog-filter-bar {
   display: grid;
   grid-template-columns: 5fr 4fr 3fr;
