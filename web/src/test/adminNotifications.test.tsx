@@ -44,8 +44,9 @@ describe('AdminNotificationsPage (#88)', () => {
     renderAdminNotificationsPage();
 
     expect(
-      await screen.findByRole('heading', { name: 'Cấu hình thông báo và reminder' }),
+      await screen.findByRole('heading', { name: 'Thông báo và reminder' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('AD05')).toBeInTheDocument();
 
     const strip = screen.getByLabelText('Trạng thái kênh gửi');
     expect(await within(strip).findByText('Email')).toBeInTheDocument();
@@ -64,6 +65,16 @@ describe('AdminNotificationsPage (#88)', () => {
     await user.click(within(rm3Row).getByRole('button', { name: 'Log gửi' }));
     const deliverySection = await screen.findByLabelText('Nhật ký gửi thông báo');
     expect(await within(deliverySection).findByText('SMS_GATEWAY_TIMEOUT')).toBeInTheDocument();
+
+    // Xem attempts của RM-003 trong drawer/modal
+    await user.click(screen.getByRole('tab', { name: /Reminder jobs/ }));
+    const jobsSection2 = screen.getByLabelText('Danh sách reminder jobs');
+    const rm3Row2 = within(jobsSection2).getByText('RM-003').closest('tr')!;
+    await user.click(within(rm3Row2).getByRole('button', { name: 'Xem attempts' }));
+    const attemptsDialog = await screen.findByRole('dialog');
+    expect(within(attemptsDialog).getByText(/Lịch sử attempts/)).toBeInTheDocument();
+    expect(await within(attemptsDialog).findByText(/Attempt #1/)).toBeInTheDocument();
+    expect(within(attemptsDialog).getByText(/SMS_GATEWAY_TIMEOUT/)).toBeInTheDocument();
   });
 
   it('bật/tắt kênh gửi, chỉnh template và lọc audit log', async () => {

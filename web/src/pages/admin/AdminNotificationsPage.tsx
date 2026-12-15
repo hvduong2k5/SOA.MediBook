@@ -8,6 +8,8 @@ import {
   Alert,
   Button,
   EmptyState,
+  ErrorState,
+  Modal,
   PageHeader,
   RealtimeConnectionBadge,
   Skeleton,
@@ -32,8 +34,15 @@ function formatDateTimeVi(iso?: string): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
   });
 }
+
+const CHANNEL_ICONS: Record<NotificationChannelType, string> = {
+  EMAIL: '✉',
+  SMS: '✆',
+  IN_APP: '◉',
+};
 
 export function AdminNotificationsPage() {
   usePageMeta(
@@ -53,6 +62,7 @@ export function AdminNotificationsPage() {
   const [tplBody, setTplBody] = useState('');
 
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [attemptsOpen, setAttemptsOpen] = useState(false);
   const [selectedNotificationId, setSelectedNotificationId] = useState('notif-001');
 
   const [auditChannel, setAuditChannel] = useState('');
@@ -100,11 +110,12 @@ export function AdminNotificationsPage() {
   }, [effectiveTemplate]);
 
   const effectiveJobId = selectedJobId ?? jobs[0]?.reminderJobId ?? null;
+  const selectedJob = jobs.find((j) => j.reminderJobId === effectiveJobId) ?? null;
 
   const jobAttemptsQuery = useQuery({
     queryKey: ['admin', 'notifications', 'attempts', effectiveJobId],
     queryFn: () => adminNotificationsApi.listReminderAttempts(effectiveJobId!),
-    enabled: Boolean(effectiveJobId),
+    enabled: Boolean(attemptsOpen && effectiveJobId),
   });
 
   const deliveryLogsQuery = useQuery({
@@ -192,44 +203,65 @@ export function AdminNotificationsPage() {
             { label: 'Notification' },
             { label: 'Thông báo & reminder' },
           ]}
-          title="Cấu hình thông báo và reminder"
-          subtitle="Quản lý channel, template, job và delivery attempt (tải lại audit/job data qua REST)."
-          actions={
-            <div className="patient-actions-row">
-              <StatusBadge label="Hệ thống dispatch tự động" tone="neutral" />
-              <Button variant="secondary" onClick={() => void invalidateAll()}>
-                Làm mới trạng thái
-              </Button>
-            </div>
-          }
+          title="Thông báo và reminder"
+          subtitle="Reminder jobs, delivery attempts và audit."
+          actions={<span className="catalog-feature-badge">AD05</span>}
         />
 
         {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
 
         <section className="ui-card patient-panel" aria-label="Trạng thái kênh gửi">
           <div className="patient-panel__head">
-            <h2 className="patient-panel__title">Trạng thái kênh gửi</h2>
+            <div>
+              <h2 className="patient-panel__title">Kênh gửi tự động của hệ thống</h2>
+              <p className="patient-panel__meta">Bật/tắt kênh gửi thông báo tới bệnh nhân.</p>
+            </div>
           </div>
           {channelsQuery.isPending ? (
             <Skeleton height="64px" />
+          ) : channelsQuery.isError ? (
+            <ErrorState
+              title="Không tải được trạng thái kênh gửi"
+              onRetry={() => void channelsQuery.refetch()}
+            />
           ) : (
-            <div className="patient-filters">
+            <div className="notif-channel-grid">
               {channels.map((ch) => (
-                <div key={ch.notificationChannelId} className="patient-info-box">
-                  <div className="patient-panel__head">
+                <div key={ch.notificationChannelId} className="notif-channel-card">
+                  <span className="notif-channel-card__icon" aria-hidden="true">
+                    {CHANNEL_ICONS[ch.channelType]}
+                  </span>
+                  <div className="notif-channel-card__body">
                     <strong>{ch.name}</strong>
                     <StatusBadge
                       label={ch.enabled ? 'Đang bật' : 'Đang tắt'}
                       tone={ch.enabled ? 'success' : 'neutral'}
                     />
+                    <div className="patient-panel__meta">{ch.providerLabel}</div>
                   </div>
-                  <p className="patient-panel__meta">{ch.providerLabel}</p>
+                  <label className="notif-switch">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={`Bật/tắt kênh ${ch.name}`}
+                      checked={ch.enabled}
+                      disabled={toggleChannelMutation.isPending}
+                      onChange={(e) =>
+                        toggleChannelMutation.mutate({
+                          id: ch.notificationChannelId,
+                          enabled: e.target.checked,
+                        })
+                      }
+                    />
+                    <span className="notif-switch__track" aria-hidden="true" />
+                  </label>
                 </div>
               ))}
             </div>
           )}
         </section>
 
+        <div className="notif-tabs-row">
         <div className="patient-tabs" role="tablist" aria-label="Quản trị thông báo">
           <button
             type="button"
@@ -276,6 +308,10 @@ export function AdminNotificationsPage() {
           >
             Audit
           </button>
+        </div>
+          <Button size="sm" variant="secondary" onClick={() => void invalidateAll()}>
+            ↻ Tải lại dữ liệu
+          </Button>
         </div>
 
         <div className="doctor-workspace-grid">
@@ -389,18 +425,21 @@ export function AdminNotificationsPage() {
             {activeTab === 'jobs' ? (
               <section className="ui-card patient-panel" aria-label="Danh sách reminder jobs">
                 <div className="patient-panel__head">
-                  <h2 className="patient-panel__title">Reminder jobs</h2>
+                  <div>
+                    <h2 className="patient-panel__title">Reminder jobs</h2>
+                    <p className="patient-panel__meta">
+                      Nhấp Xem attempts để theo dõi lịch sử thử lại.
+                    </p>
+                  </div>
                   <span className="patient-panel__meta">Auto-refresh sau 30s</span>
                 </div>
                 <div className="patient-table-wrap">
                   <table className="patient-table">
                     <thead>
                       <tr>
-                        <th>Job</th>
-                        <th>Loại</th>
                         <th>Thời điểm</th>
                         <th>Trạng thái</th>
-                        <th>Thao tác</th>
+                        <th>Hành động</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -408,10 +447,9 @@ export function AdminNotificationsPage() {
                         <tr key={job.reminderJobId}>
                           <td>
                             <strong>{job.jobCode}</strong>
+                            <div>{formatDateTimeVi(job.scheduledAt)}</div>
                             <div className="patient-panel__meta">{job.targetLabel}</div>
                           </td>
-                          <td>{job.jobType}</td>
-                          <td>{formatDateTimeVi(job.scheduledAt)}</td>
                           <td>
                             <StatusBadge
                               label={job.status}
@@ -431,9 +469,12 @@ export function AdminNotificationsPage() {
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                onClick={() => setSelectedJobId(job.reminderJobId)}
+                                onClick={() => {
+                                  setSelectedJobId(job.reminderJobId);
+                                  setAttemptsOpen(true);
+                                }}
                               >
-                                Chi tiết
+                                Xem attempts
                               </Button>
                               <Button
                                 size="sm"
@@ -457,33 +498,6 @@ export function AdminNotificationsPage() {
                   Ghi chú: Retry lỗi không rollback giao dịch nghiệp vụ (appointment/encounter đã
                   tạo). Admin có thể tải lại audit/job data qua REST snapshot.
                 </Alert>
-
-                {effectiveJobId ? (
-                  <div className="patient-info-box">
-                    <h3 className="patient-info-box__title">Lịch sử attempt của job</h3>
-                    {(jobAttemptsQuery.data?.items ?? []).length === 0 ? (
-                      <p className="patient-panel__meta">Chưa có attempt thực thi.</p>
-                    ) : (
-                      <ul className="doctor-audit-list">
-                        {(jobAttemptsQuery.data?.items ?? []).map((att) => (
-                          <li key={att.attemptId} className="doctor-audit-item">
-                            <div className="doctor-audit-item__head">
-                              <strong>Lần #{att.attemptNumber}</strong>
-                              <StatusBadge
-                                label={att.status}
-                                tone={att.status === 'SUCCESS' ? 'success' : 'danger'}
-                              />
-                            </div>
-                            <p className="doctor-audit-item__detail">
-                              {formatDateTimeVi(att.attemptedAt)}
-                              {att.errorMessage ? ` · ${att.errorMessage}` : ''}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                ) : null}
               </section>
             ) : null}
 
@@ -607,12 +621,23 @@ export function AdminNotificationsPage() {
           <aside className="patient-stack" aria-label="Chi tiết và thử template">
             <section className="ui-card patient-panel">
               <div className="patient-panel__head">
-                <h2 className="patient-panel__title">Chi tiết / thử template</h2>
+                <div>
+                  <h2 className="patient-panel__title">Chi tiết &amp; Editor Template</h2>
+                  <p className="patient-panel__meta">
+                    Chỉnh sửa nội dung mẫu thông báo gửi tới bệnh nhân.
+                  </p>
+                </div>
                 {effectiveTemplate ? (
                   <StatusBadge label={`ID: ${effectiveTemplate.code}`} tone="info" />
                 ) : null}
               </div>
 
+              {!effectiveTemplate ? (
+                <EmptyState
+                  title="Chưa có template nào"
+                  description="Hệ thống chưa cấu hình mẫu thông báo nào để chỉnh sửa."
+                />
+              ) : (
               <div className="patient-stack">
                 <div className="ui-field">
                   <label className="ui-field__label" htmlFor="tpl-name-input">
@@ -642,7 +667,7 @@ export function AdminNotificationsPage() {
                 </div>
                 <div className="ui-field">
                   <label className="ui-field__label" htmlFor="tpl-body-textarea">
-                    Preview nội dung (Mustache)
+                    Preview nội dung
                   </label>
                   <textarea
                     id="tpl-body-textarea"
@@ -656,18 +681,88 @@ export function AdminNotificationsPage() {
                   Biến khả dụng: <code>{'{{patientName}}'}</code> <code>{'{{appointmentTime}}'}</code>{' '}
                   <code>{'{{doctorName}}'}</code> <code>{'{{branchName}}'}</code>
                 </p>
-                <Button
-                  variant="primary"
-                  loading={saveTemplateMutation.isPending}
-                  onClick={() => saveTemplateMutation.mutate()}
-                >
-                  Lưu template
-                </Button>
+                <div className="notif-template-save">
+                  <Button
+                    variant="primary"
+                    loading={saveTemplateMutation.isPending}
+                    onClick={() => saveTemplateMutation.mutate()}
+                  >
+                    Lưu template
+                  </Button>
+                </div>
               </div>
+              )}
             </section>
           </aside>
         </div>
       </div>
+
+      <Modal
+        open={attemptsOpen}
+        onClose={() => setAttemptsOpen(false)}
+        className="ui-modal--wide"
+        title="Lịch sử attempts"
+        footer={
+          <div className="patient-actions-row">
+            <Button variant="secondary" onClick={() => setAttemptsOpen(false)}>
+              Đóng
+            </Button>
+          </div>
+        }
+      >
+        <div className="patient-stack">
+          <p className="patient-panel__meta">
+            Chi tiết các lần gửi thông báo
+            {selectedJob ? ` • ${selectedJob.jobCode} — ${selectedJob.targetLabel}` : ''}.
+          </p>
+          {jobAttemptsQuery.isPending ? (
+            <Skeleton height="160px" />
+          ) : jobAttemptsQuery.isError ? (
+            <ErrorState
+              title="Không tải được lịch sử attempts"
+              onRetry={() => void jobAttemptsQuery.refetch()}
+            />
+          ) : (jobAttemptsQuery.data?.items ?? []).length === 0 ? (
+            <EmptyState
+              title="Chưa có attempt thực thi"
+              description="Job này chưa có lần gửi nào được ghi nhận."
+            />
+          ) : (
+            (jobAttemptsQuery.data?.items ?? []).map((att) => (
+              <article key={att.attemptId} className="notif-attempt-card">
+                <div className="doctor-audit-item__head">
+                  <strong>
+                    Attempt #{att.attemptNumber}
+                    {att.attemptNumber > 1 ? ' (Fallback)' : ''}
+                  </strong>
+                  <StatusBadge
+                    label={att.status}
+                    tone={
+                      att.status === 'SUCCESS'
+                        ? 'success'
+                        : att.status === 'RETRYING'
+                          ? 'warning'
+                          : 'danger'
+                    }
+                  />
+                </div>
+                <p className="doctor-audit-item__detail">
+                  Kênh: {selectedJob?.channelType ?? '—'} • Thời gian:{' '}
+                  {formatDateTimeVi(att.attemptedAt)}
+                </p>
+                <p className="doctor-audit-item__detail">
+                  {att.errorMessage ??
+                    (att.status === 'SUCCESS'
+                      ? 'Đã gửi thành công.'
+                      : att.status === 'FAILED'
+                        ? 'Gửi thất bại.'
+                        : 'Đang chờ thử lại.')}
+                </p>
+              </article>
+            ))
+          )}
+        </div>
+      </Modal>
 
     </StaffShell>
   );
