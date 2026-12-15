@@ -75,14 +75,20 @@ export const statisticsApi = {
     );
   },
 
-  getCompletedEncountersByDoctor(params?: {
+  async getCompletedEncountersByDoctor(params?: {
     from?: string;
     to?: string;
     doctorId?: string;
     specialtyId?: string;
   }): Promise<DataEnvelope<{ items: CompletedEncountersByDoctorItem[]; total: number }>> {
-    return apiClient.get<DataEnvelope<{ items: CompletedEncountersByDoctorItem[]; total: number }>>(
-      `/api/v1/statistics/clinical/completed-by-doctor${toQuery({ ...params })}`,
-    );
+    const res = await apiClient.get<
+      DataEnvelope<CompletedEncountersByDoctorItem[] | { items: CompletedEncountersByDoctorItem[]; total: number }>
+    >(`/api/v1/statistics/clinical/completed-by-doctor${toQuery({ ...params })}`);
+    const data = res.data;
+    const items = Array.isArray(data) ? data : (data?.items ?? []);
+    return {
+      data: { items, total: Array.isArray(data) ? data.length : (data?.total ?? items.length) },
+      requestId: res.requestId,
+    };
   },
 };

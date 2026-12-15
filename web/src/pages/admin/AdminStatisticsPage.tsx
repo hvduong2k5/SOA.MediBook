@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { statisticsApi } from '@/api/endpoints/statistics';
+import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
 import {
   Alert,
   Button,
@@ -10,6 +11,7 @@ import {
   RealtimeConnectionBadge,
   Skeleton,
   StaffShell,
+  StatusBadge,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -31,6 +33,62 @@ function daysAgo(n: number): string {
 }
 
 const fmtMinutes = (v: number | null) => (v === null ? '—' : `${Number(v).toFixed(1)} phút`);
+
+function aggregateByDate<T extends { date: string }>(
+  items: T[],
+  pick: (row: T) => number,
+): Array<{ label: string; value: number }> {
+  const map = new Map<string, number>();
+  for (const item of items) map.set(item.date, (map.get(item.date) ?? 0) + pick(item));
+  return [...map.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, value]) => ({ label: `${date.slice(8, 10)}/${date.slice(5, 7)}`, value }));
+}
+
+function StatsBars({ items }: { items: Array<{ label: string; value: number }> }) {
+  const max = Math.max(1, ...items.map((i) => i.value));
+  if (items.length === 0) return null;
+  return (
+    <div className="stats-bar-chart" role="img" aria-label="Biểu đồ cột dữ liệu thống kê">
+      {items.map((item, idx) => (
+        <div key={`${item.label}-${idx}`} className="stats-bar-chart__col" title={`${item.label}: ${item.value}`}>
+          <div
+            className="stats-bar-chart__bar"
+            style={{ height: `${Math.max(4, Math.round((item.value / max) * 100))}%` }}
+          />
+          <span className="stats-bar-chart__label">{item.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function StatsHBars({
+  items,
+}: {
+  items: Array<{ label: string; value: number; display: string }>;
+}) {
+  const max = Math.max(1, ...items.map((i) => i.value));
+  if (items.length === 0) return null;
+  return (
+    <div className="stats-hbars" role="img" aria-label="Biểu đồ ngang dữ liệu thống kê">
+      {items.map((item, idx) => (
+        <div key={`${item.label}-${idx}`} className="stats-hbars__row">
+          <span className="stats-hbars__label" title={item.label}>
+            {item.label}
+          </span>
+          <span className="stats-hbars__track">
+            <span
+              className="stats-hbars__fill"
+              style={{ width: `${Math.max(3, Math.round((item.value / max) * 100))}%` }}
+            />
+          </span>
+          <span className="stats-hbars__value">{item.display}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 interface AppliedRange {
   from: string;
@@ -130,6 +188,72 @@ export function AdminStatisticsPage() {
     enabled: Boolean(user) && rangeValid && canClinical,
   });
 
+  const branchesQuery = useQuery({
+    queryKey: ['admin', 'statistics', 'branches'],
+    queryFn: () => adminCatalogApi.listBranches(),
+    enabled: Boolean(user),
+  });
+  const branches = branchesQuery.data?.items ?? [];
+
+  const patientsTotal = (patientsQuery.data ?? []).reduce((sum, r) => sum + r.patientCount, 0);
+  const appointmentsTotal = (appointmentsDailyQuery.data?.items ?? []).reduce(
+    (sum, r) => sum + r.totalAppointments,
+    0,
+  );
+  const queuesTotal = (queueDailyQuery.data?.items ?? []).reduce((sum, r) => sum + r.totalTickets, 0);
+  const noShowsTotal = (noShowsQuery.data?.items ?? []).reduce((sum, r) => sum + r.noShowCount, 0);
+
+  const summaryCards = [
+    {
+      num: 1,
+      title: 'Bệnh nhân',
+      op: 'getPatientCountStatistics',
+      anchor: '#stats-patients',
+      can: canPatients,
+      pending: patientsQuery.isPending,
+      error: patientsQuery.isError,
+      hasData: (patientsQuery.data?.length ?? 0) > 0,
+      total: patientsTotal,
+      unit: 'bệnh nhân',
+    },
+    {
+      num: 2,
+      title: 'Lịch hẹn',
+      op: 'getAppointmentDailyStatistics',
+      anchor: '#stats-appointments',
+      can: canAppointments,
+      pending: appointmentsDailyQuery.isPending,
+      error: appointmentsDailyQuery.isError,
+      hasData: (appointmentsDailyQuery.data?.items.length ?? 0) > 0,
+      total: appointmentsTotal,
+      unit: 'lượt hẹn',
+    },
+    {
+      num: 3,
+      title: 'Hàng đợi',
+      op: 'getQueueDailyStatistics',
+      anchor: '#stats-queues',
+      can: canQueues,
+      pending: queueDailyQuery.isPending,
+      error: queueDailyQuery.isError,
+      hasData: (queueDailyQuery.data?.items.length ?? 0) > 0,
+      total: queuesTotal,
+      unit: 'lượt',
+    },
+    {
+      num: 4,
+      title: 'No-show',
+      op: 'getNoShowStatistics',
+      anchor: '#stats-noshows',
+      can: canQueues,
+      pending: noShowsQuery.isPending,
+      error: noShowsQuery.isError,
+      hasData: (noShowsQuery.data?.items.length ?? 0) > 0,
+      total: noShowsTotal,
+      unit: 'lượt không đến',
+    },
+  ];
+
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, location.pathname);
@@ -158,8 +282,14 @@ export function AdminStatisticsPage() {
         <PageHeader
           breadcrumbs={[{ label: 'Administration' }, { label: 'Thống kê vận hành' }]}
           title="Thống kê vận hành"
-          subtitle="Số liệu bệnh nhân, lịch hẹn, hàng đợi và lượt khám hoàn tất theo khoảng ngày đã chọn."
+          subtitle="Lịch hẹn, hàng đợi, thời gian chờ, no-show và lượt khám."
+          actions={<span className="catalog-feature-badge">AD07</span>}
         />
+
+        <Alert tone="info" title="Dữ liệu trực tiếp từ Statistics REST API">
+          Số liệu chi tiết được tải trực tiếp từ Statistics REST API theo khoảng ngày và cơ sở đã
+          chọn. Hệ thống không hiển thị số liệu giả để đảm bảo tính minh bạch.
+        </Alert>
 
         {!canAnyStats ? (
           <Alert tone="warning">
@@ -168,10 +298,13 @@ export function AdminStatisticsPage() {
         ) : null}
 
         <section className="ui-card patient-panel" aria-label="Bộ lọc khoảng ngày">
-          <div className="patient-panel__head">
-            <h2 className="patient-panel__title">Khoảng thời gian</h2>
-          </div>
-          <div className="patient-stack">
+          <form
+            className="stats-filter-bar"
+            onSubmit={(e) => {
+              e.preventDefault();
+              applyRange();
+            }}
+          >
             <div className="ui-field">
               <label className="ui-field__label" htmlFor="stats-from-date">
                 Từ ngày
@@ -198,16 +331,33 @@ export function AdminStatisticsPage() {
             </div>
             <div className="ui-field">
               <label className="ui-field__label" htmlFor="stats-branch-id">
-                Chi nhánh (tuỳ chọn)
+                Cơ sở
               </label>
-              <input
+              <select
                 id="stats-branch-id"
                 className="ui-input"
-                placeholder="Để trống để xem mọi chi nhánh trong phạm vi"
                 value={draftBranchId}
                 onChange={(e) => setDraftBranchId(e.target.value)}
-              />
+              >
+                <option value="">Tất cả cơ sở được gán</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </select>
             </div>
+            <div className="catalog-filter-bar__action">
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={!draftFrom || !draftTo || draftFrom > draftTo}
+              >
+                ⧩ Áp dụng
+              </Button>
+            </div>
+          </form>
+          <div className="patient-stack" style={{ marginTop: 'var(--space-3)' }}>
             <div className="ui-field">
               <label className="ui-field__label" htmlFor="stats-doctor-id">
                 Bác sĩ cho thống kê không đến (tuỳ chọn)
@@ -223,18 +373,54 @@ export function AdminStatisticsPage() {
             {draftFrom > draftTo ? (
               <Alert tone="danger">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</Alert>
             ) : null}
-            <Button
-              type="button"
-              onClick={applyRange}
-              disabled={!draftFrom || !draftTo || draftFrom > draftTo}
-            >
-              Xem thống kê
-            </Button>
           </div>
         </section>
 
+        <section className="stats-summary-grid" aria-label="Tổng quan thống kê">
+          {summaryCards.map((card) => (
+            <article key={card.num} className="ui-card patient-panel stats-summary-card">
+              <div className="patient-panel__head">
+                <span className="stats-summary-card__num" aria-hidden="true">
+                  {card.num}
+                </span>
+                {!card.can ? (
+                  <StatusBadge label="Chưa có quyền" tone="warning" />
+                ) : card.pending ? (
+                  <StatusBadge label="Đang tải" tone="neutral" />
+                ) : card.error ? (
+                  <StatusBadge label="Lỗi tải" tone="danger" />
+                ) : card.hasData ? (
+                  <StatusBadge label="Đã có dữ liệu" tone="success" />
+                ) : (
+                  <StatusBadge label="Chưa có dữ liệu" tone="neutral" />
+                )}
+              </div>
+              <h3 className="stats-summary-card__title">{card.title}</h3>
+              <p className="patient-panel__meta">
+                <code>{card.op}</code>
+              </p>
+              <div className="stats-summary-card__foot">
+                <span className="patient-panel__meta">
+                  {!card.can
+                    ? 'Không đủ quyền'
+                    : card.pending
+                      ? 'Đang tải dữ liệu...'
+                      : card.error
+                        ? 'Lỗi tải dữ liệu'
+                        : card.hasData
+                          ? `Tổng: ${card.total} ${card.unit}`
+                          : 'Chưa có dữ liệu'}
+                </span>
+                <a className="stats-summary-card__link" href={card.anchor}>
+                  Xem chi tiết →
+                </a>
+              </div>
+            </article>
+          ))}
+        </section>
+
         {canPatients ? (
-          <section className="ui-card patient-panel" aria-label="Bệnh nhân theo trạng thái">
+          <section id="stats-patients" className="ui-card patient-panel" aria-label="Bệnh nhân theo trạng thái">
             <div className="patient-panel__head">
               <h2 className="patient-panel__title">Bệnh nhân theo trạng thái</h2>
             </div>
@@ -246,7 +432,7 @@ export function AdminStatisticsPage() {
                 onRetry={() => void patientsQuery.refetch()}
               />
             ) : patientsQuery.data && patientsQuery.data.length > 0 ? (
-              <table>
+              <div className="patient-table-wrap"><table className="patient-table">
                 <thead>
                   <tr>
                     <th>Trạng thái hồ sơ</th>
@@ -261,15 +447,16 @@ export function AdminStatisticsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             ) : (
               <p className="patient-list-item__meta">Chưa có dữ liệu trong khoảng đã chọn.</p>
             )}
           </section>
         ) : null}
 
+        <div className="stats-charts-grid">
         {canAppointments ? (
-          <section className="ui-card patient-panel" aria-label="Lịch hẹn theo ngày">
+          <section id="stats-appointments" className="ui-card patient-panel" aria-label="Lịch hẹn theo ngày">
             <div className="patient-panel__head">
               <h2 className="patient-panel__title">Lịch hẹn theo ngày</h2>
             </div>
@@ -281,7 +468,11 @@ export function AdminStatisticsPage() {
                 onRetry={() => void appointmentsDailyQuery.refetch()}
               />
             ) : appointmentsDailyQuery.data && appointmentsDailyQuery.data.items.length > 0 ? (
-              <table>
+              <>
+                <StatsBars
+                  items={aggregateByDate(appointmentsDailyQuery.data.items, (r) => r.totalAppointments)}
+                />
+              <div className="patient-table-wrap"><table className="patient-table">
                 <thead>
                   <tr>
                     <th>Ngày hẹn</th>
@@ -304,7 +495,8 @@ export function AdminStatisticsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
+              </>
             ) : (
               <p className="patient-list-item__meta">Chưa có dữ liệu trong khoảng đã chọn.</p>
             )}
@@ -313,7 +505,7 @@ export function AdminStatisticsPage() {
 
         {canQueues ? (
           <>
-            <section className="ui-card patient-panel" aria-label="Hàng đợi theo ngày">
+            <section id="stats-queues" className="ui-card patient-panel" aria-label="Hàng đợi theo ngày">
               <div className="patient-panel__head">
                 <h2 className="patient-panel__title">Hàng đợi theo ngày</h2>
               </div>
@@ -325,7 +517,11 @@ export function AdminStatisticsPage() {
                   onRetry={() => void queueDailyQuery.refetch()}
                 />
               ) : queueDailyQuery.data && queueDailyQuery.data.items.length > 0 ? (
-                <table>
+                <>
+                  <StatsBars
+                    items={aggregateByDate(queueDailyQuery.data.items, (r) => r.totalTickets)}
+                  />
+                <div className="patient-table-wrap"><table className="patient-table">
                   <thead>
                     <tr>
                       <th>Ngày</th>
@@ -348,7 +544,8 @@ export function AdminStatisticsPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
+                </>
               ) : (
                 <p className="patient-list-item__meta">Chưa có dữ liệu trong khoảng đã chọn.</p>
               )}
@@ -367,6 +564,14 @@ export function AdminStatisticsPage() {
                 />
               ) : waitTimesQuery.data ? (
                 <div className="patient-stack">
+                  <StatsHBars
+                    items={[
+                      { label: 'Chờ trung bình', value: waitTimesQuery.data.averageWaitMinutes ?? 0, display: fmtMinutes(waitTimesQuery.data.averageWaitMinutes) },
+                      { label: 'Chờ p50', value: waitTimesQuery.data.p50WaitMinutes ?? 0, display: fmtMinutes(waitTimesQuery.data.p50WaitMinutes) },
+                      { label: 'Chờ p90', value: waitTimesQuery.data.p90WaitMinutes ?? 0, display: fmtMinutes(waitTimesQuery.data.p90WaitMinutes) },
+                      { label: 'Khám trung bình', value: waitTimesQuery.data.averageServiceMinutes ?? 0, display: fmtMinutes(waitTimesQuery.data.averageServiceMinutes) },
+                    ]}
+                  />
                   <p className="patient-list-item__meta">
                     Số lượt đã gọi: <strong>{waitTimesQuery.data.ticketsSampled}</strong>
                   </p>
@@ -384,7 +589,7 @@ export function AdminStatisticsPage() {
               ) : null}
             </section>
 
-            <section className="ui-card patient-panel" aria-label="Bệnh nhân không đến">
+            <section id="stats-noshows" className="ui-card patient-panel" aria-label="Bệnh nhân không đến">
               <div className="patient-panel__head">
                 <h2 className="patient-panel__title">Bệnh nhân không đến</h2>
               </div>
@@ -396,7 +601,7 @@ export function AdminStatisticsPage() {
                   onRetry={() => void noShowsQuery.refetch()}
                 />
               ) : noShowsQuery.data && noShowsQuery.data.items.length > 0 ? (
-                <table>
+                <div className="patient-table-wrap"><table className="patient-table">
                   <thead>
                     <tr>
                       <th>Ngày hẹn</th>
@@ -419,13 +624,14 @@ export function AdminStatisticsPage() {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               ) : (
                 <p className="patient-list-item__meta">Chưa có dữ liệu trong khoảng đã chọn.</p>
               )}
             </section>
           </>
         ) : null}
+        </div>
 
         {canClinical ? (
           <section className="ui-card patient-panel" aria-label="Lượt khám hoàn tất theo bác sĩ">
@@ -440,7 +646,15 @@ export function AdminStatisticsPage() {
                 onRetry={() => void completedByDoctorQuery.refetch()}
               />
             ) : completedByDoctorQuery.data && completedByDoctorQuery.data.items.length > 0 ? (
-              <table>
+              <>
+                <StatsHBars
+                  items={completedByDoctorQuery.data.items.map((row) => ({
+                    label: `${row.doctorId.slice(0, 8)}…`,
+                    value: row.completedCount,
+                    display: `${row.completedCount} lượt`,
+                  }))}
+                />
+              <div className="patient-table-wrap"><table className="patient-table">
                 <thead>
                   <tr>
                     <th>Bác sĩ</th>
@@ -457,7 +671,8 @@ export function AdminStatisticsPage() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
+              </>
             ) : (
               <p className="patient-list-item__meta">Chưa có dữ liệu trong khoảng đã chọn.</p>
             )}
