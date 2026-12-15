@@ -39,7 +39,7 @@ function renderAdminPoliciesPage(email = 'admin.demo@medibook.local') {
 }
 
 describe('AdminPoliciesPage (#87)', () => {
-  it('hiển thị đúng giá trị seed BookingPolicy (30/30/1/5) và QueuePolicy (15, 300/200/100)', async () => {
+  it('hiển thị đúng giá trị seed BookingPolicy (30/30/1) và QueuePolicy (15, 300/200/100)', async () => {
     renderAdminPoliciesPage();
 
     expect(
@@ -50,7 +50,6 @@ describe('AdminPoliciesPage (#87)', () => {
     expect(await screen.findByLabelText('Số ngày tối đa được đặt trước')).toHaveValue(30);
     expect(screen.getByLabelText('Thời lượng mỗi slot')).toHaveValue(30);
     expect(screen.getByLabelText('Sức chứa mỗi slot')).toHaveValue(1);
-    expect(screen.getByLabelText('Thời hạn giữ chỗ')).toHaveValue(5);
 
     expect(await screen.findByLabelText('Grace period')).toHaveValue(15);
     expect(screen.getByLabelText('Điểm ưu tiên đúng giờ')).toHaveValue(300);

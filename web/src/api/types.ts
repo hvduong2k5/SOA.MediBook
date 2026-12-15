@@ -1215,7 +1215,6 @@ export interface BookingPolicy {
   allowOnlineReschedule: boolean;
   defaultSlotDurationMinutes: number;
   defaultSlotCapacity: number;
-  reservationHoldMinutes?: number;
   version?: number;
   updatedAt?: string;
 }
@@ -1230,7 +1229,6 @@ export interface UpdateBookingPolicyRequest {
   allowOnlineReschedule: boolean;
   defaultSlotDurationMinutes: number;
   defaultSlotCapacity: number;
-  reservationHoldMinutes?: number;
 }
 
 export interface QueuePolicy {
@@ -1240,7 +1238,6 @@ export interface QueuePolicy {
   walkInPriorityScore: number;
   gracePeriodMinutes: number;
   averageConsultationMinutes: number;
-  priorityStrategy?: string;
   version?: number;
   updatedAt?: string;
 }
@@ -1251,7 +1248,6 @@ export interface UpdateQueuePolicyRequest {
   walkInPriorityScore: number;
   gracePeriodMinutes: number;
   averageConsultationMinutes: number;
-  priorityStrategy?: string;
 }
 
 export type NotificationChannelType = 'EMAIL' | 'SMS' | 'IN_APP';

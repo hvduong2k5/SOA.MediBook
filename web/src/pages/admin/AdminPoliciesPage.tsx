@@ -70,11 +70,9 @@ export function AdminPoliciesPage() {
   const [maxAdvanceBookingDays, setMaxAdvanceBookingDays] = useState('30');
   const [defaultSlotDurationMinutes, setDefaultSlotDurationMinutes] = useState('30');
   const [defaultSlotCapacity, setDefaultSlotCapacity] = useState('1');
-  const [reservationHoldMinutes, setReservationHoldMinutes] = useState('5');
   const [cancellationWindowMinutes, setCancellationWindowMinutes] = useState('60');
 
   const [gracePeriodMinutes, setGracePeriodMinutes] = useState('15');
-  const [priorityStrategy, setPriorityStrategy] = useState('CHECKIN_THEN_APPOINTMENT');
   const [onTimePriorityScore, setOnTimePriorityScore] = useState('300');
   const [latePriorityScore, setLatePriorityScore] = useState('200');
   const [walkInPriorityScore, setWalkInPriorityScore] = useState('100');
@@ -103,7 +101,6 @@ export function AdminPoliciesPage() {
     setMaxAdvanceBookingDays(String(bp.maxAdvanceBookingDays));
     setDefaultSlotDurationMinutes(String(bp.defaultSlotDurationMinutes));
     setDefaultSlotCapacity(String(bp.defaultSlotCapacity));
-    setReservationHoldMinutes(String(bp.reservationHoldMinutes ?? 5));
     setCancellationWindowMinutes(String(bp.cancellationWindowMinutes));
   }, [bookingPolicyQuery.data]);
 
@@ -111,7 +108,6 @@ export function AdminPoliciesPage() {
     const qp = queuePolicyQuery.data;
     if (!qp) return;
     setGracePeriodMinutes(String(qp.gracePeriodMinutes));
-    setPriorityStrategy(qp.priorityStrategy ?? 'CHECKIN_THEN_APPOINTMENT');
     setOnTimePriorityScore(String(qp.onTimePriorityScore));
     setLatePriorityScore(String(qp.latePriorityScore));
     setWalkInPriorityScore(String(qp.walkInPriorityScore));
@@ -123,7 +119,6 @@ export function AdminPoliciesPage() {
       const maxDays = Number(maxAdvanceBookingDays);
       const slotDuration = Number(defaultSlotDurationMinutes);
       const slotCapacity = Number(defaultSlotCapacity);
-      const holdMins = Number(reservationHoldMinutes);
       const cancelMins = Number(cancellationWindowMinutes);
       if (maxDays < 1 || maxDays > 365 || slotDuration < 5 || slotCapacity < 1) {
         throw new Error('Thông số chính sách đặt lịch không hợp lệ (ngày 1-365, slot >= 5 phút).');
@@ -138,7 +133,6 @@ export function AdminPoliciesPage() {
         allowOnlineReschedule: bp?.allowOnlineReschedule ?? true,
         defaultSlotDurationMinutes: slotDuration,
         defaultSlotCapacity: slotCapacity,
-        reservationHoldMinutes: holdMins,
       });
     },
     onSuccess: async (res) => {
@@ -177,7 +171,6 @@ export function AdminPoliciesPage() {
         walkInPriorityScore: walkIn,
         gracePeriodMinutes: grace,
         averageConsultationMinutes: qp?.averageConsultationMinutes ?? 15,
-        priorityStrategy,
       });
     },
     onSuccess: async (res) => {
@@ -308,16 +301,6 @@ export function AdminPoliciesPage() {
                   onChange={setDefaultSlotCapacity}
                 />
                 <PolicyNumberField
-                  id="policy-hold-minutes"
-                  label="Thời hạn giữ chỗ"
-                  unit="phút"
-                  hint="Thời hạn hệ thống giữ slot sau khi tạo reservation."
-                  min={1}
-                  max={60}
-                  value={reservationHoldMinutes}
-                  onChange={setReservationHoldMinutes}
-                />
-                <PolicyNumberField
                   id="policy-cancel-window"
                   label="Cửa sổ hủy lịch trước giờ hẹn"
                   unit="phút"
@@ -375,18 +358,16 @@ export function AdminPoliciesPage() {
                   <select
                     id="policy-priority-strategy"
                     className="ui-input"
-                    value={priorityStrategy}
-                    onChange={(e) => setPriorityStrategy(e.target.value)}
+                    disabled
+                    value="PRIORITY_SCORE_DESC"
                   >
                     <option value="PRIORITY_SCORE_DESC">
                       PRIORITY_SCORE (Ưu tiên theo điểm số)
                     </option>
-                    <option value="CHECKIN_THEN_APPOINTMENT">
-                      CHECKIN_THEN_APPOINTMENT (Ưu tiên check-in trước)
-                    </option>
                   </select>
                   <p className="patient-panel__meta">
-                    Thuật toán sắp xếp thứ tự gọi số trong hàng đợi.
+                    Thuật toán sắp xếp thứ tự gọi số trong hàng đợi (áp dụng cố định theo điểm ưu
+                    tiên; xem ghi chú minh họa bên dưới).
                   </p>
                 </div>
 
