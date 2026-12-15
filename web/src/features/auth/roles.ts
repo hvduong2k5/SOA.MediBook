@@ -44,7 +44,7 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
       { label: 'Danh mục nguồn lực', href: '/admin/catalog', active: active('/admin/catalog') },
       { label: 'Lịch & ca trực', href: '/admin/schedules', active: active('/admin/schedules') },
       { label: 'Chính sách hệ thống', href: '/admin/policies', active: active('/admin/policies') },
-      { label: 'Thông báo & reminder', href: '/admin/notifications', active: active('/admin/notifications') },
+      { label: 'Thông báo & nhắc nhở', href: '/admin/notifications', active: active('/admin/notifications') },
       { label: 'Audit & vận hành', href: '/admin/audit', active: active('/admin/audit') },
       { label: 'Người dùng & quyền', href: '/admin/users', active: active('/admin/users') },
       { label: 'Thống kê vận hành', href: '/admin/statistics', active: active('/admin/statistics') },

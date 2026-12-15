@@ -39,12 +39,12 @@ function renderAdminNotificationsPage(email = 'admin.demo@medibook.local') {
 }
 
 describe('AdminNotificationsPage (#88)', () => {
-  it('hiển thị trạng thái kênh gửi, reminder jobs và preview template', async () => {
+  it('hiển thị trạng thái kênh gửi, job nhắc nhở và preview template', async () => {
     const user = userEvent.setup();
     renderAdminNotificationsPage();
 
     expect(
-      await screen.findByRole('heading', { name: 'Thông báo và reminder' }),
+      await screen.findByRole('heading', { name: 'Thông báo và nhắc nhở' }),
     ).toBeInTheDocument();
     expect(screen.getByText('AD05')).toBeInTheDocument();
 
@@ -52,7 +52,7 @@ describe('AdminNotificationsPage (#88)', () => {
     expect(await within(strip).findByText('Email')).toBeInTheDocument();
     expect(within(strip).getByText('SMS')).toBeInTheDocument();
 
-    const jobsSection = screen.getByLabelText('Danh sách reminder jobs');
+    const jobsSection = screen.getByLabelText('Danh sách job nhắc nhở');
     expect(await within(jobsSection).findByText('RM-001')).toBeInTheDocument();
     expect(within(jobsSection).getByText('RM-003')).toBeInTheDocument();
 
@@ -67,8 +67,8 @@ describe('AdminNotificationsPage (#88)', () => {
     expect(await within(deliverySection).findByText('SMS_GATEWAY_TIMEOUT')).toBeInTheDocument();
 
     // Xem attempts của RM-003 trong drawer/modal
-    await user.click(screen.getByRole('tab', { name: /Reminder jobs/ }));
-    const jobsSection2 = screen.getByLabelText('Danh sách reminder jobs');
+    await user.click(screen.getByRole('tab', { name: /Nhắc nhở/ }));
+    const jobsSection2 = screen.getByLabelText('Danh sách job nhắc nhở');
     const rm3Row2 = within(jobsSection2).getByText('RM-003').closest('tr')!;
     await user.click(within(rm3Row2).getByRole('button', { name: 'Xem attempts' }));
     const attemptsDialog = await screen.findByRole('dialog');
