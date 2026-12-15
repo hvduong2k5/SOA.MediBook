@@ -346,6 +346,7 @@ export interface PatientProfile {
 
 export interface CreatePatientRequest {
   fullName: string;
+  userId?: string;
   dateOfBirth: string;
   gender?: 'MALE' | 'FEMALE' | 'OTHER';
   phone: string;

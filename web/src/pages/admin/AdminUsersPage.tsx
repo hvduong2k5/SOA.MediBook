@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminIamApi } from '@/api/endpoints/adminIam';
 import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
+import { patientsApi } from '@/api/endpoints/patients';
 import { ApiError } from '@/api/errors';
 import type { BadgeTone } from '@/components/ui/StatusBadge/StatusBadge';
 import type { IamDataScope, IamUserRecord, IamUserSession, IamUserStatus } from '@/api/types';
@@ -110,6 +111,8 @@ export function AdminUsersPage() {
   const [createRoleCode, setCreateRoleCode] = useState<string>('PATIENT');
   const [createStatus, setCreateStatus] = useState<IamUserStatus>('ACTIVE');
   const [createScopeId, setCreateScopeId] = useState('');
+  const [createPatientLastName, setCreatePatientLastName] = useState('');
+  const [createPatientFirstName, setCreatePatientFirstName] = useState('');
 
   const [auditUserFilter, setAuditUserFilter] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('');
@@ -222,7 +225,9 @@ export function AdminUsersPage() {
     !createUsername.trim() ||
     (!createEmail.trim() && !createPhone.trim()) ||
     createPassword.length < 10 ||
-    ((createRoleCode === 'RECEPTIONIST' || createRoleCode === 'DOCTOR') && !createScopeId);
+    ((createRoleCode === 'RECEPTIONIST' || createRoleCode === 'DOCTOR') && !createScopeId) ||
+    (createRoleCode === 'PATIENT' &&
+      (!createPatientLastName.trim() || !createPatientFirstName.trim()));
 
   const previewPermissions = useMemo(() => {
     if (!selectedUser) return [] as string[];
@@ -347,7 +352,7 @@ export function AdminUsersPage() {
         password: createPassword || undefined,
         roleIds: role?.roleId ? [role.roleId] : undefined,
       });
-      let scopeFailed = false;
+      const failures: string[] = [];
       if (role?.roleId) {
         try {
           await adminIamApi.replaceUserDataScopes(created.data.userId, [
@@ -358,23 +363,39 @@ export function AdminUsersPage() {
             },
           ]);
         } catch {
-          scopeFailed = true;
+          failures.push('cấp Data Scope');
         }
       }
-      return { user: created.data, scopeFailed, roleCode };
+      if (roleCode === 'PATIENT') {
+        // Identity chỉ mở quyền SELF cho PATIENT khi hồ sơ Consumer đã liên kết (userId).
+        try {
+          await patientsApi.createPatient({
+            fullName: `${createPatientLastName.trim()} ${createPatientFirstName.trim()}`.trim(),
+            userId: created.data.userId,
+            dateOfBirth: '',
+            phone: createPhone.trim(),
+          });
+        } catch {
+          failures.push('tạo hồ sơ bệnh nhân liên kết');
+        }
+      }
+      return { user: created.data, failures, roleCode };
     },
-    onSuccess: async ({ user, scopeFailed, roleCode }) => {
+    onSuccess: async ({ user, failures, roleCode }) => {
       setCreateOpen(false);
       setCreateUsername('');
       setCreateEmail('');
       setCreatePhone('');
       setCreatePassword('');
       setCreateScopeId('');
+      setCreatePatientLastName('');
+      setCreatePatientFirstName('');
       setFeedback({
-        tone: scopeFailed ? 'danger' : 'success',
-        text: scopeFailed
-          ? `Đã tạo tài khoản ${user.email} nhưng cấp Data Scope thất bại. Mở Chi tiết để bổ sung scope.`
-          : `Đã tạo tài khoản ${user.email} với vai trò ${roleCode}.`,
+        tone: failures.length > 0 ? 'danger' : 'success',
+        text:
+          failures.length > 0
+            ? `Đã tạo tài khoản ${user.email} nhưng thất bại khi ${failures.join(' và ')}. Mở Chi tiết để bổ sung.`
+            : `Đã tạo tài khoản ${user.email} với vai trò ${roleCode}.`,
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
@@ -1202,6 +1223,37 @@ export function AdminUsersPage() {
             </select>
             <p className="patient-panel__meta">Data Scope sẽ được cấp theo vai trò: {createScopeType}.</p>
           </div>
+          {createRoleCode === 'PATIENT' ? (
+            <>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="iam-create-patient-lastname">
+                  Họ bệnh nhân *
+                </label>
+                <input
+                  id="iam-create-patient-lastname"
+                  className="ui-input"
+                  value={createPatientLastName}
+                  onChange={(e) => setCreatePatientLastName(e.target.value)}
+                  placeholder="VD: Nguyễn"
+                />
+              </div>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="iam-create-patient-firstname">
+                  Tên bệnh nhân *
+                </label>
+                <input
+                  id="iam-create-patient-firstname"
+                  className="ui-input"
+                  value={createPatientFirstName}
+                  onChange={(e) => setCreatePatientFirstName(e.target.value)}
+                  placeholder="VD: Văn An"
+                />
+                <p className="patient-panel__meta">
+                  Hồ sơ bệnh nhân sẽ được tạo và liên kết với tài khoản này để mở quyền SELF.
+                </p>
+              </div>
+            </>
+          ) : null}
           {createRoleCode === 'RECEPTIONIST' ? (
             <div className="ui-field">
               <label className="ui-field__label" htmlFor="iam-create-branch">

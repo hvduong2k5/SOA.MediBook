@@ -137,6 +137,8 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     await user.type(within(dialog).getByLabelText('Tên đăng nhập *'), 'newclinicstaff');
     await user.type(within(dialog).getByLabelText(/Email/), 'newclinicstaff@clinic.vn');
     await user.type(within(dialog).getByLabelText('Mật khẩu khởi tạo *'), 'MediBookDemo123!');
+    await user.type(within(dialog).getByLabelText('Họ bệnh nhân *'), 'Nguyễn');
+    await user.type(within(dialog).getByLabelText('Tên bệnh nhân *'), 'Văn An');
     await user.click(within(dialog).getByRole('button', { name: 'Tạo tài khoản' }));
 
     expect(await screen.findByText(/Đã tạo tài khoản newclinicstaff@clinic\.vn/)).toBeInTheDocument();

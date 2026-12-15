@@ -186,6 +186,7 @@ export const patientsApi = {
     const nameParts = splitVietnameseName(payload.fullName);
     const body = {
       ...nameParts,
+      ...(payload.userId ? { userId: payload.userId } : {}),
       ...(payload.dateOfBirth ? { dateOfBirth: payload.dateOfBirth } : {}),
       ...(payload.gender ? { gender: payload.gender } : {}),
     };
