@@ -45,8 +45,11 @@ describe('AdminSchedulesPage (#86)', () => {
     renderAdminSchedulesPage();
 
     expect(
-      await screen.findByRole('heading', { name: 'Quản lý ca, lịch, nghỉ và ngày lễ' }),
+      await screen.findByRole('heading', { name: 'Lịch nguồn, nghỉ và ngày lễ' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('AD03')).toBeInTheDocument();
+    expect(screen.getByText('Biểu mẫu ca / lịch')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Lưới ca khám theo tuần')).toBeInTheDocument();
 
     const conflictCard = screen.getByLabelText('Xung đột lịch');
     await user.click(within(conflictCard).getByRole('button', { name: 'Xem danh sách ảnh hưởng' }));
