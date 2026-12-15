@@ -59,6 +59,8 @@ export function AdminCatalogPage() {
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
   const matchesStatus = (status?: string) => statusFilter === 'ALL' || status === statusFilter;
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailTab, setDetailTab] = useState<'info' | 'assignments' | 'prices'>('info');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
@@ -282,6 +284,12 @@ export function AdminCatalogPage() {
     }
   }, [hospitals, branches, specialties, rooms, doctors, services]);
 
+  const openDetail = useCallback((tab: CatalogTab, id: string) => {
+    selectItem(tab, id);
+    setDetailTab('info');
+    setDetailOpen(true);
+  }, [selectItem]);
+
   useEffect(() => {
     if (effectiveSelectedId && (editSnapshot?.tab !== activeTab || editSnapshot.id !== effectiveSelectedId)) {
       selectItem(activeTab, effectiveSelectedId);
@@ -406,6 +414,7 @@ export function AdminCatalogPage() {
           ? { ...snapshot, updatedAt: updated.updatedAt } : snapshot);
       }
       setFeedback({ tone: 'success', text: 'Đã lưu thay đổi nguồn lực.' });
+      setDetailOpen(false);
       await invalidateCatalog();
     },
     onError: (err) => {
@@ -615,7 +624,7 @@ export function AdminCatalogPage() {
           actions={<span className="catalog-feature-badge">AD01</span>}
         />
 
-        {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
+        {feedback && !detailOpen ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
 
         <section className="ui-card patient-panel" aria-label="Danh mục quản trị">
           <div className="patient-tabs" role="tablist" aria-label="Loại nguồn lực">
@@ -640,7 +649,7 @@ export function AdminCatalogPage() {
           </div>
         </section>
 
-        <div className="doctor-workspace-grid">
+        <div className="patient-stack">
           <section className="ui-card patient-panel" aria-label={`Danh sách ${activeTabMeta.label}`}>
             <div className="patient-panel__head">
               <h2 className="patient-panel__title">Danh sách {activeTabMeta.label.toLowerCase()}</h2>
@@ -733,7 +742,7 @@ export function AdminCatalogPage() {
                                 <Button
                                   size="sm"
                                   variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('hospitals', h.id)}
+                                  onClick={() => openDetail('hospitals', h.id)}
                                 >
                                   {isSel ? 'Đang chọn' : 'Chi tiết'}
                                 </Button>
@@ -777,7 +786,7 @@ export function AdminCatalogPage() {
                                 <Button
                                   size="sm"
                                   variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('branches', b.id)}
+                                  onClick={() => openDetail('branches', b.id)}
                                 >
                                   {isSel ? 'Đang chọn' : 'Chi tiết'}
                                 </Button>
@@ -821,7 +830,7 @@ export function AdminCatalogPage() {
                                 <Button
                                   size="sm"
                                   variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('specialties', s.id)}
+                                  onClick={() => openDetail('specialties', s.id)}
                                 >
                                   {isSel ? 'Đang chọn' : 'Chi tiết'}
                                 </Button>
@@ -868,7 +877,7 @@ export function AdminCatalogPage() {
                                 <Button
                                   size="sm"
                                   variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('rooms', r.roomId)}
+                                  onClick={() => openDetail('rooms', r.roomId)}
                                 >
                                   {isSel ? 'Đang chọn' : 'Chi tiết'}
                                 </Button>
@@ -921,7 +930,7 @@ export function AdminCatalogPage() {
                                 <Button
                                   size="sm"
                                   variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('doctors', d.id)}
+                                  onClick={() => openDetail('doctors', d.id)}
                                 >
                                   {isSel ? 'Đang chọn' : 'Chi tiết'}
                                 </Button>
@@ -970,7 +979,7 @@ export function AdminCatalogPage() {
                                 <Button
                                   size="sm"
                                   variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('services', sv.id)}
+                                  onClick={() => openDetail('services', sv.id)}
                                 >
                                   {isSel ? 'Đang chọn' : 'Chi tiết'}
                                 </Button>
@@ -998,16 +1007,48 @@ export function AdminCatalogPage() {
             )}
           </section>
 
-          <aside className="patient-stack" aria-label="Chi tiết nguồn lực">
-            <section className="ui-card patient-panel">
-              <div className="patient-panel__head">
-                <h2 className="patient-panel__title">Chi tiết nguồn lực</h2>
-                {selectedCode ? (
-                  <span className="catalog-selected-badge">Đang chọn: {selectedCode}</span>
-                ) : (
-                  <StatusBadge label="Không xóa — dùng status" tone="info" />
-                )}
-              </div>
+          <Modal
+            open={detailOpen}
+            onClose={() => setDetailOpen(false)}
+            className="ui-modal--wide"
+            title={`Chi tiết ${activeTabMeta.label.toLowerCase()}${selectedCode ? ` · ${selectedCode}` : ''}`}
+          >
+            {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
+            <div className="patient-tabs catalog-detail-tabs" role="tablist" aria-label="Chi tiết nguồn lực">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={detailTab === 'info'}
+                className={`patient-tab${detailTab === 'info' ? ' patient-tab--active' : ''}`}
+                onClick={() => setDetailTab('info')}
+              >
+                Thông tin
+              </button>
+              {activeTab === 'doctors' ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={detailTab === 'assignments'}
+                  className={`patient-tab${detailTab === 'assignments' ? ' patient-tab--active' : ''}`}
+                  onClick={() => setDetailTab('assignments')}
+                >
+                  Phân công bác sĩ
+                </button>
+              ) : null}
+              {activeTab === 'services' ? (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={detailTab === 'prices'}
+                  className={`patient-tab${detailTab === 'prices' ? ' patient-tab--active' : ''}`}
+                  onClick={() => setDetailTab('prices')}
+                >
+                  Bảng giá dịch vụ
+                </button>
+              ) : null}
+            </div>
+            {detailTab === 'info' ? (
+              <>
 
               {!effectiveSelectedId ? (
                 <EmptyState
@@ -1115,14 +1156,11 @@ export function AdminCatalogPage() {
                   </Button>
                 </form>
               )}
-            </section>
+              </>
+            ) : null}
 
-            {activeTab === 'doctors' && selectedDoctor ? (
-              <section className="ui-card patient-panel" aria-label="Phân công bác sĩ">
-                <div className="patient-panel__head">
-                  <h2 className="patient-panel__title">Phân công bác sĩ</h2>
-                  <span className="patient-panel__meta">Cơ sở · Phòng · Chuyên khoa</span>
-                </div>
+            {activeTab === 'doctors' && selectedDoctor && detailTab === 'assignments' ? (
+              <section aria-label="Phân công bác sĩ">
 
                 <div className="patient-stack">
                   {(assignmentsQuery.data?.items ?? []).length === 0 ? (
@@ -1228,12 +1266,8 @@ export function AdminCatalogPage() {
               </section>
             ) : null}
 
-            {activeTab === 'services' && selectedService ? (
-              <section className="ui-card patient-panel" aria-label="Bảng giá dịch vụ snapshot">
-                <div className="patient-panel__head">
-                  <h2 className="patient-panel__title">Phiên bản giá dịch vụ</h2>
-                  <StatusBadge label="Snapshot bất biến" tone="info" />
-                </div>
+            {activeTab === 'services' && selectedService && detailTab === 'prices' ? (
+              <section aria-label="Bảng giá dịch vụ snapshot">
 
                 <Alert tone="info">
                   Không sửa hồi tố giá đã áp dụng; thay đổi giá sẽ phát hành phiên bản mới.
@@ -1296,7 +1330,7 @@ export function AdminCatalogPage() {
                 </div>
               </section>
             ) : null}
-          </aside>
+          </Modal>
         </div>
       </div>
 

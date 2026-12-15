@@ -239,6 +239,10 @@
   white-space: nowrap;
 }
 
+.catalog-detail-tabs {
+  margin-bottom: var(--space-4);
+}
+
 .catalog-filter-bar {
   display: grid;
   grid-template-columns: 5fr 4fr 3fr;
