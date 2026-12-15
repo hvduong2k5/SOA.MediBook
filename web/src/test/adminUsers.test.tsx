@@ -46,14 +46,14 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Quản trị người dùng và phân quyền' }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Deferred \(F007\/F008\)/i)).toBeInTheDocument();
+    expect(screen.getByText('AD02')).toBeInTheDocument();
     expect(screen.getByText(/tách biệt hoàn toàn với hồ sơ bệnh nhân\/bác sĩ/i)).toBeInTheDocument();
 
     const tableSection = screen.getByLabelText('Danh sách tài khoản IAM');
     expect(await within(tableSection).findByText('doctor01@clinic.vn')).toBeInTheDocument();
     expect(within(tableSection).getByText('patient01@clinic.vn')).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText('Tìm email / tên / user ID'), 'frontdesk');
+    await user.type(screen.getByLabelText('Tìm kiếm'), 'frontdesk');
     await user.click(screen.getByRole('button', { name: 'Lọc' }));
 
     expect(await within(tableSection).findByText('frontdesk@clinic.vn')).toBeInTheDocument();
@@ -69,15 +69,17 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     const doctorRow = doctorEmail.closest('tr')!;
 
     await user.click(within(doctorRow).getByRole('button', { name: 'Vô hiệu hóa' }));
-    expect(await within(doctorRow).findByText('DISABLED')).toBeInTheDocument();
+    expect(await within(doctorRow).findByText('Đã vô hiệu hóa')).toBeInTheDocument();
 
     await user.click(within(doctorRow).getByRole('button', { name: 'Kích hoạt' }));
-    expect(await within(doctorRow).findByText('ACTIVE')).toBeInTheDocument();
+    expect(await within(doctorRow).findByText('Hoạt động')).toBeInTheDocument();
 
-    const detailAside = screen.getByLabelText('Chi tiết tài khoản và phiên đăng nhập');
-    expect(await within(detailAside).findByText('SES-9001')).toBeInTheDocument();
+    await user.click(within(doctorRow).getByRole('button', { name: 'Chi tiết' }));
+    await user.click(screen.getByRole('tab', { name: 'Phiên hoạt động' }));
+    const detailDialog = screen.getByRole('dialog');
+    expect(await within(detailDialog).findByText('SES-9001')).toBeInTheDocument();
 
-    const revokeButtons = within(detailAside).getAllByRole('button', {
+    const revokeButtons = within(detailDialog).getAllByRole('button', {
       name: 'Thu hồi phiên đăng nhập',
     });
     await user.click(revokeButtons[0]!);

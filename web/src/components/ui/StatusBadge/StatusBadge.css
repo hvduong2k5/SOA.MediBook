@@ -39,3 +39,15 @@
   color: var(--color-text-muted);
   border-color: var(--color-border);
 }
+
+.ui-badge--violet {
+  background: #ededf9;
+  color: #0037b0;
+  border-color: #c4c5d7;
+}
+
+.ui-badge--teal {
+  background: #ccfbf1;
+  color: #006f67;
+  border-color: #99efe5;
+}
