@@ -366,7 +366,7 @@ export function AdminUsersPage() {
                                   variant={isSelected ? 'primary' : 'secondary'}
                                   onClick={() => setSelectedUserId(item.userId)}
                                 >
-                                  {isSelected ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
