@@ -104,7 +104,7 @@ function mapServiceAudit(raw: RawRecord, fallbackService: string): ServiceAuditL
     typeof raw.actorLabel === 'string' && raw.actorLabel
       ? raw.actorLabel
       : typeof raw.actorUserId === 'string' && raw.actorUserId
-        ? raw.actorUserId
+        ? `${raw.actorUserId.slice(0, 8)}…`
         : typeof raw.actorEmail === 'string'
           ? raw.actorEmail
           : 'system';
