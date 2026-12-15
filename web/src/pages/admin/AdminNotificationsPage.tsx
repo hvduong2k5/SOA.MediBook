@@ -46,8 +46,8 @@ const CHANNEL_ICONS: Record<NotificationChannelType, string> = {
 
 export function AdminNotificationsPage() {
   usePageMeta(
-    'Thông báo & reminder',
-    'Quản lý kênh gửi, mẫu thông báo, reminder jobs, delivery logs và nhật ký kiểm toán.',
+    'Thông báo & nhắc nhở',
+    'Quản lý kênh gửi, mẫu thông báo, job nhắc nhở, delivery logs và nhật ký kiểm toán.',
   );
 
   const { user, logout } = useAuth();
@@ -207,12 +207,12 @@ export function AdminNotificationsPage() {
       <div className="patient-page">
         <PageHeader
           breadcrumbs={[
-            { label: 'Reminder' },
+            { label: 'Nhắc nhở' },
             { label: 'Notification' },
-            { label: 'Thông báo & reminder' },
+            { label: 'Thông báo & nhắc nhở' },
           ]}
-          title="Thông báo và reminder"
-          subtitle="Reminder jobs, delivery attempts và audit."
+          title="Thông báo và nhắc nhở"
+          subtitle="Job nhắc nhở, delivery attempts và audit."
           actions={<span className="catalog-feature-badge">AD05</span>}
         />
 
@@ -296,7 +296,7 @@ export function AdminNotificationsPage() {
             className={`patient-tab${activeTab === 'jobs' ? ' patient-tab--active' : ''}`}
             onClick={() => setActiveTab('jobs')}
           >
-            Reminder jobs ({jobs.length})
+            Nhắc nhở ({jobs.length})
           </button>
           <button
             type="button"
@@ -431,10 +431,10 @@ export function AdminNotificationsPage() {
             ) : null}
 
             {activeTab === 'jobs' ? (
-              <section className="ui-card patient-panel" aria-label="Danh sách reminder jobs">
+              <section className="ui-card patient-panel" aria-label="Danh sách job nhắc nhở">
                 <div className="patient-panel__head">
                   <div>
-                    <h2 className="patient-panel__title">Reminder jobs</h2>
+                    <h2 className="patient-panel__title">Job nhắc nhở</h2>
                     <p className="patient-panel__meta">
                       Nhấp Xem attempts để theo dõi lịch sử thử lại.
                     </p>
@@ -443,7 +443,7 @@ export function AdminNotificationsPage() {
                 </div>
                 {jobs.length === 0 ? (
                   <EmptyState
-                    title="Chưa có reminder job nào"
+                    title="Chưa có job nhắc nhở nào"
                     description="Các job nhắc lịch sẽ xuất hiện tại đây khi hệ thống tạo lịch gửi thông báo."
                   />
                 ) : (
@@ -522,7 +522,7 @@ export function AdminNotificationsPage() {
                 {(deliveryLogsQuery.data?.items ?? []).length === 0 ? (
                   <EmptyState
                     title="Chưa có delivery log"
-                    description="Chọn một reminder job để xem chi tiết delivery log tương ứng."
+                    description="Chọn một job nhắc nhở để xem chi tiết delivery log tương ứng."
                   />
                 ) : (
                   <div className="patient-table-wrap">
