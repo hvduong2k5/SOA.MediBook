@@ -168,6 +168,28 @@ describe('AdminCatalogPage (#85)', () => {
     expect(within(pricePanel).getByText('ARCHIVED')).toBeInTheDocument();
   });
 
+  it('tạo bác sĩ kèm liên kết tài khoản Identity và hiển thị trong cột Thông tin liên kết', async () => {
+    const user = userEvent.setup();
+    renderAdminCatalogPage();
+
+    const doctorPanel = await screen.findByLabelText('Danh sách Bác sĩ');
+    expect(await within(doctorPanel).findByText('BS. CKII Nguyễn Minh An')).toBeInTheDocument();
+    // Bác sĩ seed đã liên kết sẵn với tài khoản doctor01 trong mock.
+    expect(await within(doctorPanel).findByText(/TK: doctor01@clinic\.vn/)).toBeInTheDocument();
+
+    await user.click(within(doctorPanel).getByRole('button', { name: '+ Thêm bác sĩ' }));
+    const modal = await screen.findByRole('dialog');
+    await user.type(within(modal).getByLabelText('Tên'), 'BS. Test Liên Kết');
+    const accountSelect = within(modal).getByLabelText('Tài khoản bác sĩ (Identity)');
+    await within(modal).findByRole('option', { name: 'doctor01 · doctor01@clinic.vn' });
+    await user.selectOptions(accountSelect, 'USR-00428');
+    await user.click(within(modal).getByRole('button', { name: 'Tạo mới' }));
+
+    const createdCell = await within(doctorPanel).findByText('BS. Test Liên Kết');
+    const createdRow = createdCell.closest('tr')!;
+    expect(within(createdRow).getByText(/TK: doctor01@clinic\.vn/)).toBeInTheDocument();
+  });
+
   it('chặn role không phải ADMIN truy cập /admin/catalog', async () => {
     renderAdminCatalogPage('reception.demo@medibook.local');
     expect(await screen.findByText(/Không có quyền truy cập/i)).toBeInTheDocument();

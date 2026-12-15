@@ -294,6 +294,12 @@
   flex-wrap: wrap;
 }
 
+.iam-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 @media (max-width: 768px) {
   .catalog-filter-bar {
     grid-template-columns: 1fr;

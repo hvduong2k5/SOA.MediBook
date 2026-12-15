@@ -80,6 +80,7 @@ export interface Specialty {
 
 export interface Doctor {
   id: string;
+  userId?: string | null;
   fullName: string;
   title?: string;
   bio?: string;

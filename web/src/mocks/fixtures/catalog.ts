@@ -79,6 +79,7 @@ export const mockSpecialties: Specialty[] = [
 export const mockDoctors: Doctor[] = [
   {
     id: '40000000-0000-4000-8000-000000000001',
+    userId: 'USR-00428',
     fullName: 'BS. CKII Nguyễn Minh An',
     title: 'Bác sĩ Chuyên khoa II',
     bio: 'Hơn 15 năm kinh nghiệm khám và điều trị bệnh lý nội khoa mạn tính.',

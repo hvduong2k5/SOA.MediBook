@@ -100,6 +100,16 @@ export function AdminUsersPage() {
   const [detailReason, setDetailReason] = useState('');
   const [detailRoleCode, setDetailRoleCode] = useState<string>('PATIENT');
   const [detailScopeId, setDetailScopeId] = useState('');
+  const [detailNewPassword, setDetailNewPassword] = useState('');
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createUsername, setCreateUsername] = useState('');
+  const [createEmail, setCreateEmail] = useState('');
+  const [createPhone, setCreatePhone] = useState('');
+  const [createPassword, setCreatePassword] = useState('');
+  const [createRoleCode, setCreateRoleCode] = useState<string>('PATIENT');
+  const [createStatus, setCreateStatus] = useState<IamUserStatus>('ACTIVE');
+  const [createScopeId, setCreateScopeId] = useState('');
 
   const [auditUserFilter, setAuditUserFilter] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('');
@@ -179,13 +189,17 @@ export function AdminUsersPage() {
   const branchesQuery = useQuery({
     queryKey: ['admin', 'iam', 'branches'],
     queryFn: async () => (await adminCatalogApi.listBranches()).items,
-    enabled: detailOpen && detailRoleCode === 'RECEPTIONIST',
+    enabled:
+      (detailOpen && detailRoleCode === 'RECEPTIONIST') ||
+      (createOpen && createRoleCode === 'RECEPTIONIST'),
   });
 
   const doctorsQuery = useQuery({
     queryKey: ['admin', 'iam', 'doctors'],
     queryFn: async () => (await adminCatalogApi.listDoctors()).items,
-    enabled: detailOpen && detailRoleCode === 'DOCTOR',
+    enabled:
+      (detailOpen && detailRoleCode === 'DOCTOR') ||
+      (createOpen && createRoleCode === 'DOCTOR'),
   });
 
   const detailScopeType: IamDataScope = ROLE_SCOPE_MAP[detailRoleCode] ?? 'SELF';
@@ -202,6 +216,13 @@ export function AdminUsersPage() {
     if (fromApi.length > 0) return fromApi.map((r) => ({ roleId: r.roleId, roleCode: r.roleCode }));
     return SYSTEM_ROLE_CODES.map((roleCode) => ({ roleId: '', roleCode }));
   }, [rolesQuery.data]);
+
+  const createScopeType: IamDataScope = ROLE_SCOPE_MAP[createRoleCode] ?? 'SELF';
+  const createInvalid =
+    !createUsername.trim() ||
+    (!createEmail.trim() && !createPhone.trim()) ||
+    createPassword.length < 10 ||
+    ((createRoleCode === 'RECEPTIONIST' || createRoleCode === 'DOCTOR') && !createScopeId);
 
   const previewPermissions = useMemo(() => {
     if (!selectedUser) return [] as string[];
@@ -290,6 +311,86 @@ export function AdminUsersPage() {
     },
   });
 
+  const passwordMutation = useMutation({
+    mutationFn: async (vars: { userId: string; password: string }) =>
+      adminIamApi.updateUser(vars.userId, { password: vars.password }),
+    onSuccess: async (_res, vars) => {
+      setDetailNewPassword('');
+      setFeedback({
+        tone: 'success',
+        text: 'Đã đặt lại mật khẩu. Toàn bộ phiên đăng nhập của tài khoản đã bị thu hồi.',
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'user', vars.userId] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'audit-logs'] }),
+      ]);
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof ApiError
+          ? err.message || 'Không thể đặt lại mật khẩu.'
+          : 'Không thể đặt lại mật khẩu.';
+      setFeedback({ tone: 'danger', text: msg });
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const roleCode = createRoleCode;
+      const role = roleOptions.find((r) => r.roleCode === roleCode);
+      const created = await adminIamApi.createUser({
+        username: createUsername.trim(),
+        email: createEmail.trim() || undefined,
+        phone: createPhone.trim() || undefined,
+        status: createStatus,
+        password: createPassword || undefined,
+        roleIds: role?.roleId ? [role.roleId] : undefined,
+      });
+      let scopeFailed = false;
+      if (role?.roleId) {
+        try {
+          await adminIamApi.replaceUserDataScopes(created.data.userId, [
+            {
+              roleId: role.roleId,
+              scopeType: ROLE_SCOPE_MAP[roleCode] ?? 'SELF',
+              ...(createScopeId ? { scopeId: createScopeId } : {}),
+            },
+          ]);
+        } catch {
+          scopeFailed = true;
+        }
+      }
+      return { user: created.data, scopeFailed, roleCode };
+    },
+    onSuccess: async ({ user, scopeFailed, roleCode }) => {
+      setCreateOpen(false);
+      setCreateUsername('');
+      setCreateEmail('');
+      setCreatePhone('');
+      setCreatePassword('');
+      setCreateScopeId('');
+      setFeedback({
+        tone: scopeFailed ? 'danger' : 'success',
+        text: scopeFailed
+          ? `Đã tạo tài khoản ${user.email} nhưng cấp Data Scope thất bại. Mở Chi tiết để bổ sung scope.`
+          : `Đã tạo tài khoản ${user.email} với vai trò ${roleCode}.`,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'audit-logs'] }),
+      ]);
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof ApiError
+          ? err.message || 'Không thể tạo tài khoản.'
+          : 'Không thể tạo tài khoản.';
+      setFeedback({ tone: 'danger', text: msg });
+      setCreateOpen(false);
+    },
+  });
+
   const revokeMutation = useMutation({
     mutationFn: async (session: IamUserSession) => {
       await adminIamApi.revokeSession(session.sessionId);
@@ -335,6 +436,7 @@ export function AdminUsersPage() {
     setDetailReason('');
     setDetailRoleCode(item.roles[0] ?? 'PATIENT');
     setDetailScopeId('');
+    setDetailNewPassword('');
     setDetailTab('role-scope');
     setDetailOpen(true);
   };
@@ -376,7 +478,14 @@ export function AdminUsersPage() {
           breadcrumbs={[{ label: 'IAM Administration' }, { label: 'Quản trị người dùng & quyền' }]}
           title="Quản trị người dùng và phân quyền"
           subtitle="Quản lý trạng thái tài khoản, xem data scope & phiên đăng nhập và kiểm toán IAM. Tài khoản IAM tách biệt hoàn toàn với hồ sơ bệnh nhân/bác sĩ."
-          actions={<span className="catalog-feature-badge">AD02</span>}
+          actions={
+            <div className="iam-header-actions">
+              <span className="catalog-feature-badge">AD02</span>
+              <Button type="button" variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+                Tạo tài khoản
+              </Button>
+            </div>
+          }
         />
 
         {feedback && !detailOpen ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
@@ -827,6 +936,41 @@ export function AdminUsersPage() {
                       placeholder="Nhập lý do thay đổi trạng thái tài khoản..."
                     />
                   </div>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="iam-detail-new-password">
+                      Mật khẩu mới (đặt lại bởi Admin)
+                    </label>
+                    <input
+                      id="iam-detail-new-password"
+                      className="ui-input"
+                      type="password"
+                      autoComplete="new-password"
+                      value={detailNewPassword}
+                      onChange={(e) => setDetailNewPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu mới (tối thiểu 10 ký tự)..."
+                    />
+                    <p className="patient-panel__meta">
+                      Để trống nếu không đổi mật khẩu. Đặt lại mật khẩu sẽ thu hồi toàn bộ phiên
+                      đăng nhập của tài khoản.
+                    </p>
+                  </div>
+                  <div className="iam-detail-actions">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      loading={passwordMutation.isPending}
+                      disabled={detailNewPassword.length < 10}
+                      onClick={() =>
+                        selectedUser &&
+                        passwordMutation.mutate({
+                          userId: selectedUser.userId,
+                          password: detailNewPassword,
+                        })
+                      }
+                    >
+                      Đặt lại mật khẩu
+                    </Button>
+                  </div>
                   <div className="iam-detail-actions">
                     <Button
                       type="button"
@@ -964,6 +1108,166 @@ export function AdminUsersPage() {
           </Modal>
         </div>
       </div>
+
+      <Modal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        className="ui-modal--wide"
+        title="Tạo tài khoản IAM mới"
+        footer={
+          <div className="patient-actions-row">
+            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
+              Hủy
+            </Button>
+            <Button
+              variant="primary"
+              loading={createMutation.isPending}
+              disabled={createInvalid}
+              onClick={() => createMutation.mutate()}
+            >
+              Tạo tài khoản
+            </Button>
+          </div>
+        }
+      >
+        <div className="patient-stack">
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-username">
+              Tên đăng nhập *
+            </label>
+            <input
+              id="iam-create-username"
+              className="ui-input"
+              value={createUsername}
+              onChange={(e) => setCreateUsername(e.target.value)}
+              placeholder="VD: reception02"
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-email">
+              Email (bắt buộc nếu không nhập số điện thoại)
+            </label>
+            <input
+              id="iam-create-email"
+              className="ui-input"
+              type="email"
+              value={createEmail}
+              onChange={(e) => setCreateEmail(e.target.value)}
+              placeholder="VD: reception02@medibook.local"
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-phone">
+              Số điện thoại
+            </label>
+            <input
+              id="iam-create-phone"
+              className="ui-input"
+              value={createPhone}
+              onChange={(e) => setCreatePhone(e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-password">
+              Mật khẩu khởi tạo *
+            </label>
+            <input
+              id="iam-create-password"
+              className="ui-input"
+              type="password"
+              autoComplete="new-password"
+              value={createPassword}
+              onChange={(e) => setCreatePassword(e.target.value)}
+              placeholder="Tối thiểu 10 ký tự"
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-role">
+              Vai trò (Role)
+            </label>
+            <select
+              id="iam-create-role"
+              className="ui-input"
+              value={createRoleCode}
+              onChange={(e) => {
+                setCreateRoleCode(e.target.value);
+                setCreateScopeId('');
+              }}
+            >
+              {roleOptions.map((r) => (
+                <option key={r.roleCode} value={r.roleCode}>
+                  {r.roleCode}
+                </option>
+              ))}
+            </select>
+            <p className="patient-panel__meta">Data Scope sẽ được cấp theo vai trò: {createScopeType}.</p>
+          </div>
+          {createRoleCode === 'RECEPTIONIST' ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="iam-create-branch">
+                Cơ sở áp dụng (Branch) *
+              </label>
+              <select
+                id="iam-create-branch"
+                className="ui-input"
+                value={createScopeId}
+                onChange={(e) => setCreateScopeId(e.target.value)}
+              >
+                <option value="">Chọn cơ sở...</option>
+                {(branchesQuery.data ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </select>
+              {branchesQuery.isPending ? (
+                <p className="patient-panel__meta">Đang tải danh sách cơ sở...</p>
+              ) : branchesQuery.isError ? (
+                <p className="patient-panel__meta">Không tải được danh sách cơ sở.</p>
+              ) : null}
+            </div>
+          ) : null}
+          {createRoleCode === 'DOCTOR' ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="iam-create-doctor">
+                Hồ sơ bác sĩ được phân công *
+              </label>
+              <select
+                id="iam-create-doctor"
+                className="ui-input"
+                value={createScopeId}
+                onChange={(e) => setCreateScopeId(e.target.value)}
+              >
+                <option value="">Chọn hồ sơ bác sĩ...</option>
+                {(doctorsQuery.data ?? []).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.fullName}
+                  </option>
+                ))}
+              </select>
+              {doctorsQuery.isPending ? (
+                <p className="patient-panel__meta">Đang tải danh sách bác sĩ...</p>
+              ) : doctorsQuery.isError ? (
+                <p className="patient-panel__meta">Không tải được danh sách bác sĩ.</p>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-status">
+              Trạng thái khởi tạo
+            </label>
+            <select
+              id="iam-create-status"
+              className="ui-input"
+              value={createStatus}
+              onChange={(e) => setCreateStatus(e.target.value as IamUserStatus)}
+            >
+              <option value="ACTIVE">Hoạt động</option>
+              <option value="PENDING">Chờ xác nhận</option>
+            </select>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={Boolean(sessionToRevoke)}

@@ -76,6 +76,7 @@ export function toSpecialtyDto(specialty: Specialty): SpecialtyDto {
 export function toDoctorDto(doctor: Doctor): DoctorDto {
   return {
     doctorId: doctor.id,
+    userId: doctor.userId ?? undefined,
     doctorCode: doctor.id,
     firstName: doctor.fullName,
     lastName: '',

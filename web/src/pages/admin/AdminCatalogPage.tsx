@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
+import { adminIamApi } from '@/api/endpoints/adminIam';
 import { ApiError } from '@/api/errors';
 import {
   Alert,
@@ -76,6 +77,7 @@ export function AdminCatalogPage() {
   const [createSpecialtyId, setCreateSpecialtyId] = useState('');
   const [createDuration, setCreateDuration] = useState('20');
   const [createPrice, setCreatePrice] = useState('250000');
+  const [createDoctorUserId, setCreateDoctorUserId] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Detail edit fields
@@ -84,6 +86,7 @@ export function AdminCatalogPage() {
   const [editExtra, setEditExtra] = useState('');
   const [editSpecialtyId, setEditSpecialtyId] = useState('');
   const [editBranchId, setEditBranchId] = useState('');
+  const [editDoctorUserId, setEditDoctorUserId] = useState('');
   const [editSnapshot, setEditSnapshot] = useState<{ tab: CatalogTab; id: string; updatedAt?: string } | null>(null);
   const [statusTarget, setStatusTarget] = useState<StatusChange | null>(null);
   const [statusReason, setStatusReason] = useState('');
@@ -127,6 +130,17 @@ export function AdminCatalogPage() {
     queryFn: () => adminCatalogApi.listDoctors({ keyword: keyword || undefined }),
     enabled: Boolean(user),
   });
+
+  // Identity accounts for doctor-account linkage (Doctors.userId).
+  const iamUsersQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'doctor-accounts'],
+    queryFn: async () => (await adminIamApi.listUsers({ status: 'ACTIVE', page: 0, size: 100 })).data.items,
+    enabled: Boolean(user) && activeTab === 'doctors',
+  });
+  const iamUserById = useMemo(
+    () => new Map((iamUsersQuery.data ?? []).map((u) => [u.userId, u])),
+    [iamUsersQuery.data],
+  );
 
   const servicesQuery = useQuery({
     queryKey: ['admin', 'catalog', 'services', keyword],
@@ -272,6 +286,7 @@ export function AdminCatalogPage() {
         setEditExtra(d.title ?? '');
         setEditSpecialtyId(d.specialtyIds[0] ?? '');
         setEditBranchId(d.branchIds[0] ?? '');
+        setEditDoctorUserId(d.userId ?? '');
       }
     } else if (tab === 'services') {
       const sv = services.find((x) => x.id === id);
@@ -386,6 +401,7 @@ export function AdminCatalogPage() {
         const nextSpecIds = editSpecialtyId ? [editSpecialtyId] : selectedDoctor.specialtyIds;
         const nextBranchIds = editBranchId ? [editBranchId] : selectedDoctor.branchIds;
         const updated = await adminCatalogApi.updateDoctor(selectedDoctor.id, {
+          ...(editDoctorUserId ? { userId: editDoctorUserId } : {}),
           fullName,
           title: editExtra || selectedDoctor.title,
           specialtyIds: nextSpecIds,
@@ -471,6 +487,7 @@ export function AdminCatalogPage() {
           const branchId = createBranchId || branches[0]?.id;
           if (!specId || !branchId) throw new Error('Vui lòng chọn chuyên khoa và cơ sở.');
           return adminCatalogApi.createDoctor({
+            ...(createDoctorUserId ? { userId: createDoctorUserId } : {}),
             fullName: name,
             title: createExtra.trim() || 'Bác sĩ',
             specialtyIds: [specId],
@@ -495,6 +512,7 @@ export function AdminCatalogPage() {
       setCreateCode('');
       setCreateName('');
       setCreateExtra('');
+      setCreateDoctorUserId('');
       setCreateError(null);
       setFeedback({ tone: 'success', text: 'Đã tạo nguồn lực mới trong danh mục.' });
       await invalidateCatalog();
@@ -918,6 +936,11 @@ export function AdminCatalogPage() {
                             <td>
                               <div>{specNames || '—'}</div>
                               <div className="patient-panel__meta">{branchNames || '—'}</div>
+                              <div className="patient-panel__meta">
+                                {d.userId
+                                  ? `TK: ${iamUserById.get(d.userId)?.email ?? d.userId}`
+                                  : 'Chưa liên kết tài khoản'}
+                              </div>
                             </td>
                             <td>
                               <StatusBadge
@@ -1124,6 +1147,29 @@ export function AdminCatalogPage() {
                             </option>
                           ))}
                         </select>
+                      </div>
+                      <div className="ui-field">
+                        <label className="ui-field__label" htmlFor="edit-doctor-account">
+                          Tài khoản bác sĩ (Identity)
+                        </label>
+                        <select
+                          id="edit-doctor-account"
+                          className="ui-input"
+                          value={editDoctorUserId}
+                          onChange={(e) => setEditDoctorUserId(e.target.value)}
+                        >
+                          <option value="">Chưa liên kết tài khoản</option>
+                          {(iamUsersQuery.data ?? []).map((u) => (
+                            <option key={u.userId} value={u.userId}>
+                              {u.username} · {u.email}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="patient-panel__meta">
+                          {editDoctorUserId
+                            ? `Đang liên kết: ${iamUserById.get(editDoctorUserId)?.email ?? editDoctorUserId}`
+                            : 'Bác sĩ chỉ đăng nhập được khi có tài khoản Identity liên kết tại đây.'}
+                        </p>
                       </div>
                     </>
                   ) : null}
@@ -1436,6 +1482,30 @@ export function AdminCatalogPage() {
                   </option>
                 ))}
               </select>
+            </div>
+          ) : null}
+          {activeTab === 'doctors' ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="create-doctor-account">
+                Tài khoản bác sĩ (Identity)
+              </label>
+              <select
+                id="create-doctor-account"
+                className="ui-input"
+                value={createDoctorUserId}
+                onChange={(e) => setCreateDoctorUserId(e.target.value)}
+              >
+                <option value="">Chưa liên kết tài khoản</option>
+                {(iamUsersQuery.data ?? []).map((u) => (
+                  <option key={u.userId} value={u.userId}>
+                    {u.username} · {u.email}
+                  </option>
+                ))}
+              </select>
+              <p className="patient-panel__meta">
+                Tuỳ chọn: chọn tài khoản Identity ACTIVE để bác sĩ đăng nhập được ngay sau khi tạo.
+                {iamUsersQuery.isError ? ' Không tải được danh sách tài khoản.' : ''}
+              </p>
             </div>
           ) : null}
           {activeTab === 'services' ? (

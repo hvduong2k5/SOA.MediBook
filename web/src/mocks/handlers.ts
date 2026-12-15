@@ -5158,6 +5158,132 @@ export const handlers = [
     });
   }),
 
+  http.post(`${base}/api/v1/admin/users`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as {
+      username: string;
+      email?: string;
+      phone?: string;
+      status?: IamUserStatus;
+      password?: string;
+      roleIds?: string[];
+    };
+    if (!body.username?.trim() || (!body.email?.trim() && !body.phone?.trim())) {
+      return HttpResponse.json(
+        { status: 422, code: 'CONTACT_REQUIRED', detail: 'Provide an email address or phone number.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (body.status === 'ACTIVE' && (!body.password || body.password.length < 10)) {
+      return HttpResponse.json(
+        { status: 422, code: 'PASSWORD_REQUIRED', detail: 'An active account must have an initial password.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const roleCodes = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+    const scopeByRole: Record<string, IamUserRecord['dataScope']> = {
+      ADMIN: 'GLOBAL',
+      DOCTOR: 'ASSIGNED',
+      RECEPTIONIST: 'BRANCH',
+      PATIENT: 'SELF',
+    };
+    const roles = roleCodes.filter((_, i) =>
+      (body.roleIds ?? []).includes(`00000000-0000-4000-8000-00000000020${i + 1}`),
+    );
+    const created: IamUserRecord = {
+      userId: `USR-${String(Date.now()).slice(-6)}`,
+      username: body.username.trim().toLowerCase(),
+      email: body.email?.trim().toLowerCase() ?? '',
+      fullName: body.username.trim(),
+      phone: body.phone?.trim() ?? null,
+      roles: [...roles],
+      dataScope: scopeByRole[roles[0] ?? 'PATIENT'] ?? 'SELF',
+      permissions: [
+        ...new Set(
+          Object.values(mockUsersByEmail)
+            .filter((u) => roles.some((r) => u.roles.includes(r)))
+            .flatMap((u) => u.permissions),
+        ),
+      ],
+      status: body.status ?? 'PENDING',
+      lastLoginAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    mockIamUsers.unshift(created);
+    mockIdentityAuditLogs.unshift({
+      id: `AUD-IAM-${Date.now()}`,
+      occurredAt: created.createdAt,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: created.userId,
+      targetEmail: created.email,
+      action: 'ADMIN_USER_CREATED' as unknown as IdentityAuditLog['action'],
+      detail: `Tạo tài khoản IAM ${created.username} (${created.status})`,
+    });
+    return HttpResponse.json(
+      { data: created, requestId: 'mock-req-iam-create' },
+      { status: 201 },
+    );
+  }),
+
+  http.patch(`${base}/api/v1/admin/users/:userId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const target = mockIamUsers.find((u) => u.userId === String(params.userId));
+    if (!target) {
+      return HttpResponse.json(
+        { status: 404, code: 'USER_NOT_FOUND', detail: 'Không tìm thấy tài khoản IAM.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as {
+      username?: string;
+      email?: string;
+      phone?: string;
+      password?: string;
+    };
+    if (body.password !== undefined && body.password.length < 10) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Mật khẩu tối thiểu 10 ký tự.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (body.username !== undefined) target.username = body.username.trim().toLowerCase();
+    if (body.email !== undefined) target.email = body.email.trim().toLowerCase();
+    if (body.phone !== undefined) target.phone = body.phone;
+    target.updatedAt = new Date().toISOString();
+    if (body.password) {
+      mockIamSessions
+        .filter((s) => s.userId === target.userId)
+        .forEach((s) => {
+          s.status = 'REVOKED';
+        });
+      mockIdentityAuditLogs.unshift({
+        id: `AUD-IAM-${Date.now()}`,
+        occurredAt: target.updatedAt,
+        actorUserId: user.id,
+        actorEmail: user.email,
+        targetUserId: target.userId,
+        targetEmail: target.email,
+        action: 'ADMIN_USER_UPDATED' as unknown as IdentityAuditLog['action'],
+        detail: 'Đặt lại mật khẩu tài khoản (quản trị viên)',
+      });
+    }
+    return HttpResponse.json({ data: target, requestId: 'mock-req-iam-update' });
+  }),
+
   http.get(`${base}/api/v1/admin/users/:userId`, ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) {

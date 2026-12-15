@@ -109,4 +109,64 @@ describe('adminIamApi normalization (real Identity shapes)', () => {
       assignments: [{ roleId, scopeType: 'ASSIGNED', scopeId: doctorId }],
     });
   });
+
+  it('createUser posts with Idempotency-Key and updateUser patches password', async () => {
+    const seen: { createBody?: unknown; idemKey?: string | null; patchBody?: unknown } = {};
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/admin/users`, async ({ request }) => {
+        seen.createBody = await request.json();
+        seen.idemKey = request.headers.get('idempotency-key');
+        return HttpResponse.json(
+          {
+            data: {
+              userId: 'u9',
+              username: 'newstaff',
+              email: 'newstaff@clinic.vn',
+              phone: null,
+              status: 'ACTIVE',
+              roles: ['PATIENT'],
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-01T00:00:00.000Z',
+            },
+          },
+          { status: 201 },
+        );
+      }),
+      http.patch(`${env.VITE_API_BASE_URL}/api/v1/admin/users/u9`, async ({ request }) => {
+        seen.patchBody = await request.json();
+        return HttpResponse.json({
+          data: {
+            userId: 'u9',
+            username: 'newstaff',
+            email: 'newstaff@clinic.vn',
+            phone: null,
+            status: 'ACTIVE',
+            roles: ['PATIENT'],
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        });
+      }),
+    );
+
+    const created = await adminIamApi.createUser({
+      username: 'newstaff',
+      email: 'newstaff@clinic.vn',
+      password: 'MediBookDemo123!',
+      status: 'ACTIVE',
+      roleIds: ['00000000-0000-4000-8000-000000000204'],
+    });
+    expect(created.data).toMatchObject({ userId: 'u9', username: 'newstaff', roles: ['PATIENT'] });
+    expect(seen.idemKey).toBeTruthy();
+    expect(seen.createBody).toEqual({
+      username: 'newstaff',
+      email: 'newstaff@clinic.vn',
+      password: 'MediBookDemo123!',
+      status: 'ACTIVE',
+      roleIds: ['00000000-0000-4000-8000-000000000204'],
+    });
+
+    await adminIamApi.updateUser('u9', { password: 'MediBookNew123!' });
+    expect(seen.patchBody).toEqual({ password: 'MediBookNew123!' });
+  });
 });

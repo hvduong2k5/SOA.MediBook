@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client';
+import { generateUuid } from '@/lib/correlation';
 import type { IamDataScope, IamUserRecord, IamUserSession, IamUserStatus, IdentityAuditLog, UserRole } from '@/api/types';
 import type { DataEnvelope, PageMeta, PaginatedResponse } from '@/types/common';
 
@@ -165,6 +166,23 @@ export interface IamScopeAssignment {
   expiresAt?: string;
 }
 
+export interface CreateIamUserInput {
+  username: string;
+  email?: string;
+  phone?: string;
+  status?: IamUserStatus;
+  password?: string;
+  roleIds?: string[];
+}
+
+export interface UpdateIamUserInput {
+  username?: string;
+  email?: string;
+  phone?: string;
+  password?: string;
+  roleIds?: string[];
+}
+
 export const adminIamApi = {
   async listUsers(params?: ListUsersParams): Promise<DataEnvelope<PaginatedResponse<IamUserRecord>>> {
     const qs = new URLSearchParams();
@@ -180,6 +198,29 @@ export const adminIamApi = {
 
   async getUser(userId: string): Promise<DataEnvelope<IamUserRecord>> {
     const res = await apiClient.get<DataEnvelope<Record<string, unknown>>>(`/api/v1/admin/users/${userId}`);
+    return { data: mapIamUser(res.data ?? {}), requestId: res.requestId };
+  },
+
+  async createUser(
+    input: CreateIamUserInput,
+    idempotencyKey: string = generateUuid(),
+  ): Promise<DataEnvelope<IamUserRecord>> {
+    const res = await apiClient.post<DataEnvelope<Record<string, unknown>>>(
+      '/api/v1/admin/users',
+      input,
+      { idempotencyKey },
+    );
+    return { data: mapIamUser(res.data ?? {}), requestId: res.requestId };
+  },
+
+  async updateUser(
+    userId: string,
+    patch: UpdateIamUserInput,
+  ): Promise<DataEnvelope<IamUserRecord>> {
+    const res = await apiClient.patch<DataEnvelope<Record<string, unknown>>>(
+      `/api/v1/admin/users/${userId}`,
+      patch,
+    );
     return { data: mapIamUser(res.data ?? {}), requestId: res.requestId };
   },
 

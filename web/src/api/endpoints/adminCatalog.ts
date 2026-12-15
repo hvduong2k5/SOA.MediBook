@@ -267,6 +267,7 @@ export const adminCatalogApi = {
   },
   createDoctor(
     body: {
+      userId?: string;
       fullName: string;
       title?: string;
       bio?: string;
@@ -284,6 +285,7 @@ export const adminCatalogApi = {
   updateDoctor(
     doctorId: string,
     body: Partial<{
+      userId: string;
       fullName: string;
       title: string;
       bio: string;

@@ -126,6 +126,52 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     expect(await within(updatedRow).findByText('ASSIGNED')).toBeInTheDocument();
   });
 
+  it('tạo tài khoản mới qua modal (createUser + cấp scope SELF)', async () => {
+    const user = userEvent.setup();
+    renderAdminUsersPage();
+
+    await screen.findByLabelText('Danh sách tài khoản IAM');
+    await user.click(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+    const dialog = screen.getByRole('dialog');
+
+    await user.type(within(dialog).getByLabelText('Tên đăng nhập *'), 'newclinicstaff');
+    await user.type(within(dialog).getByLabelText(/Email/), 'newclinicstaff@clinic.vn');
+    await user.type(within(dialog).getByLabelText('Mật khẩu khởi tạo *'), 'MediBookDemo123!');
+    await user.click(within(dialog).getByRole('button', { name: 'Tạo tài khoản' }));
+
+    expect(await screen.findByText(/Đã tạo tài khoản newclinicstaff@clinic\.vn/)).toBeInTheDocument();
+
+    const tableSection = screen.getByLabelText('Danh sách tài khoản IAM');
+    const createdRow = (
+      await within(tableSection).findByText('newclinicstaff@clinic.vn')
+    ).closest('tr')!;
+    expect(within(createdRow).getByText('PATIENT')).toBeInTheDocument();
+    expect(within(createdRow).getByText('SELF')).toBeInTheDocument();
+  });
+
+  it('admin đặt lại mật khẩu qua modal chi tiết (updateUser password)', async () => {
+    const user = userEvent.setup();
+    renderAdminUsersPage();
+
+    const tableSection = await screen.findByLabelText('Danh sách tài khoản IAM');
+    const doctorRow = (
+      await within(tableSection).findByText('doctor01@clinic.vn')
+    ).closest('tr')!;
+
+    await user.click(within(doctorRow).getByRole('button', { name: 'Chi tiết' }));
+    const dialog = screen.getByRole('dialog');
+
+    await user.type(
+      within(dialog).getByLabelText('Mật khẩu mới (đặt lại bởi Admin)'),
+      'MediBookNew123!',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Đặt lại mật khẩu' }));
+
+    expect(
+      await within(dialog).findByText(/Đã đặt lại mật khẩu/),
+    ).toBeInTheDocument();
+  });
+
   it('chặn role không phải ADMIN truy cập /admin/users', async () => {
     renderAdminUsersPage('doctor.demo@medibook.local');
 
