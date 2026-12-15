@@ -102,6 +102,8 @@ describe('AdminCatalogPage (#85)', () => {
     );
     const { queryClient } = renderAdminCatalogPage();
     await user.click(await screen.findByRole('tab', { name: 'Chuyên khoa' }));
+    const specPanel = await screen.findByLabelText('Danh sách Chuyên khoa');
+    await user.click((await within(specPanel).findAllByRole('button', { name: /Chi tiết|Đang chọn/ }))[0]!);
     const input = await screen.findByLabelText('Tên nguồn lực');
     await waitFor(() => expect(input).toHaveValue(name));
     await user.clear(input);
@@ -126,6 +128,9 @@ describe('AdminCatalogPage (#85)', () => {
     const user = userEvent.setup();
     renderAdminCatalogPage();
 
+    const doctorPanel = await screen.findByLabelText('Danh sách Bác sĩ');
+    await user.click((await within(doctorPanel).findAllByRole('button', { name: /Chi tiết|Đang chọn/ }))[0]!);
+    await user.click(screen.getByRole('tab', { name: 'Phân công bác sĩ' }));
     const assignPanel = await screen.findByLabelText('Phân công bác sĩ');
     expect(await within(assignPanel).findByText(/Ca sáng/)).toBeInTheDocument();
 
@@ -148,6 +153,9 @@ describe('AdminCatalogPage (#85)', () => {
     renderAdminCatalogPage();
 
     await user.click(await screen.findByRole('tab', { name: 'Dịch vụ' }));
+    const servicePanel = await screen.findByLabelText('Danh sách Dịch vụ');
+    await user.click((await within(servicePanel).findAllByRole('button', { name: /Chi tiết|Đang chọn/ }))[0]!);
+    await user.click(screen.getByRole('tab', { name: 'Bảng giá dịch vụ' }));
     const pricePanel = await screen.findByLabelText('Bảng giá dịch vụ snapshot');
     expect(await within(pricePanel).findByText(/v1/)).toBeInTheDocument();
 
