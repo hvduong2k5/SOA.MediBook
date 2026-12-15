@@ -20,6 +20,42 @@ import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
 
+interface PolicyNumberFieldProps {
+  id: string;
+  label: string;
+  unit: string;
+  hint?: string;
+  value: string;
+  min?: number;
+  max?: number;
+  onChange: (value: string) => void;
+}
+
+function PolicyNumberField({ id, label, unit, hint, value, min, max, onChange }: PolicyNumberFieldProps) {
+  return (
+    <div className="ui-field">
+      <label className="ui-field__label" htmlFor={id}>
+        {label}
+      </label>
+      <div className="policy-unit-input">
+        <input
+          id={id}
+          className="ui-input"
+          type="number"
+          min={min}
+          max={max}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <span className="policy-unit-input__unit" aria-hidden="true">
+          {unit}
+        </span>
+      </div>
+      {hint ? <p className="patient-panel__meta">{hint}</p> : null}
+    </div>
+  );
+}
+
 export function AdminPoliciesPage() {
   usePageMeta(
     'Chính sách booking & queue',
@@ -43,7 +79,8 @@ export function AdminPoliciesPage() {
   const [latePriorityScore, setLatePriorityScore] = useState('200');
   const [walkInPriorityScore, setWalkInPriorityScore] = useState('100');
 
-  const [confirmKind, setConfirmKind] = useState<'booking' | 'queue' | null>(null);
+  const [confirmKind, setConfirmKind] = useState<'booking' | 'queue' | 'both' | null>(null);
+  const [savingBoth, setSavingBoth] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
     null,
   );
@@ -165,6 +202,23 @@ export function AdminPoliciesPage() {
     },
   });
 
+  const saveBothPolicies = async () => {
+    setSavingBoth(true);
+    try {
+      await bookingMutation.mutateAsync();
+      await queueMutation.mutateAsync();
+      setFeedback({
+        tone: 'success',
+        text: 'Đã lưu chính sách đặt lịch và hàng đợi (phiên bản mới).',
+      });
+    } catch {
+      // onError của từng mutation đã đặt feedback tương ứng.
+    } finally {
+      setSavingBoth(false);
+      setConfirmKind(null);
+    }
+  };
+
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, location.pathname);
@@ -184,8 +238,15 @@ export function AdminPoliciesPage() {
         <PageHeader
           breadcrumbs={[{ label: 'Administration' }, { label: 'Chính sách booking & queue' }]}
           title="Chính sách đặt lịch và hàng đợi"
-          subtitle="Cấu hình giới hạn tiếp nhận và quy tắc ưu tiên (seed sẵn mặc định; chỉnh sửa áp dụng cho lượt mới)."
+          subtitle="Cấu hình slot capacity, grace period và thứ tự ưu tiên hàng đợi."
+          actions={<span className="catalog-feature-badge">AD04</span>}
         />
+
+        <Alert tone="warning">
+          Thay đổi chính sách sẽ áp dụng cho các lượt đặt lịch và hàng đợi mới; các lượt đã tạo
+          trước đó giữ nguyên cấu hình tại thời điểm khởi tạo. Chính sách có thể được seed từ hệ
+          thống.
+        </Alert>
 
         {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
 
@@ -213,88 +274,59 @@ export function AdminPoliciesPage() {
                 className="patient-stack"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  setConfirmKind('booking');
+                  setConfirmKind('both');
                 }}
               >
-                <div className="ui-field">
-                  <label className="ui-field__label" htmlFor="policy-max-advance-days">
-                    Số ngày tối đa được đặt trước
-                  </label>
-                  <input
-                    id="policy-max-advance-days"
-                    className="ui-input"
-                    type="number"
-                    min={1}
-                    max={365}
-                    value={maxAdvanceBookingDays}
-                    onChange={(e) => setMaxAdvanceBookingDays(e.target.value)}
-                  />
-                </div>
-                <div className="ui-field">
-                  <label className="ui-field__label" htmlFor="policy-slot-duration">
-                    Thời lượng mỗi slot (phút)
-                  </label>
-                  <input
-                    id="policy-slot-duration"
-                    className="ui-input"
-                    type="number"
-                    min={5}
-                    max={120}
-                    value={defaultSlotDurationMinutes}
-                    onChange={(e) => setDefaultSlotDurationMinutes(e.target.value)}
-                  />
-                </div>
-                <div className="ui-field">
-                  <label className="ui-field__label" htmlFor="policy-slot-capacity">
-                    Sức chứa mỗi slot
-                  </label>
-                  <input
-                    id="policy-slot-capacity"
-                    className="ui-input"
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={defaultSlotCapacity}
-                    onChange={(e) => setDefaultSlotCapacity(e.target.value)}
-                  />
-                </div>
-                <div className="ui-field">
-                  <label className="ui-field__label" htmlFor="policy-hold-minutes">
-                    Thời hạn giữ chỗ (phút)
-                  </label>
-                  <input
-                    id="policy-hold-minutes"
-                    className="ui-input"
-                    type="number"
-                    min={1}
-                    max={60}
-                    value={reservationHoldMinutes}
-                    onChange={(e) => setReservationHoldMinutes(e.target.value)}
-                  />
-                </div>
-                <div className="ui-field">
-                  <label className="ui-field__label" htmlFor="policy-cancel-window">
-                    Cửa sổ hủy lịch trước giờ hẹn (phút)
-                  </label>
-                  <input
-                    id="policy-cancel-window"
-                    className="ui-input"
-                    type="number"
-                    min={0}
-                    max={1440}
-                    value={cancellationWindowMinutes}
-                    onChange={(e) => setCancellationWindowMinutes(e.target.value)}
-                  />
-                </div>
-
-                <Alert tone="warning">
-                  Thay đổi thời lượng hoặc sức chứa slot có thể ảnh hưởng các slot chưa có lịch hẹn
-                  đang mở.
-                </Alert>
-
-                <Button type="submit" variant="primary">
-                  Lưu chính sách đặt lịch
-                </Button>
+                <PolicyNumberField
+                  id="policy-max-advance-days"
+                  label="Số ngày tối đa được đặt trước"
+                  unit="ngày"
+                  hint="Cho phép người bệnh đặt lịch trước tối đa khoảng này."
+                  min={1}
+                  max={365}
+                  value={maxAdvanceBookingDays}
+                  onChange={setMaxAdvanceBookingDays}
+                />
+                <PolicyNumberField
+                  id="policy-slot-duration"
+                  label="Thời lượng mỗi slot"
+                  unit="phút"
+                  hint="Thời lượng mỗi khung giờ khám (ví dụ: 15 hoặc 30 phút)."
+                  min={5}
+                  max={120}
+                  value={defaultSlotDurationMinutes}
+                  onChange={setDefaultSlotDurationMinutes}
+                />
+                <PolicyNumberField
+                  id="policy-slot-capacity"
+                  label="Sức chứa mỗi slot"
+                  unit="lượt"
+                  hint="Số lượt được đăng ký cùng một slot."
+                  min={1}
+                  max={20}
+                  value={defaultSlotCapacity}
+                  onChange={setDefaultSlotCapacity}
+                />
+                <PolicyNumberField
+                  id="policy-hold-minutes"
+                  label="Thời hạn giữ chỗ"
+                  unit="phút"
+                  hint="Thời hạn hệ thống giữ slot sau khi tạo reservation."
+                  min={1}
+                  max={60}
+                  value={reservationHoldMinutes}
+                  onChange={setReservationHoldMinutes}
+                />
+                <PolicyNumberField
+                  id="policy-cancel-window"
+                  label="Cửa sổ hủy lịch trước giờ hẹn"
+                  unit="phút"
+                  hint="Phải hủy lịch trước giờ hẹn ít nhất khoảng này."
+                  min={0}
+                  max={1440}
+                  value={cancellationWindowMinutes}
+                  onChange={setCancellationWindowMinutes}
+                />
               </form>
             )}
           </section>
@@ -322,99 +354,91 @@ export function AdminPoliciesPage() {
                 className="patient-stack"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  setConfirmKind('queue');
+                  setConfirmKind('both');
                 }}
               >
-                <div className="patient-filters">
-                  <div className="ui-field">
-                    <label className="ui-field__label" htmlFor="policy-grace-minutes">
-                      Thời gian ân hạn (phút)
-                    </label>
-                    <input
-                      id="policy-grace-minutes"
-                      className="ui-input"
-                      type="number"
-                      min={0}
-                      max={120}
-                      value={gracePeriodMinutes}
-                      onChange={(e) => setGracePeriodMinutes(e.target.value)}
-                    />
-                  </div>
-                  <div className="ui-field">
-                    <label className="ui-field__label" htmlFor="policy-priority-strategy">
-                      Chiến lược ưu tiên
-                    </label>
-                    <select
-                      id="policy-priority-strategy"
-                      className="ui-input"
-                      value={priorityStrategy}
-                      onChange={(e) => setPriorityStrategy(e.target.value)}
-                    >
-                      <option value="CHECKIN_THEN_APPOINTMENT">CHECKIN_THEN_APPOINTMENT</option>
-                      <option value="PRIORITY_SCORE_DESC">PRIORITY_SCORE_DESC</option>
-                    </select>
-                  </div>
+                <PolicyNumberField
+                  id="policy-grace-minutes"
+                  label="Grace period"
+                  unit="phút"
+                  hint="Thời gian ân hạn cho phép check-in sau giờ hẹn mà vẫn giữ trạng thái đúng giờ."
+                  min={0}
+                  max={120}
+                  value={gracePeriodMinutes}
+                  onChange={setGracePeriodMinutes}
+                />
+
+                <div className="ui-field">
+                  <label className="ui-field__label" htmlFor="policy-priority-strategy">
+                    Chiến lược ưu tiên
+                  </label>
+                  <select
+                    id="policy-priority-strategy"
+                    className="ui-input"
+                    value={priorityStrategy}
+                    onChange={(e) => setPriorityStrategy(e.target.value)}
+                  >
+                    <option value="PRIORITY_SCORE_DESC">
+                      PRIORITY_SCORE (Ưu tiên theo điểm số)
+                    </option>
+                    <option value="CHECKIN_THEN_APPOINTMENT">
+                      CHECKIN_THEN_APPOINTMENT (Ưu tiên check-in trước)
+                    </option>
+                  </select>
+                  <p className="patient-panel__meta">
+                    Thuật toán sắp xếp thứ tự gọi số trong hàng đợi.
+                  </p>
                 </div>
 
-                <div className="patient-info-box">
-                  <h3 className="patient-info-box__title">Điểm ưu tiên đề xuất trong demo</h3>
-                  <div className="patient-stack">
-                    <div className="ui-field">
-                      <label className="ui-field__label" htmlFor="policy-score-ontime">
-                        Đúng giờ
-                      </label>
-                      <input
-                        id="policy-score-ontime"
-                        className="ui-input"
-                        type="number"
-                        min={0}
-                        max={1000}
-                        value={onTimePriorityScore}
-                        onChange={(e) => setOnTimePriorityScore(e.target.value)}
-                      />
-                    </div>
-                    <div className="ui-field">
-                      <label className="ui-field__label" htmlFor="policy-score-late">
-                        Đến trễ trong ân hạn
-                      </label>
-                      <input
-                        id="policy-score-late"
-                        className="ui-input"
-                        type="number"
-                        min={0}
-                        max={1000}
-                        value={latePriorityScore}
-                        onChange={(e) => setLatePriorityScore(e.target.value)}
-                      />
-                    </div>
-                    <div className="ui-field">
-                      <label className="ui-field__label" htmlFor="policy-score-walkin">
-                        Walk-in
-                      </label>
-                      <input
-                        id="policy-score-walkin"
-                        className="ui-input"
-                        type="number"
-                        min={0}
-                        max={1000}
-                        value={walkInPriorityScore}
-                        onChange={(e) => setWalkInPriorityScore(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                </div>
+                <PolicyNumberField
+                  id="policy-score-ontime"
+                  label="Điểm ưu tiên đúng giờ"
+                  unit="điểm"
+                  min={0}
+                  max={1000}
+                  value={onTimePriorityScore}
+                  onChange={setOnTimePriorityScore}
+                />
+                <PolicyNumberField
+                  id="policy-score-late"
+                  label="Điểm ưu tiên đến trễ"
+                  unit="điểm"
+                  min={0}
+                  max={1000}
+                  value={latePriorityScore}
+                  onChange={setLatePriorityScore}
+                />
+                <PolicyNumberField
+                  id="policy-score-walkin"
+                  label="Điểm ưu tiên Walk-in"
+                  unit="điểm"
+                  min={0}
+                  max={1000}
+                  value={walkInPriorityScore}
+                  onChange={setWalkInPriorityScore}
+                />
 
-                <Button type="submit" variant="primary">
-                  Lưu chính sách hàng đợi
-                </Button>
-
-                <p className="patient-panel__meta">
-                  Các giá trị trên phải khớp policy backend. Thay đổi chính sách cập nhật sau khi
-                  lưu; không có SSE event config chuyên biệt trong contract.
-                </p>
+                <Alert tone="info" title="Minh họa điểm ưu tiên demo">
+                  Khi sử dụng chiến lược <code>PRIORITY_SCORE</code>, người bệnh check-in đúng giờ
+                  nhận <strong>{onTimePriorityScore} điểm</strong>, đến trễ nhận{' '}
+                  <strong>{latePriorityScore} điểm</strong> — đảm bảo lượt đúng giờ được xếp trước
+                  trong hàng đợi.
+                </Alert>
               </form>
             )}
           </section>
+        </div>
+
+        <div className="policy-save-row">
+          <Button
+            type="button"
+            variant="primary"
+            loading={savingBoth || bookingMutation.isPending || queueMutation.isPending}
+            disabled={bookingPolicyQuery.isPending || queuePolicyQuery.isPending}
+            onClick={() => setConfirmKind('both')}
+          >
+            Lưu chính sách
+          </Button>
         </div>
       </div>
 
@@ -424,7 +448,9 @@ export function AdminPoliciesPage() {
         title={
           confirmKind === 'booking'
             ? 'Xác nhận cập nhật chính sách đặt lịch'
-            : 'Xác nhận cập nhật chính sách hàng đợi'
+            : confirmKind === 'queue'
+              ? 'Xác nhận cập nhật chính sách hàng đợi'
+              : 'Xác nhận cập nhật chính sách'
         }
         footer={
           <div className="patient-actions-row">
@@ -433,10 +459,11 @@ export function AdminPoliciesPage() {
             </Button>
             <Button
               variant="primary"
-              loading={bookingMutation.isPending || queueMutation.isPending}
+              loading={savingBoth || bookingMutation.isPending || queueMutation.isPending}
               onClick={() => {
                 if (confirmKind === 'booking') bookingMutation.mutate();
-                if (confirmKind === 'queue') queueMutation.mutate();
+                else if (confirmKind === 'queue') queueMutation.mutate();
+                else void saveBothPolicies();
               }}
             >
               Xác nhận lưu phiên bản mới
@@ -447,7 +474,9 @@ export function AdminPoliciesPage() {
         <p>
           {confirmKind === 'booking'
             ? 'Thay đổi chính sách đặt lịch có thể ảnh hưởng đến các slot đang mở và tạo phiên bản cấu hình mới.'
-            : 'Chính sách hàng đợi mới chỉ áp dụng cho các lượt check-in sau thời điểm lưu; các ticket hiện tại giữ nguyên thứ tự.'}
+            : confirmKind === 'queue'
+              ? 'Chính sách hàng đợi mới chỉ áp dụng cho các lượt check-in sau thời điểm lưu; các ticket hiện tại giữ nguyên thứ tự.'
+              : 'Thay đổi chính sách sẽ áp dụng cho các lượt đặt lịch và hàng đợi mới; các lượt đã tạo trước đó giữ nguyên cấu hình tại thời điểm khởi tạo.'}
         </p>
       </Modal>
     </StaffShell>

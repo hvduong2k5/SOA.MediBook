@@ -506,6 +506,31 @@
   background: var(--color-danger-bg);
 }
 
+/* --- Admin policies (AD04): unit-suffixed number inputs, save row --- */
+.policy-unit-input {
+  position: relative;
+}
+
+.policy-unit-input .ui-input {
+  padding-right: 4.5rem;
+}
+
+.policy-unit-input__unit {
+  position: absolute;
+  right: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.policy-save-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
 @media (max-width: 768px) {
   .catalog-filter-bar {
     grid-template-columns: 1fr;

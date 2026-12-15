@@ -45,16 +45,17 @@ describe('AdminPoliciesPage (#87)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Chính sách đặt lịch và hàng đợi' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('AD04')).toBeInTheDocument();
 
     expect(await screen.findByLabelText('Số ngày tối đa được đặt trước')).toHaveValue(30);
-    expect(screen.getByLabelText('Thời lượng mỗi slot (phút)')).toHaveValue(30);
+    expect(screen.getByLabelText('Thời lượng mỗi slot')).toHaveValue(30);
     expect(screen.getByLabelText('Sức chứa mỗi slot')).toHaveValue(1);
-    expect(screen.getByLabelText('Thời hạn giữ chỗ (phút)')).toHaveValue(5);
+    expect(screen.getByLabelText('Thời hạn giữ chỗ')).toHaveValue(5);
 
-    expect(await screen.findByLabelText('Thời gian ân hạn (phút)')).toHaveValue(15);
-    expect(screen.getByLabelText('Đúng giờ')).toHaveValue(300);
-    expect(screen.getByLabelText('Đến trễ trong ân hạn')).toHaveValue(200);
-    expect(screen.getByLabelText('Walk-in')).toHaveValue(100);
+    expect(await screen.findByLabelText('Grace period')).toHaveValue(15);
+    expect(screen.getByLabelText('Điểm ưu tiên đúng giờ')).toHaveValue(300);
+    expect(screen.getByLabelText('Điểm ưu tiên đến trễ')).toHaveValue(200);
+    expect(screen.getByLabelText('Điểm ưu tiên Walk-in')).toHaveValue(100);
   });
 
   it('cập nhật BookingPolicy với confirm modal và validate thứ tự điểm QueuePolicy', async () => {
@@ -64,17 +65,19 @@ describe('AdminPoliciesPage (#87)', () => {
     const capacityInput = await screen.findByLabelText('Sức chứa mỗi slot');
     await user.clear(capacityInput);
     await user.type(capacityInput, '2');
-    await user.click(screen.getByRole('button', { name: 'Lưu chính sách đặt lịch' }));
+    await user.click(screen.getByRole('button', { name: 'Lưu chính sách' }));
 
     const modal = await screen.findByRole('dialog');
     await user.click(within(modal).getByRole('button', { name: 'Xác nhận lưu phiên bản mới' }));
-    expect(await screen.findByText(/Đã lưu chính sách đặt lịch \(phiên bản v2\)/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Đã lưu chính sách đặt lịch và hàng đợi \(phiên bản mới\)/),
+    ).toBeInTheDocument();
 
     // Kiểm tra validate onTime > late > walkIn
-    const lateInput = screen.getByLabelText('Đến trễ trong ân hạn');
+    const lateInput = screen.getByLabelText('Điểm ưu tiên đến trễ');
     await user.clear(lateInput);
     await user.type(lateInput, '350');
-    await user.click(screen.getByRole('button', { name: 'Lưu chính sách hàng đợi' }));
+    await user.click(screen.getByRole('button', { name: 'Lưu chính sách' }));
     const queueModal = await screen.findByRole('dialog');
     await user.click(
       within(queueModal).getByRole('button', { name: 'Xác nhận lưu phiên bản mới' }),
@@ -86,12 +89,14 @@ describe('AdminPoliciesPage (#87)', () => {
     // Sửa lại hợp lệ và lưu
     await user.clear(lateInput);
     await user.type(lateInput, '220');
-    await user.click(screen.getByRole('button', { name: 'Lưu chính sách hàng đợi' }));
+    await user.click(screen.getByRole('button', { name: 'Lưu chính sách' }));
     const queueModal2 = await screen.findByRole('dialog');
     await user.click(
       within(queueModal2).getByRole('button', { name: 'Xác nhận lưu phiên bản mới' }),
     );
-    expect(await screen.findByText(/Đã lưu chính sách hàng đợi \(phiên bản v2\)/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Đã lưu chính sách đặt lịch và hàng đợi \(phiên bản mới\)/),
+    ).toBeInTheDocument();
   });
 
   it('chặn role không phải ADMIN truy cập /admin/policies', async () => {
