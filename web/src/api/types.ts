@@ -1263,6 +1263,9 @@ export interface NotificationChannelConfig {
 
 export interface NotificationTemplateConfig {
   notificationTemplateId: string;
+  notificationChannelId?: string;
+  locale?: string;
+  version?: number;
   code: string;
   name: string;
   channelType: NotificationChannelType;

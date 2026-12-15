@@ -161,10 +161,18 @@ export function AdminNotificationsPage() {
   const saveTemplateMutation = useMutation({
     mutationFn: async () => {
       if (!effectiveTemplate) throw new Error('Chưa chọn template.');
-      return adminNotificationsApi.updateNotificationTemplate(
-        effectiveTemplate.notificationTemplateId,
-        { name: tplName.trim(), channelType: tplChannel, bodyTemplate: tplBody },
-      );
+      const channelId =
+        effectiveTemplate.notificationChannelId ??
+        channels.find((c) => c.channelType === tplChannel)?.notificationChannelId;
+      if (!channelId) throw new Error('Không xác định được kênh của template đã chọn.');
+      // Nội dung template bất biến theo version: lưu sửa đổi = tạo version mới (contract POST).
+      return adminNotificationsApi.createNotificationTemplate({
+        notificationChannelId: channelId,
+        templateCode: effectiveTemplate.code,
+        locale: effectiveTemplate.locale ?? 'vi-VN',
+        subjectTemplate: null,
+        bodyTemplate: tplBody,
+      });
     },
     onSuccess: async () => {
       setFeedback({ tone: 'success', text: 'Đã lưu mẫu thông báo và ghi nhận audit log.' });
@@ -433,6 +441,12 @@ export function AdminNotificationsPage() {
                   </div>
                   <span className="patient-panel__meta">Auto-refresh sau 30s</span>
                 </div>
+                {jobs.length === 0 ? (
+                  <EmptyState
+                    title="Chưa có reminder job nào"
+                    description="Các job nhắc lịch sẽ xuất hiện tại đây khi hệ thống tạo lịch gửi thông báo."
+                  />
+                ) : (
                 <div className="patient-table-wrap">
                   <table className="patient-table">
                     <thead>
@@ -493,6 +507,7 @@ export function AdminNotificationsPage() {
                     </tbody>
                   </table>
                 </div>
+                )}
 
                 <Alert tone="info">
                   Ghi chú: Retry lỗi không rollback giao dịch nghiệp vụ (appointment/encounter đã

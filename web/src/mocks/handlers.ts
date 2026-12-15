@@ -5621,18 +5621,24 @@ export const handlers = [
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
     const body = (await request.json()) as {
-      channelType: NotificationChannelType;
-      name: string;
-      providerLabel: string;
+      channelCode?: string;
+      channelType?: NotificationChannelType;
+      displayName?: string;
+      name?: string;
+      providerName?: string | null;
+      providerLabel?: string;
+      isActive?: boolean;
       enabled?: boolean;
     };
+    const channelType = body.channelType ?? (body.channelCode as NotificationChannelType | undefined) ?? 'EMAIL';
+    const enabled = body.enabled ?? body.isActive ?? true;
     const created: NotificationChannelConfig = {
       notificationChannelId: `ch-${Date.now()}`,
-      channelType: body.channelType,
-      name: body.name,
-      providerLabel: body.providerLabel,
-      enabled: body.enabled ?? true,
-      status: body.enabled === false ? 'INACTIVE' : 'ACTIVE',
+      channelType,
+      name: body.name ?? body.displayName ?? channelType,
+      providerLabel: body.providerLabel ?? body.providerName ?? '',
+      enabled,
+      status: enabled ? 'ACTIVE' : 'INACTIVE',
     };
     mockNotificationChannels.push(created);
     return HttpResponse.json({ data: created, requestId: 'mock-req-ch-create' }, { status: 201 });
