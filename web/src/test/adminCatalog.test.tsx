@@ -181,13 +181,15 @@ describe('AdminCatalogPage (#85)', () => {
     const modal = await screen.findByRole('dialog');
     await user.type(within(modal).getByLabelText('Tên'), 'BS. Test Liên Kết');
     const accountSelect = within(modal).getByLabelText('Tài khoản bác sĩ (Identity)');
-    await within(modal).findByRole('option', { name: 'doctor01 · doctor01@clinic.vn' });
-    await user.selectOptions(accountSelect, 'USR-00428');
+    // doctor01 đã liên kết với hồ sơ BS. CKII Nguyễn Minh An nên không còn trong danh sách chọn;
+    // patient01 chưa liên kết hồ sơ nào (nhãn kèm role hiện tại).
+    await within(modal).findByRole('option', { name: 'patient01 · patient01@clinic.vn (PATIENT)' });
+    await user.selectOptions(accountSelect, 'USR-00421');
     await user.click(within(modal).getByRole('button', { name: 'Tạo mới' }));
 
     const createdCell = await within(doctorPanel).findByText('BS. Test Liên Kết');
     const createdRow = createdCell.closest('tr')!;
-    expect(within(createdRow).getByText(/TK: doctor01@clinic\.vn/)).toBeInTheDocument();
+    expect(within(createdRow).getByText(/TK: patient01@clinic\.vn/)).toBeInTheDocument();
   });
 
   it('chặn role không phải ADMIN truy cập /admin/catalog', async () => {

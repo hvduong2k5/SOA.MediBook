@@ -205,6 +205,12 @@ export function AdminUsersPage() {
       (createOpen && createRoleCode === 'DOCTOR'),
   });
 
+  // Hồ sơ bác sĩ đã liên kết với tài khoản khác (Provider doctor.userId) không cấp ASSIGNED cho người khác được.
+  const detailDoctorOptions = (doctorsQuery.data ?? []).filter(
+    (d) => !d.userId || d.userId === selectedUser?.userId,
+  );
+  const createDoctorOptions = (doctorsQuery.data ?? []).filter((d) => !d.userId);
+
   const detailScopeType: IamDataScope = ROLE_SCOPE_MAP[detailRoleCode] ?? 'SELF';
   const roleChanged = Boolean(selectedUser && detailRoleCode !== (selectedUser.roles[0] ?? ''));
   const statusChanged = Boolean(selectedUser && detailStatus !== selectedUser.status);
@@ -916,7 +922,7 @@ export function AdminUsersPage() {
                         onChange={(e) => setDetailScopeId(e.target.value)}
                       >
                         <option value="">Chọn hồ sơ bác sĩ...</option>
-                        {(doctorsQuery.data ?? []).map((d) => (
+                        {detailDoctorOptions.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.fullName}
                           </option>
@@ -1291,7 +1297,7 @@ export function AdminUsersPage() {
                 onChange={(e) => setCreateScopeId(e.target.value)}
               >
                 <option value="">Chọn hồ sơ bác sĩ...</option>
-                {(doctorsQuery.data ?? []).map((d) => (
+                {createDoctorOptions.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.fullName}
                   </option>

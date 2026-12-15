@@ -157,6 +157,28 @@ export function AdminCatalogPage() {
   const rooms = useMemo(() => roomsQuery.data?.items ?? [], [roomsQuery.data?.items]);
   const doctors = useMemo(() => doctorsQuery.data?.items ?? [], [doctorsQuery.data?.items]);
 
+  // Một tài khoản Identity chỉ liên kết được với một hồ sơ bác sĩ (Provider ràng buộc userId unique).
+  const doctorProfileOwnerByUserId = useMemo(
+    () =>
+      new Map(
+        doctors
+          .filter((d) => d.userId)
+          .map((d) => [d.userId as string, d.id]),
+      ),
+    [doctors],
+  );
+  const doctorAccountOptions = (currentDoctorId?: string) =>
+    (iamUsersQuery.data ?? []).filter((u) => {
+      const owner = doctorProfileOwnerByUserId.get(u.userId);
+      return !owner || owner === currentDoctorId;
+    });
+  const doctorAccountLabel = (u: { username: string; email: string; roles: string[] }) =>
+    `${u.username} · ${u.email} (${u.roles.join(', ') || 'chưa có role'})`;
+  const createDoctorAccount = createDoctorUserId
+    ? iamUserById.get(createDoctorUserId)
+    : undefined;
+  const editDoctorAccount = editDoctorUserId ? iamUserById.get(editDoctorUserId) : undefined;
+
   // Doctors DTO carries no linkage arrays (see catalogMappers.toDoctor); resolve
   // specialties/branches per doctor for the linked-info column.
   const doctorSpecialtiesQueries = useQueries({
@@ -1159,16 +1181,18 @@ export function AdminCatalogPage() {
                           onChange={(e) => setEditDoctorUserId(e.target.value)}
                         >
                           <option value="">Chưa liên kết tài khoản</option>
-                          {(iamUsersQuery.data ?? []).map((u) => (
+                          {doctorAccountOptions(selectedDoctor.id).map((u) => (
                             <option key={u.userId} value={u.userId}>
-                              {u.username} · {u.email}
+                              {doctorAccountLabel(u)}
                             </option>
                           ))}
                         </select>
                         <p className="patient-panel__meta">
-                          {editDoctorUserId
-                            ? `Đang liên kết: ${iamUserById.get(editDoctorUserId)?.email ?? editDoctorUserId}`
-                            : 'Bác sĩ chỉ đăng nhập được khi có tài khoản Identity liên kết tại đây.'}
+                          {editDoctorAccount && !editDoctorAccount.roles.includes('DOCTOR')
+                            ? `Đang liên kết: ${editDoctorAccount.email}. Tài khoản chưa có role DOCTOR — hãy gán role DOCTOR kèm Data Scope ASSIGNED (hồ sơ này) tại Người dùng & quyền để bác sĩ đăng nhập được.`
+                            : editDoctorUserId
+                              ? `Đang liên kết: ${editDoctorAccount?.email ?? editDoctorUserId}`
+                              : 'Bác sĩ chỉ đăng nhập được khi có tài khoản Identity liên kết tại đây.'}
                         </p>
                       </div>
                     </>
@@ -1496,14 +1520,16 @@ export function AdminCatalogPage() {
                 onChange={(e) => setCreateDoctorUserId(e.target.value)}
               >
                 <option value="">Chưa liên kết tài khoản</option>
-                {(iamUsersQuery.data ?? []).map((u) => (
+                {doctorAccountOptions().map((u) => (
                   <option key={u.userId} value={u.userId}>
-                    {u.username} · {u.email}
+                    {doctorAccountLabel(u)}
                   </option>
                 ))}
               </select>
               <p className="patient-panel__meta">
-                Tuỳ chọn: chọn tài khoản Identity ACTIVE để bác sĩ đăng nhập được ngay sau khi tạo.
+                {createDoctorAccount && !createDoctorAccount.roles.includes('DOCTOR')
+                  ? 'Tài khoản chưa có role DOCTOR — hãy gán role DOCTOR kèm Data Scope ASSIGNED (hồ sơ này) tại Người dùng & quyền để bác sĩ đăng nhập được.'
+                  : 'Tuỳ chọn: chọn tài khoản Identity ACTIVE để bác sĩ đăng nhập được ngay sau khi tạo.'}
                 {iamUsersQuery.isError ? ' Không tải được danh sách tài khoản.' : ''}
               </p>
             </div>
