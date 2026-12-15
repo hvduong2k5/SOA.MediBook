@@ -1318,13 +1318,13 @@ export interface NotificationAuditLog {
 export interface ServiceAuditLogEntry {
   id: string;
   occurredAt: string;
-  service: 'PROVIDER' | 'PATIENT' | 'SCHEDULING';
+  service: string;
   actorUserId: string;
   actorLabel: string;
   action: string;
   branchId?: string | null;
   resourceId?: string;
-  result: 'SUCCESS' | 'DENIED';
+  result: string;
   detail: string;
 }
 
