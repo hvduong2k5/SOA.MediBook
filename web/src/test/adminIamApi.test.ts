@@ -82,4 +82,31 @@ describe('adminIamApi normalization (real Identity shapes)', () => {
     expect(res.data.items[0]!.detail).toContain('REVOKE_SESSION');
     expect(res.data.items[0]!.detail).toContain('SUCCESS');
   });
+
+  it('replaceUserRoles / replaceUserDataScopes PUT the contract payloads', async () => {
+    const seen: { roles?: unknown; scopes?: unknown } = {};
+    server.use(
+      http.put(`${env.VITE_API_BASE_URL}/api/v1/admin/users/u1/roles`, async ({ request }) => {
+        seen.roles = await request.json();
+        return HttpResponse.json({ data: { updated: true } });
+      }),
+      http.put(`${env.VITE_API_BASE_URL}/api/v1/admin/users/u1/data-scopes`, async ({ request }) => {
+        seen.scopes = await request.json();
+        return HttpResponse.json({ data: { updated: true } });
+      }),
+    );
+
+    const roleId = '00000000-0000-4000-8000-000000000202';
+    const doctorId = '40000000-0000-4000-8000-000000000001';
+
+    await adminIamApi.replaceUserRoles('u1', [roleId]);
+    expect(seen.roles).toEqual({ roleIds: [roleId] });
+
+    await adminIamApi.replaceUserDataScopes('u1', [
+      { roleId, scopeType: 'ASSIGNED', scopeId: doctorId },
+    ]);
+    expect(seen.scopes).toEqual({
+      assignments: [{ roleId, scopeType: 'ASSIGNED', scopeId: doctorId }],
+    });
+  });
 });

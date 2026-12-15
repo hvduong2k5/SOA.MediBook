@@ -158,6 +158,13 @@ function mapIamRole(raw: Record<string, unknown>): IamRoleRecord {
   };
 }
 
+export interface IamScopeAssignment {
+  roleId: string;
+  scopeType: IamDataScope;
+  scopeId?: string | null;
+  expiresAt?: string;
+}
+
 export const adminIamApi = {
   async listUsers(params?: ListUsersParams): Promise<DataEnvelope<PaginatedResponse<IamUserRecord>>> {
     const qs = new URLSearchParams();
@@ -185,6 +192,26 @@ export const adminIamApi = {
       payload,
     );
     return { data: mapIamUser(res.data ?? {}), requestId: res.requestId };
+  },
+
+  async replaceUserRoles(
+    userId: string,
+    roleIds: string[],
+  ): Promise<DataEnvelope<{ updated: boolean }>> {
+    return apiClient.put<DataEnvelope<{ updated: boolean }>>(
+      `/api/v1/admin/users/${userId}/roles`,
+      { roleIds },
+    );
+  },
+
+  async replaceUserDataScopes(
+    userId: string,
+    assignments: IamScopeAssignment[],
+  ): Promise<DataEnvelope<{ updated: boolean }>> {
+    return apiClient.put<DataEnvelope<{ updated: boolean }>>(
+      `/api/v1/admin/users/${userId}/data-scopes`,
+      { assignments },
+    );
   },
 
   async listUserSessions(userId: string): Promise<DataEnvelope<PaginatedResponse<IamUserSession>>> {

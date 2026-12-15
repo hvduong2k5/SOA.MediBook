@@ -5207,6 +5207,105 @@ export const handlers = [
     return HttpResponse.json({ data: target, requestId: 'mock-req-iam-status' });
   }),
 
+  http.put(`${base}/api/v1/admin/users/:userId/roles`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const target = mockIamUsers.find((u) => u.userId === String(params.userId));
+    if (!target) {
+      return HttpResponse.json(
+        { status: 404, code: 'USER_NOT_FOUND', detail: 'Không tìm thấy tài khoản IAM.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as { roleIds: string[] };
+    const roleCodes = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+    const scopeByRole: Record<string, IamUserRecord['dataScope']> = {
+      ADMIN: 'GLOBAL',
+      DOCTOR: 'ASSIGNED',
+      RECEPTIONIST: 'BRANCH',
+      PATIENT: 'SELF',
+    };
+    const nextRoles = roleCodes.filter((_, i) =>
+      body.roleIds.includes(`00000000-0000-4000-8000-00000000020${i + 1}`),
+    );
+    target.roles = [...nextRoles];
+    target.dataScope = scopeByRole[nextRoles[0] ?? 'PATIENT'] ?? 'SELF';
+    target.permissions = [
+      ...new Set(
+        Object.values(mockUsersByEmail)
+          .filter((u) => nextRoles.some((r) => u.roles.includes(r)))
+          .flatMap((u) => u.permissions),
+      ),
+    ];
+    target.updatedAt = new Date().toISOString();
+    mockIamSessions
+      .filter((s) => s.userId === target.userId)
+      .forEach((s) => {
+        s.status = 'REVOKED';
+      });
+    mockIdentityAuditLogs.unshift({
+      id: `AUD-IAM-${Date.now()}`,
+      occurredAt: target.updatedAt,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: target.userId,
+      targetEmail: target.email,
+      action: 'ADMIN_USER_ROLES_REPLACED' as unknown as IdentityAuditLog['action'],
+      detail: `Thay vai trò tài khoản sang ${nextRoles.join(', ')}`,
+    });
+    return HttpResponse.json({ data: { updated: true }, requestId: 'mock-req-iam-roles' });
+  }),
+
+  http.put(`${base}/api/v1/admin/users/:userId/data-scopes`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const target = mockIamUsers.find((u) => u.userId === String(params.userId));
+    if (!target) {
+      return HttpResponse.json(
+        { status: 404, code: 'USER_NOT_FOUND', detail: 'Không tìm thấy tài khoản IAM.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as {
+      assignments: { roleId: string; scopeType: IamUserRecord['dataScope']; scopeId?: string | null }[];
+    };
+    const first = body.assignments[0];
+    if (!first || ((first.scopeType === 'BRANCH' || first.scopeType === 'ASSIGNED') && !first.scopeId)) {
+      return HttpResponse.json(
+        { status: 422, code: 'SCOPE_ID_REQUIRED', detail: 'BRANCH/ASSIGNED scope requires a real scopeId.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    target.dataScope = first.scopeType;
+    target.updatedAt = new Date().toISOString();
+    mockIamSessions
+      .filter((s) => s.userId === target.userId)
+      .forEach((s) => {
+        s.status = 'REVOKED';
+      });
+    mockIdentityAuditLogs.unshift({
+      id: `AUD-IAM-${Date.now()}`,
+      occurredAt: target.updatedAt,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: target.userId,
+      targetEmail: target.email,
+      action: 'ADMIN_USER_SCOPES_REPLACED' as unknown as IdentityAuditLog['action'],
+      detail: `Thay data scope tài khoản sang ${first.scopeType}`,
+    });
+    return HttpResponse.json({ data: { updated: true }, requestId: 'mock-req-iam-scopes' });
+  }),
+
   http.get(`${base}/api/v1/admin/users/:userId/sessions`, ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) {

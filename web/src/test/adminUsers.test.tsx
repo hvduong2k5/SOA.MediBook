@@ -95,6 +95,37 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     expect(await within(auditSection).findByText(/Thu hồi phiên SES-9001/)).toBeInTheDocument();
   });
 
+  it('đổi vai trò user qua modal (replaceUserRoles + replaceUserDataScopes)', async () => {
+    const user = userEvent.setup();
+    renderAdminUsersPage();
+
+    const tableSection = await screen.findByLabelText('Danh sách tài khoản IAM');
+    const patientEmail = await within(tableSection).findByText('patient01@clinic.vn');
+    const patientRow = patientEmail.closest('tr')!;
+
+    await user.click(within(patientRow).getByRole('button', { name: 'Chi tiết' }));
+    const dialog = screen.getByRole('dialog');
+
+    await user.selectOptions(within(dialog).getByLabelText('Vai trò (Role)'), 'DOCTOR');
+    const doctorSelect = await within(dialog).findByLabelText('Hồ sơ bác sĩ được phân công *');
+    const firstDoctorId = within(doctorSelect)
+      .getAllByRole('option')
+      .map((o) => (o as HTMLOptionElement).value)
+      .find((v) => v !== '');
+    expect(firstDoctorId).toBeTruthy();
+    await user.selectOptions(doctorSelect, firstDoctorId!);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Lưu thay đổi' }));
+
+    expect(await screen.findByText(/Đã cập nhật vai trò sang DOCTOR/)).toBeInTheDocument();
+
+    const updatedRow = (
+      await within(tableSection).findByText('patient01@clinic.vn')
+    ).closest('tr')!;
+    expect(await within(updatedRow).findByText('DOCTOR')).toBeInTheDocument();
+    expect(await within(updatedRow).findByText('ASSIGNED')).toBeInTheDocument();
+  });
+
   it('chặn role không phải ADMIN truy cập /admin/users', async () => {
     renderAdminUsersPage('doctor.demo@medibook.local');
 

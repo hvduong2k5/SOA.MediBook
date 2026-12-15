@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminIamApi } from '@/api/endpoints/adminIam';
+import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
 import { ApiError } from '@/api/errors';
 import type { BadgeTone } from '@/components/ui/StatusBadge/StatusBadge';
-import type { IamUserRecord, IamUserSession, IamUserStatus } from '@/api/types';
+import type { IamDataScope, IamUserRecord, IamUserSession, IamUserStatus } from '@/api/types';
 import {
   Alert,
   Button,
@@ -61,6 +62,15 @@ function roleBadgeTone(roles: string[]): BadgeTone {
   return 'neutral';
 }
 
+const ROLE_SCOPE_MAP: Record<string, IamDataScope> = {
+  ADMIN: 'GLOBAL',
+  DOCTOR: 'ASSIGNED',
+  RECEPTIONIST: 'BRANCH',
+  PATIENT: 'SELF',
+};
+
+const SYSTEM_ROLE_CODES = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+
 export function AdminUsersPage() {
   usePageMeta(
     'Quản trị người dùng & quyền',
@@ -88,6 +98,8 @@ export function AdminUsersPage() {
   const [detailTab, setDetailTab] = useState<'role-scope' | 'permissions' | 'sessions' | 'audit'>('role-scope');
   const [detailStatus, setDetailStatus] = useState<IamUserStatus>('ACTIVE');
   const [detailReason, setDetailReason] = useState('');
+  const [detailRoleCode, setDetailRoleCode] = useState<string>('PATIENT');
+  const [detailScopeId, setDetailScopeId] = useState('');
 
   const [auditUserFilter, setAuditUserFilter] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('');
@@ -164,6 +176,33 @@ export function AdminUsersPage() {
     enabled: Boolean(user),
   });
 
+  const branchesQuery = useQuery({
+    queryKey: ['admin', 'iam', 'branches'],
+    queryFn: async () => (await adminCatalogApi.listBranches()).items,
+    enabled: detailOpen && detailRoleCode === 'RECEPTIONIST',
+  });
+
+  const doctorsQuery = useQuery({
+    queryKey: ['admin', 'iam', 'doctors'],
+    queryFn: async () => (await adminCatalogApi.listDoctors()).items,
+    enabled: detailOpen && detailRoleCode === 'DOCTOR',
+  });
+
+  const detailScopeType: IamDataScope = ROLE_SCOPE_MAP[detailRoleCode] ?? 'SELF';
+  const roleChanged = Boolean(selectedUser && detailRoleCode !== (selectedUser.roles[0] ?? ''));
+  const statusChanged = Boolean(selectedUser && detailStatus !== selectedUser.status);
+  const scopeIdMissing =
+    roleChanged &&
+    (detailScopeType === 'BRANCH' || detailScopeType === 'ASSIGNED') &&
+    !detailScopeId;
+  const roleOptions = useMemo(() => {
+    const fromApi = (rolesQuery.data ?? []).filter((r) =>
+      (SYSTEM_ROLE_CODES as readonly string[]).includes(r.roleCode),
+    );
+    if (fromApi.length > 0) return fromApi.map((r) => ({ roleId: r.roleId, roleCode: r.roleCode }));
+    return SYSTEM_ROLE_CODES.map((roleCode) => ({ roleId: '', roleCode }));
+  }, [rolesQuery.data]);
+
   const previewPermissions = useMemo(() => {
     if (!selectedUser) return [] as string[];
     if (selectedUser.permissions.length > 0) return selectedUser.permissions;
@@ -199,6 +238,54 @@ export function AdminUsersPage() {
         err instanceof ApiError
           ? err.message || 'Không thể cập nhật trạng thái tài khoản.'
           : 'Không thể cập nhật trạng thái tài khoản.';
+      setFeedback({ tone: 'danger', text: msg });
+    },
+  });
+
+  const roleScopeMutation = useMutation({
+    mutationFn: async (vars: { userId: string; roleCode: string; scopeType: IamDataScope; scopeId?: string }) => {
+      const role = roleOptions.find((r) => r.roleCode === vars.roleCode);
+      if (!role?.roleId) {
+        throw new Error('Không tải được roleId cho vai trò đã chọn. Vui lòng tải lại trang và thử lại.');
+      }
+      await adminIamApi.replaceUserRoles(vars.userId, [role.roleId]);
+      await adminIamApi.replaceUserDataScopes(vars.userId, [
+        {
+          roleId: role.roleId,
+          scopeType: vars.scopeType,
+          ...(vars.scopeId ? { scopeId: vars.scopeId } : {}),
+        },
+      ]);
+      return vars;
+    },
+    onSuccess: async (vars) => {
+      if (!statusChanged) {
+        setFeedback({
+          tone: 'success',
+          text: `Đã cập nhật vai trò sang ${vars.roleCode} (${vars.scopeType}). Toàn bộ phiên đăng nhập của tài khoản đã bị thu hồi.`,
+        });
+        setDetailOpen(false);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'user', vars.userId] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'audit-logs'] }),
+      ]);
+      if (statusChanged) {
+        statusMutation.mutate({
+          userId: vars.userId,
+          status: detailStatus,
+          reason: detailReason.trim(),
+        });
+      }
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof ApiError
+          ? err.message || 'Không thể cập nhật vai trò tài khoản.'
+          : err instanceof Error && err.message
+            ? err.message
+            : 'Không thể cập nhật vai trò tài khoản.';
       setFeedback({ tone: 'danger', text: msg });
     },
   });
@@ -246,14 +333,25 @@ export function AdminUsersPage() {
     setSelectedUserId(item.userId);
     setDetailStatus(item.status);
     setDetailReason('');
+    setDetailRoleCode(item.roles[0] ?? 'PATIENT');
+    setDetailScopeId('');
     setDetailTab('role-scope');
     setDetailOpen(true);
   };
 
-  const saveDetailStatus = () => {
+  const saveDetail = () => {
     if (!selectedUser) return;
-    if (detailStatus === selectedUser.status) {
-      setFeedback({ tone: 'success', text: `Tài khoản ${selectedUser.email} chưa thay đổi trạng thái.` });
+    if (!roleChanged && !statusChanged) {
+      setFeedback({ tone: 'success', text: `Tài khoản ${selectedUser.email} chưa có thay đổi.` });
+      return;
+    }
+    if (roleChanged) {
+      roleScopeMutation.mutate({
+        userId: selectedUser.userId,
+        roleCode: detailRoleCode,
+        scopeType: detailScopeType,
+        scopeId: detailScopeId || undefined,
+      });
       return;
     }
     statusMutation.mutate({
@@ -617,27 +715,90 @@ export function AdminUsersPage() {
                     <label className="ui-field__label" htmlFor="iam-detail-role">
                       Vai trò (Role)
                     </label>
-                    <select id="iam-detail-role" className="ui-input" disabled value={selectedUser.roles[0] ?? ''}>
-                      <option value="ADMIN">ADMIN</option>
-                      <option value="DOCTOR">DOCTOR</option>
-                      <option value="RECEPTIONIST">RECEPTIONIST</option>
-                      <option value="PATIENT">PATIENT</option>
+                    <select
+                      id="iam-detail-role"
+                      className="ui-input"
+                      value={detailRoleCode}
+                      onChange={(e) => {
+                        setDetailRoleCode(e.target.value);
+                        setDetailScopeId('');
+                      }}
+                    >
+                      {roleOptions.map((r) => (
+                        <option key={r.roleCode} value={r.roleCode}>
+                          {r.roleCode}
+                        </option>
+                      ))}
                     </select>
                     <p className="patient-panel__meta">
-                      Vai trò và Data Scope đang hiển thị theo cấu hình hiện tại của tài khoản.
+                      Đổi vai trò sẽ thu hồi toàn bộ phiên đăng nhập của tài khoản.
                     </p>
                   </div>
                   <div className="ui-field">
                     <label className="ui-field__label" htmlFor="iam-detail-scope">
                       Data Scope
                     </label>
-                    <select id="iam-detail-scope" className="ui-input" disabled value={selectedUser.dataScope}>
+                    <select id="iam-detail-scope" className="ui-input" disabled value={detailScopeType}>
                       <option value="GLOBAL">GLOBAL</option>
                       <option value="BRANCH">BRANCH</option>
                       <option value="ASSIGNED">ASSIGNED</option>
                       <option value="SELF">SELF</option>
                     </select>
+                    <p className="patient-panel__meta">
+                      Data Scope suy ra theo vai trò: PATIENT→SELF, DOCTOR→ASSIGNED,
+                      RECEPTIONIST→BRANCH, ADMIN→GLOBAL.
+                    </p>
                   </div>
+                  {detailRoleCode === 'RECEPTIONIST' ? (
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="iam-detail-branch">
+                        Cơ sở áp dụng (Branch) *
+                      </label>
+                      <select
+                        id="iam-detail-branch"
+                        className="ui-input"
+                        value={detailScopeId}
+                        onChange={(e) => setDetailScopeId(e.target.value)}
+                      >
+                        <option value="">Chọn cơ sở...</option>
+                        {(branchesQuery.data ?? []).map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} ({b.code})
+                          </option>
+                        ))}
+                      </select>
+                      {branchesQuery.isPending ? (
+                        <p className="patient-panel__meta">Đang tải danh sách cơ sở...</p>
+                      ) : branchesQuery.isError ? (
+                        <p className="patient-panel__meta">Không tải được danh sách cơ sở.</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {detailRoleCode === 'DOCTOR' ? (
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="iam-detail-doctor">
+                        Hồ sơ bác sĩ được phân công *
+                      </label>
+                      <select
+                        id="iam-detail-doctor"
+                        className="ui-input"
+                        value={detailScopeId}
+                        onChange={(e) => setDetailScopeId(e.target.value)}
+                      >
+                        <option value="">Chọn hồ sơ bác sĩ...</option>
+                        {(doctorsQuery.data ?? []).map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.fullName}
+                          </option>
+                        ))}
+                      </select>
+                      {doctorsQuery.isPending ? (
+                        <p className="patient-panel__meta">Đang tải danh sách bác sĩ...</p>
+                      ) : doctorsQuery.isError ? (
+                        <p className="patient-panel__meta">Không tải được danh sách bác sĩ.</p>
+                      ) : null}
+                    </div>
+                  ) : null}
                   <div className="ui-field">
                     <label className="ui-field__label" htmlFor="iam-detail-status">
                       Trạng thái tài khoản
@@ -672,6 +833,8 @@ export function AdminUsersPage() {
                       variant="outline"
                       onClick={() => {
                         setDetailStatus(selectedUser.status);
+                        setDetailRoleCode(selectedUser.roles[0] ?? 'PATIENT');
+                        setDetailScopeId('');
                         setDetailReason('');
                       }}
                     >
@@ -680,12 +843,15 @@ export function AdminUsersPage() {
                     <Button
                       type="button"
                       variant="primary"
-                      loading={statusMutation.isPending}
+                      loading={statusMutation.isPending || roleScopeMutation.isPending}
                       disabled={
-                        detailStatus === selectedUser.status ||
-                        ((detailStatus === 'LOCKED' || detailStatus === 'DISABLED') && !detailReason.trim())
+                        (!roleChanged && !statusChanged) ||
+                        scopeIdMissing ||
+                        (statusChanged &&
+                          (detailStatus === 'LOCKED' || detailStatus === 'DISABLED') &&
+                          !detailReason.trim())
                       }
-                      onClick={saveDetailStatus}
+                      onClick={saveDetail}
                     >
                       Lưu thay đổi
                     </Button>
