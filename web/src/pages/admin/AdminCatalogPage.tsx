@@ -744,7 +744,7 @@ export function AdminCatalogPage() {
                                   variant={isSel ? 'primary' : 'secondary'}
                                   onClick={() => openDetail('hospitals', h.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -788,7 +788,7 @@ export function AdminCatalogPage() {
                                   variant={isSel ? 'primary' : 'secondary'}
                                   onClick={() => openDetail('branches', b.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -832,7 +832,7 @@ export function AdminCatalogPage() {
                                   variant={isSel ? 'primary' : 'secondary'}
                                   onClick={() => openDetail('specialties', s.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -879,7 +879,7 @@ export function AdminCatalogPage() {
                                   variant={isSel ? 'primary' : 'secondary'}
                                   onClick={() => openDetail('rooms', r.roomId)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -932,7 +932,7 @@ export function AdminCatalogPage() {
                                   variant={isSel ? 'primary' : 'secondary'}
                                   onClick={() => openDetail('doctors', d.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -981,7 +981,7 @@ export function AdminCatalogPage() {
                                   variant={isSel ? 'primary' : 'secondary'}
                                   onClick={() => openDetail('services', sv.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
