@@ -70,13 +70,13 @@ describe('AdminCatalogPage (#85)', () => {
 
     const createdCell = await within(specPanel).findByText('Tai Mũi Họng');
     const createdRow = createdCell.closest('tr')!;
-    expect(within(createdRow).getByText('ACTIVE')).toBeInTheDocument();
+    expect(within(createdRow).getByText('Hoạt động')).toBeInTheDocument();
 
     await user.click(within(createdRow).getByRole('button', { name: 'Tạm ngưng' }));
     const statusDialog = await screen.findByRole('dialog');
     await user.type(within(statusDialog).getByLabelText('Lý do đổi trạng thái'), 'Tạm ngưng để cập nhật');
     await user.click(within(statusDialog).getByRole('button', { name: 'Xác nhận đổi trạng thái' }));
-    expect(await within(createdRow).findByText('INACTIVE')).toBeInTheDocument();
+    expect(await within(createdRow).findByText('Tạm ngừng')).toBeInTheDocument();
   });
 
   it('keeps the edit revision across background refetch; stale changes require an explicit reload', async () => {

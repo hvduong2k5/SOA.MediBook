@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
 import { ApiError } from '@/api/errors';
 import {
@@ -38,6 +38,12 @@ function formatVnd(amount?: number): string {
   return `${amount.toLocaleString('vi-VN')} đ`;
 }
 
+function statusLabel(status?: string): string {
+  if (status === 'ACTIVE') return 'Hoạt động';
+  if (status === 'INACTIVE') return 'Tạm ngừng';
+  return status ?? '—';
+}
+
 export function AdminCatalogPage() {
   usePageMeta(
     'Quản lý cơ sở & danh mục',
@@ -51,6 +57,8 @@ export function AdminCatalogPage() {
 
   const [activeTab, setActiveTab] = useState<CatalogTab>('doctors');
   const [keyword, setKeyword] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const matchesStatus = (status?: string) => statusFilter === 'ALL' || status === statusFilter;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
@@ -132,6 +140,35 @@ export function AdminCatalogPage() {
   );
   const rooms = useMemo(() => roomsQuery.data?.items ?? [], [roomsQuery.data?.items]);
   const doctors = useMemo(() => doctorsQuery.data?.items ?? [], [doctorsQuery.data?.items]);
+
+  // Doctors DTO carries no linkage arrays (see catalogMappers.toDoctor); resolve
+  // specialties/branches per doctor for the linked-info column.
+  const doctorSpecialtiesQueries = useQueries({
+    queries: doctors.map((d) => ({
+      queryKey: ['admin', 'catalog', 'doctor-specialties', d.id],
+      queryFn: () => adminCatalogApi.listDoctorSpecialties(d.id),
+      enabled: activeTab === 'doctors',
+    })),
+  });
+  const doctorAssignmentsQueries = useQueries({
+    queries: doctors.map((d) => ({
+      queryKey: ['admin', 'catalog', 'doctor-assignments-all', d.id],
+      queryFn: () => adminCatalogApi.listDoctorAssignments({ doctorId: d.id }),
+      enabled: activeTab === 'doctors',
+    })),
+  });
+  const specialtyIdsByDoctor = new Map(
+    doctorSpecialtiesQueries.map((q, i) => [
+      doctors[i]?.id,
+      (q.data?.items ?? []).map((s) => s.specialtyId),
+    ]),
+  );
+  const branchIdsByDoctor = new Map(
+    doctorAssignmentsQueries.map((q, i) => [
+      doctors[i]?.id,
+      [...new Set((q.data?.items ?? []).map((a) => a.branchId))],
+    ]),
+  );
   const services = useMemo(() => servicesQuery.data?.items ?? [], [servicesQuery.data?.items]);
 
   const branchMap = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
@@ -141,19 +178,20 @@ export function AdminCatalogPage() {
   const activeItemsIds = useMemo(() => {
     switch (activeTab) {
       case 'hospitals':
-        return hospitals.map((h) => h.id);
+        return hospitals.filter((h) => matchesStatus(h.status)).map((h) => h.id);
       case 'branches':
-        return branches.map((b) => b.id);
+        return branches.filter((b) => matchesStatus(b.status)).map((b) => b.id);
       case 'specialties':
-        return specialties.map((s) => s.id);
+        return specialties.filter((s) => matchesStatus(s.status)).map((s) => s.id);
       case 'rooms':
-        return rooms.map((r) => r.roomId);
+        return rooms.filter((r) => matchesStatus(r.status)).map((r) => r.roomId);
       case 'doctors':
-        return doctors.map((d) => d.id);
+        return doctors.filter((d) => matchesStatus(d.status)).map((d) => d.id);
       case 'services':
-        return services.map((s) => s.id);
+        return services.filter((s) => matchesStatus(s.status)).map((s) => s.id);
     }
-  }, [activeTab, hospitals, branches, specialties, rooms, doctors, services]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, hospitals, branches, specialties, rooms, doctors, services, statusFilter]);
 
   const effectiveSelectedId = useMemo(() => {
     if (selectedId && activeItemsIds.includes(selectedId)) return selectedId;
@@ -166,6 +204,14 @@ export function AdminCatalogPage() {
   const selectedRoom = rooms.find((r) => r.roomId === effectiveSelectedId) ?? null;
   const selectedDoctor = doctors.find((d) => d.id === effectiveSelectedId) ?? null;
   const selectedService = services.find((s) => s.id === effectiveSelectedId) ?? null;
+  const selectedCode =
+    selectedHospital?.code ??
+    selectedBranch?.code ??
+    selectedSpecialty?.code ??
+    selectedRoom?.roomCode ??
+    selectedDoctor?.fullName ??
+    selectedService?.code ??
+    null;
 
   const assignmentsQuery = useQuery({
     queryKey: ['admin', 'catalog', 'assignments', selectedDoctor?.id],
@@ -566,6 +612,7 @@ export function AdminCatalogPage() {
           ]}
           title="Quản lý cơ sở và nguồn lực"
           subtitle="Hospital, branch, specialty, room, doctor, assignment, service & snapshot price (Admin GLOBAL)."
+          actions={<span className="catalog-feature-badge">AD01</span>}
         />
 
         {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
@@ -597,21 +644,12 @@ export function AdminCatalogPage() {
           <section className="ui-card patient-panel" aria-label={`Danh sách ${activeTabMeta.label}`}>
             <div className="patient-panel__head">
               <h2 className="patient-panel__title">Danh sách {activeTabMeta.label.toLowerCase()}</h2>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setCreateError(null);
-                  setCreateOpen(true);
-                }}
-              >
-                {activeTabMeta.addLabel}
-              </Button>
             </div>
 
-            <div className="patient-filters">
+            <div className="catalog-filter-bar">
               <div className="ui-field">
                 <label className="ui-field__label" htmlFor="catalog-search-input">
-                  Tìm kiếm trong danh mục
+                  Tìm kiếm
                 </label>
                 <input
                   id="catalog-search-input"
@@ -619,8 +657,34 @@ export function AdminCatalogPage() {
                   type="search"
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="Tìm theo tên, mã hoặc chuyên khoa..."
+                  placeholder="Từ khóa / mã / tên / chuyên khoa..."
                 />
+              </div>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="catalog-status-filter">
+                  Bộ lọc
+                </label>
+                <select
+                  id="catalog-status-filter"
+                  className="ui-input"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')}
+                >
+                  <option value="ALL">Tất cả trạng thái / phạm vi</option>
+                  <option value="ACTIVE">Hoạt động</option>
+                  <option value="INACTIVE">Tạm ngừng</option>
+                </select>
+              </div>
+              <div className="catalog-filter-bar__action">
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setCreateError(null);
+                    setCreateOpen(true);
+                  }}
+                >
+                  {activeTabMeta.addLabel}
+                </Button>
               </div>
             </div>
 
@@ -634,7 +698,7 @@ export function AdminCatalogPage() {
             ) : activeItemsIds.length === 0 ? (
               <EmptyState
                 title="Chưa có dữ liệu phù hợp"
-                description="Thử thay đổi từ khóa tìm kiếm hoặc tạo mới bản ghi."
+                description="Thử thay đổi từ khóa, bộ lọc trạng thái hoặc tạo mới bản ghi."
               />
             ) : (
               <div className="patient-table-wrap">
@@ -649,7 +713,7 @@ export function AdminCatalogPage() {
                   </thead>
                   <tbody>
                     {activeTab === 'hospitals' &&
-                      hospitals.map((h) => {
+                      hospitals.filter((h) => matchesStatus(h.status)).map((h) => {
                         const isSel = h.id === effectiveSelectedId;
                         return (
                           <tr key={h.id} className={isSel ? 'patient-table__row--selected' : undefined}>
@@ -660,7 +724,7 @@ export function AdminCatalogPage() {
                             <td>Hệ thống bệnh viện</td>
                             <td>
                               <StatusBadge
-                                label={h.status}
+                                label={statusLabel(h.status)}
                                 tone={h.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -693,7 +757,7 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'branches' &&
-                      branches.map((b) => {
+                      branches.filter((b) => matchesStatus(b.status)).map((b) => {
                         const isSel = b.id === effectiveSelectedId;
                         return (
                           <tr key={b.id} className={isSel ? 'patient-table__row--selected' : undefined}>
@@ -704,7 +768,7 @@ export function AdminCatalogPage() {
                             <td>{b.address}</td>
                             <td>
                               <StatusBadge
-                                label={b.status}
+                                label={statusLabel(b.status)}
                                 tone={b.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -737,7 +801,7 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'specialties' &&
-                      specialties.map((s) => {
+                      specialties.filter((s) => matchesStatus(s.status)).map((s) => {
                         const isSel = s.id === effectiveSelectedId;
                         return (
                           <tr key={s.id} className={isSel ? 'patient-table__row--selected' : undefined}>
@@ -748,7 +812,7 @@ export function AdminCatalogPage() {
                             <td>{s.description ?? '—'}</td>
                             <td>
                               <StatusBadge
-                                label={s.status}
+                                label={statusLabel(s.status)}
                                 tone={s.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -781,7 +845,7 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'rooms' &&
-                      rooms.map((r) => {
+                      rooms.filter((r) => matchesStatus(r.status)).map((r) => {
                         const isSel = r.roomId === effectiveSelectedId;
                         return (
                           <tr
@@ -795,7 +859,7 @@ export function AdminCatalogPage() {
                             <td>{branchMap.get(r.branchId)?.name ?? r.branchId}</td>
                             <td>
                               <StatusBadge
-                                label={r.status}
+                                label={statusLabel(r.status)}
                                 tone={r.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -828,12 +892,12 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'doctors' &&
-                      doctors.map((d) => {
+                      doctors.filter((d) => matchesStatus(d.status)).map((d) => {
                         const isSel = d.id === effectiveSelectedId;
-                        const specNames = d.specialtyIds
+                        const specNames = (specialtyIdsByDoctor.get(d.id) ?? d.specialtyIds)
                           .map((id) => specialtyMap.get(id)?.name ?? id)
                           .join(', ');
-                        const branchNames = d.branchIds
+                        const branchNames = (branchIdsByDoctor.get(d.id) ?? d.branchIds)
                           .map((id) => branchMap.get(id)?.code ?? id)
                           .join(', ');
                         return (
@@ -848,7 +912,7 @@ export function AdminCatalogPage() {
                             </td>
                             <td>
                               <StatusBadge
-                                label={d.status}
+                                label={statusLabel(d.status)}
                                 tone={d.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -881,7 +945,7 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'services' &&
-                      services.map((sv) => {
+                      services.filter((sv) => matchesStatus(sv.status)).map((sv) => {
                         const isSel = sv.id === effectiveSelectedId;
                         return (
                           <tr key={sv.id} className={isSel ? 'patient-table__row--selected' : undefined}>
@@ -897,7 +961,7 @@ export function AdminCatalogPage() {
                             </td>
                             <td>
                               <StatusBadge
-                                label={sv.status}
+                                label={statusLabel(sv.status)}
                                 tone={sv.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -938,7 +1002,11 @@ export function AdminCatalogPage() {
             <section className="ui-card patient-panel">
               <div className="patient-panel__head">
                 <h2 className="patient-panel__title">Chi tiết nguồn lực</h2>
-                <StatusBadge label="Không xóa — dùng status" tone="info" />
+                {selectedCode ? (
+                  <span className="catalog-selected-badge">Đang chọn: {selectedCode}</span>
+                ) : (
+                  <StatusBadge label="Không xóa — dùng status" tone="info" />
+                )}
               </div>
 
               {!effectiveSelectedId ? (
@@ -1065,7 +1133,7 @@ export function AdminCatalogPage() {
                         <li key={a.id} className="doctor-audit-item">
                           <div className="doctor-audit-item__head">
                             <strong>{branchMap.get(a.branchId)?.code ?? a.branchId}</strong>
-                            <StatusBadge label={a.status} tone="success" />
+                            <StatusBadge label={statusLabel(a.status)} tone="success" />
                           </div>
                           <p className="doctor-audit-item__detail">
                             {roomMap.get(a.roomId)?.roomName ?? a.roomId} ·{' '}
@@ -1179,7 +1247,7 @@ export function AdminCatalogPage() {
                           v{p.version} · {formatVnd(p.priceVnd)}
                         </strong>
                         <StatusBadge
-                          label={p.status}
+                          label={statusLabel(p.status)}
                           tone={p.status === 'ACTIVE' ? 'success' : 'neutral'}
                         />
                       </div>
