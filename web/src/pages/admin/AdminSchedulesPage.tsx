@@ -894,6 +894,43 @@ export function AdminSchedulesPage() {
 
               {activeTab === 'leaves' ? (
                 <div className="patient-stack">
+                <div className="schedule-leaves-head">
+                  <span className="patient-panel__meta">
+                    Duyệt hoặc từ chối đơn nghỉ phép chờ xử lý.
+                  </span>
+                  <div className="schedule-affected-dropdown-wrap">
+                    <Button variant="secondary" onClick={() => setConflictsOpen((v) => !v)}>
+                      Xem danh sách ảnh hưởng
+                    </Button>
+                    {conflictsOpen ? (
+                      <>
+                        <div
+                          className="schedule-affected-backdrop"
+                          aria-hidden="true"
+                          onClick={() => setConflictsOpen(false)}
+                        />
+                        <div
+                          className="schedule-affected-dropdown"
+                          role="dialog"
+                          aria-label="Appointment bị ảnh hưởng"
+                        >
+                          <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
+                            Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ
+                            được phát tới Scheduling Service để đánh dấu xung đột — tuyệt đối không
+                            tự động hủy các confirmed appointment.
+                          </Alert>
+                          <AffectedAppointmentsSection
+                            branchId={filterBranchId || undefined}
+                            doctorId={filterDoctorId || undefined}
+                            canManage={user.permissions.includes('appointment.manage')}
+                            title="Danh sách lịch hẹn bị ảnh hưởng"
+                            embedded
+                          />
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                </div>
                 <div className="patient-table-wrap">
                   <table className="patient-table">
                     <thead>
@@ -964,35 +1001,6 @@ export function AdminSchedulesPage() {
                   </table>
                 </div>
 
-                <div className="patient-stack">
-                  <h3 className="schedule-section-label">APPOINTMENT BỊ ẢNH HƯỞNG</h3>
-                  <p className="patient-panel__meta">
-                    Lịch đã có appointment xác nhận. Không tự động hủy lịch; cần rà soát và xử lý các
-                    lịch bị ảnh hưởng.
-                  </p>
-                  <Button variant="secondary" onClick={() => setConflictsOpen((v) => !v)}>
-                    Xem danh sách ảnh hưởng
-                  </Button>
-                  {conflictsOpen ? (
-                    <>
-                      <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
-                        Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ được
-                        phát tới Scheduling Service để đánh dấu xung đột — tuyệt đối không tự động hủy
-                        các confirmed appointment.
-                      </Alert>
-                      <AffectedAppointmentsSection
-                        branchId={filterBranchId || undefined}
-                        doctorId={filterDoctorId || undefined}
-                        canManage={user.permissions.includes('appointment.manage')}
-                        title="Danh sách lịch hẹn bị ảnh hưởng"
-                      />
-                    </>
-                  ) : null}
-                  <Alert tone="info">
-                    Publish lịch nguồn để Scheduling xử lý slot bị ảnh hưởng; không tự động hủy
-                    confirmed appointment.
-                  </Alert>
-                </div>
                 </div>
               ) : null}
 

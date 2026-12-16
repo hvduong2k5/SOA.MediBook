@@ -11,6 +11,8 @@ export interface AffectedAppointmentsSectionProps {
   canManage: boolean;
   allowCancelAction?: boolean;
   title?: string;
+  /** Compact rendering inside a dropdown/popover instead of a full page card. */
+  embedded?: boolean;
 }
 
 function formatDateTimeVi(iso?: string | null): string {
@@ -32,6 +34,7 @@ export function AffectedAppointmentsSection({
   canManage,
   allowCancelAction = false,
   title = 'Lịch hẹn bị ảnh hưởng (Cần xử lý)',
+  embedded = false,
 }: AffectedAppointmentsSectionProps) {
   const queryClient = useQueryClient();
   const [fromDate, setFromDate] = useState('');
@@ -112,10 +115,14 @@ export function AffectedAppointmentsSection({
   const items = affectedQuery.data?.items ?? [];
 
   return (
-    <section className="ui-card patient-panel" aria-label={title}>
+    <section className={embedded ? 'patient-stack' : 'ui-card patient-panel'} aria-label={title}>
       <div className="patient-panel__head">
         <div>
-          <h2 className="patient-panel__title">{title}</h2>
+          {embedded ? (
+            <h3 className="schedule-section-label">{title.toUpperCase()}</h3>
+          ) : (
+            <h2 className="patient-panel__title">{title}</h2>
+          )}
           <span className="patient-panel__meta">
             Sắp xếp theo phát hiện mới nhất · {items.length} lịch hẹn chưa xử lý
           </span>
@@ -179,7 +186,7 @@ export function AffectedAppointmentsSection({
                 <th>Lịch hẹn</th>
                 <th>Loại thay đổi</th>
                 <th>Giờ khám dự kiến</th>
-                <th>Phát hiện lúc</th>
+                {embedded ? null : <th>Phát hiện lúc</th>}
                 <th>Thao tác</th>
               </tr>
             </thead>
@@ -192,8 +199,15 @@ export function AffectedAppointmentsSection({
                   <td>
                     <StatusBadge label={item.changeType} tone="warning" />
                   </td>
-                  <td>{formatDateTimeVi(item.scheduledAt)}</td>
-                  <td>{formatDateTimeVi(item.detectedAt)}</td>
+                  <td>
+                    <div>{formatDateTimeVi(item.scheduledAt)}</div>
+                    {embedded ? (
+                      <div className="patient-panel__meta">
+                        Phát hiện lúc {formatDateTimeVi(item.detectedAt)}
+                      </div>
+                    ) : null}
+                  </td>
+                  {embedded ? null : <td>{formatDateTimeVi(item.detectedAt)}</td>}
                   <td>
                     <div className="patient-actions-row">
                       <Button
