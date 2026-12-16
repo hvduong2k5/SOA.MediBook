@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { http, HttpResponse } from 'msw';
+import { server } from '@/mocks/server';
+import { env } from '@/lib/env';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -173,6 +176,38 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     expect(
       await within(dialog).findByText(/Đã đặt lại mật khẩu/),
     ).toBeInTheDocument();
+  });
+
+  it('lỗi tạo tài khoản hiện trong popup, popup không tự đóng khi lỗi chưa xử lý', async () => {
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/admin/users`, () =>
+        HttpResponse.json(
+          { code: 'DUPLICATE_EMAIL', detail: 'Email này đã được đăng ký.' },
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderAdminUsersPage();
+
+    await screen.findByLabelText('Danh sách tài khoản IAM');
+    await user.click(screen.getByRole('button', { name: 'Tạo tài khoản' }));
+    const dialog = await screen.findByRole('dialog');
+
+    await user.type(within(dialog).getByLabelText('Tên đăng nhập *'), 'dupstaff');
+    await user.type(within(dialog).getByLabelText(/Email/), 'dupstaff@clinic.vn');
+    await user.type(within(dialog).getByLabelText('Mật khẩu khởi tạo *'), 'MediBookDemo123!');
+    await user.type(within(dialog).getByLabelText('Họ bệnh nhân *'), 'Nguyễn');
+    await user.type(within(dialog).getByLabelText('Tên bệnh nhân *'), 'Văn An');
+    await user.click(within(dialog).getByRole('button', { name: 'Tạo tài khoản' }));
+
+    // Lỗi hiện trong popup và popup vẫn mở; đóng bằng X mới thoát
+    expect(
+      await within(dialog).findByText('Email này đã được đăng ký.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Đóng hộp thoại' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('chặn role không phải ADMIN truy cập /admin/users', async () => {

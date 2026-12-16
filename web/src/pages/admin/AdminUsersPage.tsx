@@ -113,6 +113,8 @@ export function AdminUsersPage() {
   const [createScopeId, setCreateScopeId] = useState('');
   const [createPatientLastName, setCreatePatientLastName] = useState('');
   const [createPatientFirstName, setCreatePatientFirstName] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const [auditUserFilter, setAuditUserFilter] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('');
@@ -388,7 +390,19 @@ export function AdminUsersPage() {
       return { user: created.data, failures, roleCode };
     },
     onSuccess: async ({ user, failures, roleCode }) => {
+      if (failures.length > 0) {
+        // Tài khoản đã tạo nhưng còn bước cấu hình lỗi: giữ popup mở và báo lỗi ngay trong popup.
+        setCreateError(
+          `Đã tạo tài khoản ${user.email} nhưng thất bại khi ${failures.join(' và ')}. Có thể bấm X để thoát và mở Chi tiết để bổ sung.`,
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
+          queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'audit-logs'] }),
+        ]);
+        return;
+      }
       setCreateOpen(false);
+      setCreateError(null);
       setCreateUsername('');
       setCreateEmail('');
       setCreatePhone('');
@@ -397,11 +411,8 @@ export function AdminUsersPage() {
       setCreatePatientLastName('');
       setCreatePatientFirstName('');
       setFeedback({
-        tone: failures.length > 0 ? 'danger' : 'success',
-        text:
-          failures.length > 0
-            ? `Đã tạo tài khoản ${user.email} nhưng thất bại khi ${failures.join(' và ')}. Mở Chi tiết để bổ sung.`
-            : `Đã tạo tài khoản ${user.email} với vai trò ${roleCode}.`,
+        tone: 'success',
+        text: `Đã tạo tài khoản ${user.email} với vai trò ${roleCode}.`,
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
@@ -413,8 +424,9 @@ export function AdminUsersPage() {
         err instanceof ApiError
           ? err.message || 'Không thể tạo tài khoản.'
           : 'Không thể tạo tài khoản.';
+      // Lỗi khi thêm mới phải hiện trong popup và popup không tự đóng.
+      setCreateError(msg);
       setFeedback({ tone: 'danger', text: msg });
-      setCreateOpen(false);
     },
   });
 
@@ -439,6 +451,7 @@ export function AdminUsersPage() {
         err instanceof ApiError
           ? err.message || 'Không thể thu hồi phiên đăng nhập.'
           : 'Không thể thu hồi phiên đăng nhập.';
+      setRevokeError(msg);
       setFeedback({ tone: 'danger', text: msg });
     },
   });
@@ -508,7 +521,15 @@ export function AdminUsersPage() {
           actions={
             <div className="iam-header-actions">
               <span className="catalog-feature-badge">AD02</span>
-              <Button type="button" variant="primary" size="sm" onClick={() => setCreateOpen(true)}>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+              >
                 Tạo tài khoản
               </Button>
             </div>
@@ -1090,6 +1111,7 @@ export function AdminUsersPage() {
                             variant="danger"
                             onClick={() => {
                               setDetailOpen(false);
+                              setRevokeError(null);
                               setSessionToRevoke(session);
                             }}
                           >
@@ -1158,6 +1180,7 @@ export function AdminUsersPage() {
         }
       >
         <div className="patient-stack">
+          {createError ? <Alert tone="danger">{createError}</Alert> : null}
           <div className="ui-field">
             <label className="ui-field__label" htmlFor="iam-create-username">
               Tên đăng nhập *
@@ -1348,6 +1371,7 @@ export function AdminUsersPage() {
           </div>
         }
       >
+        {revokeError ? <Alert tone="danger">{revokeError}</Alert> : null}
         <p>
           Phiên <strong>{sessionToRevoke?.sessionId}</strong> ({sessionToRevoke?.clientLabel}) sẽ bị
           chấm dứt ngay lập tức và người dùng phải đăng nhập lại. Hành động này sẽ được ghi vào nhật
