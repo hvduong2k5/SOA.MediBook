@@ -1145,6 +1145,12 @@ export interface CreateAppointmentRequest {
 export type IamUserStatus = 'PENDING' | 'ACTIVE' | 'LOCKED' | 'DISABLED';
 export type IamDataScope = 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL';
 
+export interface IamDataScopeAssignment {
+  roleCode?: string;
+  scopeType: IamDataScope;
+  scopeId?: string | null;
+}
+
 export interface IamUserRecord {
   userId: string;
   username: string;
@@ -1153,6 +1159,7 @@ export interface IamUserRecord {
   phone?: string | null;
   roles: UserRole[];
   dataScope: IamDataScope;
+  dataScopes?: IamDataScopeAssignment[];
   permissions: string[];
   status: IamUserStatus;
   lastLoginAt?: string | null;

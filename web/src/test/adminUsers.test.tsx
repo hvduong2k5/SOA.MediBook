@@ -85,7 +85,7 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     await waitFor(() =>
       expect(linkedDoctorSelect).toHaveValue('40000000-0000-4000-8000-000000000001'),
     );
-    expect(await screen.findByText(/Đang liên kết: BS\. CKII Nguyễn Minh An/)).toBeInTheDocument();
+    expect(await screen.findByText(/Đang phân công: BS\. CKII Nguyễn Minh An/)).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Phiên hoạt động' }));
     const detailDialog = screen.getByRole('dialog');
     expect(await within(detailDialog).findByText('SES-9001')).toBeInTheDocument();

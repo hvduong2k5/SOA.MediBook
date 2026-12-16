@@ -209,18 +209,31 @@ export function AdminUsersPage() {
       (createOpen && createRoleCode === 'DOCTOR'),
   });
 
+  // Current Identity scope (ASSIGNED doctorId / BRANCH branchId) from the user
+  // record's dataScopes; authoritative over the Provider doctor.userId link.
+  const identityScopeIdForRole = (roleCode: string): string => {
+    const scopeType = ROLE_SCOPE_MAP[roleCode];
+    if (!scopeType || !selectedUser) return '';
+    return (
+      selectedUser.dataScopes?.find((s) => s.scopeType === scopeType && s.scopeId)?.scopeId ?? ''
+    );
+  };
+
   // Hồ sơ bác sĩ đã liên kết với tài khoản khác (Provider doctor.userId) không cấp ASSIGNED cho người khác được.
   const detailDoctorOptions = (doctorsQuery.data ?? []).filter(
-    (d) => !d.userId || d.userId === selectedUser?.userId,
+    (d) =>
+      !d.userId ||
+      d.userId === selectedUser?.userId ||
+      d.id === identityScopeIdForRole('DOCTOR'),
   );
   const createDoctorOptions = (doctorsQuery.data ?? []).filter((d) => !d.userId);
 
-  // The IAM user record carries no scopeId, so opening a DOCTOR account used to
-  // show an empty doctor select. Seed it once from the Provider link
-  // (doctor.userId === selected user) so the currently linked profile is shown.
+  // Seed the scope select once from the current assignment: Identity dataScopes
+  // first (SSOT), falling back to the Provider link (doctor.userId === user).
   const linkedDoctor = (doctorsQuery.data ?? []).find(
     (d) => d.userId && d.userId === selectedUser?.userId,
   );
+  const seedScopeId = identityScopeIdForRole(detailRoleCode) || linkedDoctor?.id || '';
   const seededScopeUserRef = useRef<string | null>(null);
   useEffect(() => {
     if (!detailOpen) {
@@ -228,11 +241,11 @@ export function AdminUsersPage() {
       return;
     }
     if (!selectedUser || seededScopeUserRef.current === selectedUser.userId) return;
-    if (linkedDoctor) {
+    if (seedScopeId) {
       seededScopeUserRef.current = selectedUser.userId;
-      setDetailScopeId(linkedDoctor.id);
+      setDetailScopeId(seedScopeId);
     }
-  }, [detailOpen, selectedUser, linkedDoctor]);
+  }, [detailOpen, selectedUser, seedScopeId]);
 
   const detailScopeType: IamDataScope = ROLE_SCOPE_MAP[detailRoleCode] ?? 'SELF';
   const roleChanged = Boolean(selectedUser && detailRoleCode !== (selectedUser.roles[0] ?? ''));
@@ -240,7 +253,10 @@ export function AdminUsersPage() {
   // Changing only the assigned doctor/branch (scope) must also enable Save;
   // previously the button stayed disabled unless role/status changed.
   const needsScopeId = detailScopeType === 'BRANCH' || detailScopeType === 'ASSIGNED';
-  const currentScopeId = detailRoleCode === 'DOCTOR' ? (linkedDoctor?.id ?? '') : '';
+  const currentScopeId = needsScopeId
+    ? identityScopeIdForRole(detailRoleCode) ||
+      (detailRoleCode === 'DOCTOR' ? linkedDoctor?.id ?? '' : '')
+    : '';
   const scopeChanged = needsScopeId && detailScopeId !== currentScopeId;
   const scopeIdMissing = (roleChanged || scopeChanged) && needsScopeId && !detailScopeId;
   const roleOptions = useMemo(() => {
@@ -949,9 +965,14 @@ export function AdminUsersPage() {
                         <p className="patient-panel__meta">Đang tải danh sách bác sĩ...</p>
                       ) : doctorsQuery.isError ? (
                         <p className="patient-panel__meta">Không tải được danh sách bác sĩ.</p>
-                      ) : linkedDoctor && detailScopeId === linkedDoctor.id ? (
+                      ) : detailScopeId &&
+                        detailDoctorOptions.some((d) => d.id === detailScopeId) ? (
                         <p className="patient-panel__meta">
-                          Đang liên kết: {linkedDoctor.fullName}
+                          Đang phân công:{' '}
+                          {
+                            detailDoctorOptions.find((d) => d.id === detailScopeId)
+                              ?.fullName
+                          }
                         </p>
                       ) : null}
                     </div>
@@ -1026,7 +1047,7 @@ export function AdminUsersPage() {
                       onClick={() => {
                         setDetailStatus(selectedUser.status);
                         setDetailRoleCode(selectedUser.roles[0] ?? 'PATIENT');
-                        setDetailScopeId(linkedDoctor?.id ?? '');
+                        setDetailScopeId(currentScopeId);
                         setDetailReason('');
                       }}
                     >

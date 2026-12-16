@@ -22801,6 +22801,27 @@ components:
           type: string
           format: date-time
           description: Ánh xạ từ cột PostgreSQL `updated_at`.
+        dataScopes:
+          type: array
+          description: Phạm vi dữ liệu hiện tại của tài khoản (bảng `user_role_scopes`); `scopeId` là Provider doctor ID với ASSIGNED hoặc branch ID với BRANCH khi áp dụng, null với SELF/GLOBAL.
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              roleCode:
+                type: string
+              scopeType:
+                type: string
+                enum:
+                - SELF
+                - ASSIGNED
+                - BRANCH
+                - GLOBAL
+              scopeId:
+                type:
+                - string
+                - 'null'
+                format: uuid
       required:
       - username
       - status

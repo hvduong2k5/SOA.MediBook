@@ -89,6 +89,15 @@ function mapIamUser(raw: Record<string, unknown>): IamUserRecord {
     phone: typeof raw.phone === 'string' ? raw.phone : null,
     roles,
     dataScope: (typeof raw.dataScope === 'string' ? raw.dataScope : deriveDataScope(roles)) as IamDataScope,
+    dataScopes: Array.isArray(raw.dataScopes)
+      ? raw.dataScopes
+          .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+          .map((s) => ({
+            roleCode: typeof s.roleCode === 'string' ? s.roleCode : undefined,
+            scopeType: (typeof s.scopeType === 'string' ? s.scopeType : 'SELF') as IamDataScope,
+            scopeId: typeof s.scopeId === 'string' ? s.scopeId : null,
+          }))
+      : [],
     permissions: [...asStringArray(raw.permissions), ...asStringArray(raw.perms)],
     status: (typeof raw.status === 'string' ? raw.status : 'PENDING') as IamUserStatus,
     lastLoginAt: typeof raw.lastLoginAt === 'string' ? raw.lastLoginAt : null,
