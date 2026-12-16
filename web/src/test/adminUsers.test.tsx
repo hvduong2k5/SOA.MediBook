@@ -137,6 +137,34 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     expect(await within(updatedRow).findByText('ASSIGNED')).toBeInTheDocument();
   });
 
+  it('đổi riêng hồ sơ bác sĩ phân công (không đổi role) vẫn lưu được', async () => {
+    const user = userEvent.setup();
+    renderAdminUsersPage();
+
+    const tableSection = await screen.findByLabelText('Danh sách tài khoản IAM');
+    const doctorEmail = await within(tableSection).findByText('doctor01@clinic.vn');
+    const doctorRow = doctorEmail.closest('tr')!;
+
+    await user.click(within(doctorRow).getByRole('button', { name: 'Chi tiết' }));
+    const dialog = screen.getByRole('dialog');
+    const doctorSelect = await within(dialog).findByLabelText('Hồ sơ bác sĩ được phân công *');
+    await waitFor(() =>
+      expect(doctorSelect).toHaveValue('40000000-0000-4000-8000-000000000001'),
+    );
+
+    const saveButton = within(dialog).getByRole('button', { name: 'Lưu thay đổi' });
+    expect(saveButton).toBeDisabled();
+
+    const otherDoctorId = '40000000-0000-4000-8000-000000000002';
+    await user.selectOptions(doctorSelect, otherDoctorId);
+    expect(saveButton).toBeEnabled();
+
+    await user.click(saveButton);
+    expect(
+      await screen.findByText(/Đã cập nhật phạm vi dữ liệu \(ASSIGNED\)/),
+    ).toBeInTheDocument();
+  });
+
   it('tạo tài khoản mới qua modal (createUser + cấp scope SELF)', async () => {
     const user = userEvent.setup();
     renderAdminUsersPage();

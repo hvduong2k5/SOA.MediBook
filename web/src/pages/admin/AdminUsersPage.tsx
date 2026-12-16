@@ -237,10 +237,12 @@ export function AdminUsersPage() {
   const detailScopeType: IamDataScope = ROLE_SCOPE_MAP[detailRoleCode] ?? 'SELF';
   const roleChanged = Boolean(selectedUser && detailRoleCode !== (selectedUser.roles[0] ?? ''));
   const statusChanged = Boolean(selectedUser && detailStatus !== selectedUser.status);
-  const scopeIdMissing =
-    roleChanged &&
-    (detailScopeType === 'BRANCH' || detailScopeType === 'ASSIGNED') &&
-    !detailScopeId;
+  // Changing only the assigned doctor/branch (scope) must also enable Save;
+  // previously the button stayed disabled unless role/status changed.
+  const needsScopeId = detailScopeType === 'BRANCH' || detailScopeType === 'ASSIGNED';
+  const currentScopeId = detailRoleCode === 'DOCTOR' ? (linkedDoctor?.id ?? '') : '';
+  const scopeChanged = needsScopeId && detailScopeId !== currentScopeId;
+  const scopeIdMissing = (roleChanged || scopeChanged) && needsScopeId && !detailScopeId;
   const roleOptions = useMemo(() => {
     const fromApi = (rolesQuery.data ?? []).filter((r) =>
       (SYSTEM_ROLE_CODES as readonly string[]).includes(r.roleCode),
@@ -298,7 +300,7 @@ export function AdminUsersPage() {
   });
 
   const roleScopeMutation = useMutation({
-    mutationFn: async (vars: { userId: string; roleCode: string; scopeType: IamDataScope; scopeId?: string }) => {
+    mutationFn: async (vars: { userId: string; roleCode: string; scopeType: IamDataScope; scopeId?: string; scopeOnly?: boolean }) => {
       const role = roleOptions.find((r) => r.roleCode === vars.roleCode);
       if (!role?.roleId) {
         throw new Error('Không tải được roleId cho vai trò đã chọn. Vui lòng tải lại trang và thử lại.');
@@ -317,7 +319,9 @@ export function AdminUsersPage() {
       if (!statusChanged) {
         setFeedback({
           tone: 'success',
-          text: `Đã cập nhật vai trò sang ${vars.roleCode} (${vars.scopeType}). Toàn bộ phiên đăng nhập của tài khoản đã bị thu hồi.`,
+          text: vars.scopeOnly
+            ? `Đã cập nhật phạm vi dữ liệu (${vars.scopeType}) cho tài khoản. Toàn bộ phiên đăng nhập của tài khoản đã bị thu hồi.`
+            : `Đã cập nhật vai trò sang ${vars.roleCode} (${vars.scopeType}). Toàn bộ phiên đăng nhập của tài khoản đã bị thu hồi.`,
         });
         setDetailOpen(false);
       }
@@ -504,16 +508,17 @@ export function AdminUsersPage() {
 
   const saveDetail = () => {
     if (!selectedUser) return;
-    if (!roleChanged && !statusChanged) {
+    if (!roleChanged && !statusChanged && !scopeChanged) {
       setFeedback({ tone: 'success', text: `Tài khoản ${selectedUser.email} chưa có thay đổi.` });
       return;
     }
-    if (roleChanged) {
+    if (roleChanged || scopeChanged) {
       roleScopeMutation.mutate({
         userId: selectedUser.userId,
         roleCode: detailRoleCode,
         scopeType: detailScopeType,
         scopeId: detailScopeId || undefined,
+        scopeOnly: !roleChanged,
       });
       return;
     }
@@ -1021,7 +1026,7 @@ export function AdminUsersPage() {
                       onClick={() => {
                         setDetailStatus(selectedUser.status);
                         setDetailRoleCode(selectedUser.roles[0] ?? 'PATIENT');
-                        setDetailScopeId('');
+                        setDetailScopeId(linkedDoctor?.id ?? '');
                         setDetailReason('');
                       }}
                     >
@@ -1032,7 +1037,7 @@ export function AdminUsersPage() {
                       variant="primary"
                       loading={statusMutation.isPending || roleScopeMutation.isPending}
                       disabled={
-                        (!roleChanged && !statusChanged) ||
+                        (!roleChanged && !statusChanged && !scopeChanged) ||
                         scopeIdMissing ||
                         (statusChanged &&
                           (detailStatus === 'LOCKED' || detailStatus === 'DISABLED') &&
