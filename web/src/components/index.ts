@@ -56,6 +56,11 @@ export {
   type TabbedDetailModalProps,
 } from '@/components/ui/TabbedDetailModal/TabbedDetailModal';
 export {
+  DetailInfoGrid,
+  type DetailInfoGridProps,
+  type DetailInfoItem,
+} from '@/components/ui/DetailInfoGrid/DetailInfoGrid';
+export {
   AffectedAppointmentsModal,
   type AffectedAppointmentsModalProps,
 } from '@/components/schedule/AffectedAppointmentsModal';

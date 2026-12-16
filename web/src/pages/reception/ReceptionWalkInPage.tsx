@@ -16,6 +16,7 @@ import type {
 import {
   Alert,
   Button,
+  ConfirmModal,
   EmptyState,
   ErrorState,
   FormField,
@@ -26,6 +27,7 @@ import {
   Select,
   Skeleton,
   StaffShell,
+  StatCard,
   StatusBadge,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
@@ -34,6 +36,7 @@ import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
+import './ReceptionWalkInPage.css';
 
 function todayLocalIso(): string {
   const now = new Date();
@@ -114,6 +117,7 @@ export function ReceptionWalkInPage() {
   const [reason, setReason] = useState('');
   const [walkInIdempKey, setWalkInIdempKey] = useState(() => generateUuid());
   const [walkInError, setWalkInError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [createdWalkIn, setCreatedWalkIn] = useState<WalkInTicket | null>(null);
   const [refreshedTicket, setRefreshedTicket] = useState<QueueTicket | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
@@ -356,6 +360,7 @@ export function ReceptionWalkInPage() {
     onSuccess: (res) => {
       inFlightRef.current = false;
       setWalkInError(null);
+      setConfirmOpen(false);
       setCreatedWalkIn(res.data);
       setRefreshedTicket(res.data.queueTicket);
       setWalkInIdempKey(generateUuid());
@@ -395,8 +400,27 @@ export function ReceptionWalkInPage() {
     createPatientMutation.mutate(createForm);
   };
 
-  const handleCreateWalkIn = (e: FormEvent) => {
-    e.preventDefault();
+  const handleOpenConfirm = () => {
+    if (inFlightRef.current || createWalkInMutation.isPending) return;
+    if (!selectedPatient) {
+      setWalkInError('Vui lòng chọn hoặc tạo hồ sơ bệnh nhân trước khi tiếp nhận walk-in.');
+      return;
+    }
+    if (!branchId) {
+      setWalkInError('Tài khoản lễ tân chưa được gán cơ sở làm việc.');
+      return;
+    }
+    setWalkInError(null);
+    setConfirmOpen(true);
+  };
+
+  const handleCloseConfirm = () => {
+    if (createWalkInMutation.isPending) return;
+    setConfirmOpen(false);
+    setWalkInError(null);
+  };
+
+  const handleConfirmWalkIn = () => {
     if (inFlightRef.current || createWalkInMutation.isPending) return;
     if (!selectedPatient) {
       setWalkInError('Vui lòng chọn hoặc tạo hồ sơ bệnh nhân trước khi tiếp nhận walk-in.');
@@ -425,6 +449,57 @@ export function ReceptionWalkInPage() {
 
   const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
   const activeTicket = refreshedTicket ?? createdWalkIn?.queueTicket ?? null;
+
+  const selectedSpecialtyName =
+    specialties.find((s) => s.id === specialtyId)?.name ?? 'Tất cả chuyên khoa';
+  const requestedDoctor = doctors.find((d) => d.id === requestedDoctorId) ?? null;
+  const requestedAvailability = requestedDoctorId
+    ? (availabilityByDoctor.find((a) => a.doctorId === requestedDoctorId) ?? null)
+    : null;
+  const requestedRoomName = requestedAvailability?.roomId
+    ? (roomNameById.get(requestedAvailability.roomId) ?? null)
+    : null;
+  const roomSummaryLabel = requestedDoctorId
+    ? (requestedRoomName ?? 'Chưa xác định từ slot hôm nay')
+    : 'Hệ thống phân bổ khi phát hành phiếu';
+
+  const waitingAtBranchToday = queueTickets.filter(
+    (t) => t.status === 'WAITING' || t.status === 'LATE',
+  ).length;
+  const readyRoomCount = new Set(
+    availabilityByDoctor.map((a) => a.roomId).filter((id): id is string => Boolean(id)),
+  ).size;
+  const remainingSlotsToday = availabilityByDoctor.reduce((sum, a) => sum + a.remaining, 0);
+
+  const summaryItems: Array<{ label: string; value: string }> = [
+    {
+      label: 'Bệnh nhân',
+      value: selectedPatient
+        ? `${selectedPatient.fullName} (${selectedPatient.patientCode})`
+        : 'Chưa chọn bệnh nhân',
+    },
+    { label: 'Cơ sở', value: activeBranchName },
+    { label: 'Chuyên khoa', value: selectedSpecialtyName },
+    {
+      label: 'Bác sĩ',
+      value: requestedDoctor
+        ? requestedDoctor.fullName
+        : 'Tự động phân bổ bác sĩ ít lượt chờ nhất',
+    },
+    { label: 'Phòng khám', value: roomSummaryLabel },
+    { label: 'Lý do tiếp nhận', value: reason.trim() || '—' },
+  ];
+
+  const summaryContent = (
+    <dl className="walkin-summary">
+      {summaryItems.map((item) => (
+        <div key={item.label} className="walkin-summary__row">
+          <dt>{item.label}</dt>
+          <dd>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 
   return (
     <StaffShell
@@ -461,7 +536,7 @@ export function ReceptionWalkInPage() {
         </div>
       )}
 
-      <div className="appointments-split">
+      <div className="appointments-split walkin-layout">
         {/* Cột trái: Tra cứu / chọn / tạo mới bệnh nhân */}
         <section className="patient-panel" aria-label="Chọn bệnh nhân walk-in">
           <div className="reception-section-head">
@@ -476,7 +551,7 @@ export function ReceptionWalkInPage() {
                 setCreateOpen(true);
               }}
             >
-              + Tạo hồ sơ walk-in
+              + Tạo hồ sơ tối thiểu
             </Button>
           </div>
 
@@ -506,7 +581,7 @@ export function ReceptionWalkInPage() {
           {patientsQuery.isSuccess && patients.length === 0 && (
             <EmptyState
               title="Không tìm thấy bệnh nhân"
-              description="Nhấn + Tạo hồ sơ walk-in để tiếp nhận bệnh nhân mới tại quầy."
+              description="Nhấn + Tạo hồ sơ tối thiểu để tiếp nhận bệnh nhân mới tại quầy."
             />
           )}
 
@@ -582,14 +657,19 @@ export function ReceptionWalkInPage() {
               </div>
             </div>
           )}
-        </section>
 
-        {/* Cột phải: Form intake + Năng lực tiếp nhận + Phiếu WALK_IN */}
-        <aside className="patient-panel" aria-label="Phiếu tiếp nhận walk-in">
-          <h2 className="patient-panel__title">2. Tiếp nhận & Phát hành phiếu WALK_IN</h2>
+          <h3 className="patient-panel__title walkin-subheading">Thông tin tiếp nhận</h3>
+          <div className="reception-walkin-form">
+            <div className="walkin-form-grid">
+              <FormField id="walkin-date" label="Ngày tiếp nhận">
+                <Input id="walkin-date" readOnly value={formatDateVi(today)} />
+              </FormField>
+              <FormField id="walkin-branch" label="Cơ sở">
+                <Input id="walkin-branch" readOnly value={activeBranchName} />
+              </FormField>
+            </div>
 
-          <form className="reception-walkin-form" onSubmit={handleCreateWalkIn}>
-            <FormField id="walkin-specialty" label="Nhu cầu / Chuyên khoa">
+            <FormField id="walkin-specialty" label="Chuyên khoa">
               <Select
                 id="walkin-specialty"
                 value={specialtyId}
@@ -627,9 +707,19 @@ export function ReceptionWalkInPage() {
               />
             </FormField>
 
-            <FormField id="walkin-reason" label="Lý do khám / Triệu chứng">
-              <Input
+            <FormField
+              id="walkin-room"
+              label="Phòng khám"
+              hint="Phòng được xác định từ slot hôm nay của bác sĩ đã chọn; API walk-in phân bổ phòng khi phát hành phiếu nếu chưa xác định."
+            >
+              <Input id="walkin-room" readOnly value={roomSummaryLabel} />
+            </FormField>
+
+            <FormField id="walkin-reason" label="Lý do tiếp nhận">
+              <textarea
                 id="walkin-reason"
+                className="ui-input walkin-reason-input"
+                rows={4}
                 placeholder="Ví dụ: Sốt nhẹ, đau họng, khám tổng quát..."
                 maxLength={500}
                 value={reason}
@@ -639,11 +729,57 @@ export function ReceptionWalkInPage() {
                 }}
               />
             </FormField>
+          </div>
+        </section>
 
-            {/* Năng lực tiếp nhận từ availability */}
+        {/* Cột phải: Xác nhận và kết quả + Năng lực tiếp nhận + Phiếu WALK_IN */}
+        <aside className="patient-panel walkin-confirm-panel" aria-label="Xác nhận và kết quả">
+          <h2 className="patient-panel__title">Xác nhận và kết quả</h2>
+
+          {summaryContent}
+
+          {/* Năng lực tiếp nhận từ availability + hàng đợi hôm nay tại cơ sở */}
+          <div data-testid="walkin-capacity">
+            <div className="notifications-pref-heading">Năng lực tiếp nhận hôm nay</div>
             <div className="reception-availability-box" aria-label="Năng lực tiếp nhận">
-              <div className="notifications-pref-heading">Năng lực tiếp nhận hôm nay</div>
-              {availabilityQuery.isLoading && <Skeleton height="64px" />}
+              {availabilityQuery.isLoading || queueTicketsQuery.isLoading ? (
+                <Skeleton height="96px" />
+              ) : availabilityQuery.isError || queueTicketsQuery.isError ? (
+                <ErrorState
+                  title="Không thể tải năng lực tiếp nhận"
+                  description="Không tải được số lượt đang chờ hoặc slot trống hôm nay. Vui lòng thử lại trước khi xác nhận."
+                  onRetry={() => {
+                    void availabilityQuery.refetch();
+                    void queueTicketsQuery.refetch();
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="walkin-stats">
+                    <StatCard
+                      label="Đang chờ tại cơ sở"
+                      value={waitingAtBranchToday}
+                      detail={`Phiếu WALK_IN hôm nay: ${walkInTicketsToday.length}`}
+                      testId="walkin-stat-waiting"
+                    />
+                    <StatCard
+                      label="Bác sĩ/phòng sẵn sàng"
+                      value={availabilityByDoctor.length}
+                      detail={
+                        readyRoomCount > 0
+                          ? `${readyRoomCount} phòng · còn ${remainingSlotsToday} slot hôm nay`
+                          : `Còn ${remainingSlotsToday} slot hôm nay`
+                      }
+                      testId="walkin-stat-ready"
+                    />
+                  </div>
+                  {availabilityByDoctor.length === 0 && (
+                    <p className="walkin-capacity-empty">
+                      Chưa có bác sĩ/phòng sẵn sàng theo slot đặt trước hôm nay.
+                    </p>
+                  )}
+                </>
+              )}
               {capacityWarning && <Alert tone="warning">{capacityWarning}</Alert>}
               {availabilityByDoctor.length > 0 && (
                 <div className="reception-availability-grid">
@@ -670,18 +806,20 @@ export function ReceptionWalkInPage() {
                 </div>
               )}
             </div>
+          </div>
 
-            {walkInError && <Alert tone="danger">{walkInError}</Alert>}
+          {!confirmOpen && walkInError && <Alert tone="danger">{walkInError}</Alert>}
 
-            <div className="reception-verify-actions">
-              <Button
-                type="submit"
-                disabled={!selectedPatient || createWalkInMutation.isPending}
-              >
-                {createWalkInMutation.isPending ? 'Đang tạo phiếu...' : 'Tạo phiếu walk-in'}
-              </Button>
-            </div>
-          </form>
+          <div className="reception-verify-actions">
+            <Button
+              type="button"
+              data-testid="walkin-confirm-open"
+              disabled={!selectedPatient || createWalkInMutation.isPending}
+              onClick={handleOpenConfirm}
+            >
+              Xác nhận thao tác
+            </Button>
+          </div>
 
           {activeTicket && (
             <div className="reception-slip-card printable-slip" aria-label="Phiếu số thứ tự walk-in">
@@ -791,11 +929,35 @@ export function ReceptionWalkInPage() {
         )}
       </section>
 
-      {/* Modal tạo hồ sơ bệnh nhân walk-in mới */}
+      {/* Popup xác nhận phát hành phiếu WALK_IN: lỗi nằm trong popup, chỉ đóng khi thành công */}
+      <ConfirmModal
+        open={confirmOpen}
+        onClose={handleCloseConfirm}
+        title="Xác nhận tiếp nhận walk-in"
+        confirmLabel="Xác nhận tạo phiếu"
+        confirmLoading={createWalkInMutation.isPending}
+        confirmDisabled={createWalkInMutation.isPending}
+        error={walkInError}
+        onConfirm={handleConfirmWalkIn}
+      >
+        {summaryContent}
+        {capacityWarning && <Alert tone="warning">{capacityWarning}</Alert>}
+        {!requestedDoctorId && (
+          <Alert tone="info">
+            Chưa chọn bác sĩ cụ thể: hệ thống sẽ tự phân bổ bác sĩ đang làm việc ít lượt chờ nhất
+            và phòng tương ứng khi phát hành phiếu.
+          </Alert>
+        )}
+        <Alert tone="info">
+          Thao tác chỉ tạo phiếu hàng đợi WALK_IN (priority 100), không tạo lịch hẹn Appointment.
+        </Alert>
+      </ConfirmModal>
+
+      {/* Modal tạo hồ sơ tối thiểu cho bệnh nhân walk-in mới */}
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Tạo hồ sơ bệnh nhân walk-in"
+        title="Tạo hồ sơ tối thiểu"
       >
         <form className="reception-modal-form" onSubmit={handleCreatePatientSubmit}>
           {createError && <Alert tone="danger">{createError}</Alert>}

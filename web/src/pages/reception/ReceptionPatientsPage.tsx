@@ -6,9 +6,12 @@ import { patientsApi } from '@/api/endpoints/patients';
 import type { CreatePatientRequest, PatientProfile } from '@/api/types';
 import {
   Alert,
+  AuditReasonField,
   Button,
+  DetailInfoGrid,
   EmptyState,
   ErrorState,
+  ForbiddenState,
   FormField,
   Input,
   Modal,
@@ -18,6 +21,8 @@ import {
   Skeleton,
   StaffShell,
   StatusBadge,
+  TabbedDetailModal,
+  type BadgeTone,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -25,6 +30,10 @@ import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
+import './ReceptionPatientsPage.css';
+
+type DetailTab = 'identity' | 'contact' | 'verify';
+type StatusFilter = '' | 'ACTIVE' | 'INACTIVE';
 
 function formatDateVi(isoOrYmd?: string): string {
   if (!isoOrYmd) return '—';
@@ -58,6 +67,41 @@ function highlightMatch(text: string, query: string): ReactNode {
   );
 }
 
+/** Mask a phone/email for list display; full values stay in the detail popup. */
+function maskContact(value?: string): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return 'Chưa có SĐT';
+  if (trimmed.includes('@')) {
+    const [local, domain] = trimmed.split('@');
+    return `${local?.[0] ?? ''}***@${domain ?? ''}`;
+  }
+  if (trimmed.length >= 7) {
+    return `${trimmed.slice(0, 4)}***${trimmed.slice(-2)}`;
+  }
+  return '***';
+}
+
+function genderLabel(gender?: PatientProfile['gender']): string {
+  if (gender === 'FEMALE') return 'Nữ';
+  if (gender === 'OTHER') return 'Khác';
+  if (gender === 'MALE') return 'Nam';
+  return '—';
+}
+
+function patientTypeLabel(patient: PatientProfile): string {
+  return patient.userId ? 'Có tài khoản' : 'Walk-in';
+}
+
+function patientStatusChip(patient: PatientProfile): { label: string; tone: BadgeTone } {
+  if (patient.status === 'INACTIVE') return { label: 'Ngưng hoạt động', tone: 'neutral' };
+  if (patient.status === 'ACTIVE') return { label: 'Đang hoạt động', tone: 'success' };
+  return { label: 'Chưa cập nhật', tone: 'neutral' };
+}
+
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof ApiError ? err.message : fallback;
+}
+
 export function ReceptionPatientsPage() {
   usePageMeta(
     'Tra cứu & tạo hồ sơ bệnh nhân',
@@ -72,10 +116,17 @@ export function ReceptionPatientsPage() {
 
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  // Draft status filter (edited in the bar) vs applied filter (submitted by "Áp dụng").
+  const [pendingStatusFilter, setPendingStatusFilter] = useState<StatusFilter>('');
+  const [appliedStatusFilter, setAppliedStatusFilter] = useState<StatusFilter>('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [verifyIdentity, setVerifyIdentity] = useState(false);
+  const [verifyInsurance, setVerifyInsurance] = useState(false);
   const [verifyDuplicate, setVerifyDuplicate] = useState(false);
-  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
+  const [verifiedPatientId, setVerifiedPatientId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
+    null,
+  );
 
   // Create walk-in modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -89,8 +140,15 @@ export function ReceptionPatientsPage() {
   });
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // Profile detail modal
+  // Profile detail popup (TabbedDetailModal)
   const [detailOpen, setDetailOpen] = useState(false);
+  const [detailTab, setDetailTab] = useState<DetailTab>('identity');
+  const [detailFeedback, setDetailFeedback] = useState<{
+    tone: 'success' | 'danger' | 'warning';
+    text: string;
+  } | null>(null);
+  const [contactReason, setContactReason] = useState('');
+  const [contactReasonError, setContactReasonError] = useState<string | undefined>(undefined);
   const [editPhone, setEditPhone] = useState('');
   const [editAddress, setEditAddress] = useState('');
   const [newContactValue, setNewContactValue] = useState('');
@@ -116,22 +174,33 @@ export function ReceptionPatientsPage() {
       }),
   });
 
-  const patients = useMemo(() => patientsQuery.data?.items ?? [], [patientsQuery.data?.items]);
+  const rawPatients = useMemo(() => patientsQuery.data?.items ?? [], [patientsQuery.data?.items]);
+
+  // Status has no list API parameter; filter the fetched (branch-scoped) page client-side.
+  const patients = useMemo(
+    () =>
+      appliedStatusFilter
+        ? rawPatients.filter((p) => p.status === appliedStatusFilter)
+        : rawPatients,
+    [rawPatients, appliedStatusFilter],
+  );
 
   useEffect(() => {
     if (patients.length > 0 && !patients.some((p) => p.id === selectedId)) {
       setSelectedId(patients[0]!.id);
       setVerifyIdentity(false);
+      setVerifyInsurance(false);
       setVerifyDuplicate(false);
+      setVerifiedPatientId(null);
     }
   }, [patients, selectedId]);
 
   const selectedPatient: PatientProfile | null = useMemo(
-    () => patients.find((p) => p.id === selectedId) ?? null,
-    [patients, selectedId],
+    () => rawPatients.find((p) => p.id === selectedId) ?? null,
+    [rawPatients, selectedId],
   );
 
-  // Detail modal queries (only when detailOpen & selectedPatient)
+  // Detail popup queries (only when detailOpen & selectedPatient)
   const patientDetailQuery = useQuery({
     queryKey: ['reception', 'patient-detail', selectedId],
     queryFn: () => patientsApi.getPatient(selectedId!),
@@ -155,6 +224,8 @@ export function ReceptionPatientsPage() {
     queryFn: () => patientsApi.listEmergencyContacts(selectedId!),
     enabled: Boolean(detailOpen && selectedId),
   });
+
+  const detailPatient: PatientProfile | null = patientDetailQuery.data?.data ?? selectedPatient;
 
   useEffect(() => {
     const p = patientDetailQuery.data?.data ?? selectedPatient;
@@ -210,9 +281,17 @@ export function ReceptionPatientsPage() {
         address: editAddress.trim() || undefined,
       }),
     onSuccess: () => {
-      setFeedback({ tone: 'success', text: 'Đã cập nhật thông tin hồ sơ bệnh nhân.' });
+      setContactReason('');
+      setContactReasonError(undefined);
+      setDetailFeedback({ tone: 'success', text: 'Đã cập nhật thông tin liên hệ bệnh nhân.' });
       void queryClient.invalidateQueries({ queryKey: ['reception', 'patients'] });
       void queryClient.invalidateQueries({ queryKey: ['reception', 'patient-detail', selectedId] });
+    },
+    onError: (err) => {
+      setDetailFeedback({
+        tone: 'danger',
+        text: errorMessage(err, 'Không thể cập nhật liên hệ. Vui lòng thử lại.'),
+      });
     },
   });
 
@@ -225,7 +304,16 @@ export function ReceptionPatientsPage() {
       }),
     onSuccess: () => {
       setNewContactValue('');
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patient-contacts', selectedId] });
+      setDetailFeedback({ tone: 'success', text: 'Đã thêm liên hệ bổ sung.' });
+      void queryClient.invalidateQueries({
+        queryKey: ['reception', 'patient-contacts', selectedId],
+      });
+    },
+    onError: (err) => {
+      setDetailFeedback({
+        tone: 'danger',
+        text: errorMessage(err, 'Không thể thêm liên hệ. Vui lòng thử lại.'),
+      });
     },
   });
 
@@ -237,7 +325,16 @@ export function ReceptionPatientsPage() {
       }),
     onSuccess: () => {
       setNewAddressLine('');
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patient-addresses', selectedId] });
+      setDetailFeedback({ tone: 'success', text: 'Đã thêm địa chỉ.' });
+      void queryClient.invalidateQueries({
+        queryKey: ['reception', 'patient-addresses', selectedId],
+      });
+    },
+    onError: (err) => {
+      setDetailFeedback({
+        tone: 'danger',
+        text: errorMessage(err, 'Không thể thêm địa chỉ. Vui lòng thử lại.'),
+      });
     },
   });
 
@@ -251,7 +348,16 @@ export function ReceptionPatientsPage() {
     onSuccess: () => {
       setNewEmergencyName('');
       setNewEmergencyPhone('');
-      void queryClient.invalidateQueries({ queryKey: ['reception', 'patient-emergency', selectedId] });
+      setDetailFeedback({ tone: 'success', text: 'Đã thêm liên hệ khẩn cấp.' });
+      void queryClient.invalidateQueries({
+        queryKey: ['reception', 'patient-emergency', selectedId],
+      });
+    },
+    onError: (err) => {
+      setDetailFeedback({
+        tone: 'danger',
+        text: errorMessage(err, 'Không thể thêm liên hệ khẩn cấp. Vui lòng thử lại.'),
+      });
     },
   });
 
@@ -263,6 +369,54 @@ export function ReceptionPatientsPage() {
       return;
     }
     createMutation.mutate(createForm);
+  };
+
+  const handleApplyFilters = (e: FormEvent) => {
+    e.preventDefault();
+    setDebouncedQuery(searchInput.trim());
+    setAppliedStatusFilter(pendingStatusFilter);
+  };
+
+  const openCreate = () => {
+    setCreateError(null);
+    setCreateKey(generateUuid());
+    setCreateOpen(true);
+  };
+
+  const openDetail = (patient: PatientProfile) => {
+    setSelectedId(patient.id);
+    setVerifyIdentity(false);
+    setVerifyInsurance(false);
+    setVerifyDuplicate(false);
+    setVerifiedPatientId(null);
+    setDetailFeedback(null);
+    setContactReason('');
+    setContactReasonError(undefined);
+    setDetailTab('identity');
+    setDetailOpen(true);
+  };
+
+  const handleUpdateContact = () => {
+    if (!contactReason.trim()) {
+      setContactReasonError('Vui lòng nhập lý do cập nhật liên hệ để ghi audit.');
+      return;
+    }
+    setContactReasonError(undefined);
+    updatePatientMutation.mutate();
+  };
+
+  const canVerify = verifyIdentity && verifyInsurance && verifyDuplicate;
+  const isVerified = Boolean(selectedId && verifiedPatientId === selectedId && detailPatient);
+
+  const handleVerify = () => {
+    if (!canVerify || !selectedId) return;
+    setVerifiedPatientId(selectedId);
+    setDetailFeedback({
+      tone: 'success',
+      text: detailPatient
+        ? `Đã xác minh hồ sơ bệnh nhân ${detailPatient.patientCode}.`
+        : 'Đã xác minh hồ sơ bệnh nhân.',
+    });
   };
 
   const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
@@ -278,7 +432,11 @@ export function ReceptionPatientsPage() {
     </div>
   );
 
-  const canCheckin = Boolean(selectedPatient && verifyIdentity && verifyDuplicate);
+  const isForbidden = patientsQuery.error instanceof ApiError && patientsQuery.error.status === 403;
+
+  const detailTitle = detailPatient
+    ? `Chi tiết hồ sơ bệnh nhân · ${detailPatient.patientCode}`
+    : 'Chi tiết hồ sơ bệnh nhân';
 
   return (
     <StaffShell
@@ -291,7 +449,7 @@ export function ReceptionPatientsPage() {
     >
       <PageHeader
         title="Tra cứu và tạo hồ sơ bệnh nhân"
-        subtitle="Tìm bệnh nhân trong phạm vi cơ sở được phân công (Chi nhánh Đà Nẵng)"
+        subtitle="Tìm bệnh nhân trong phạm vi cơ sở được phân công (BRANCH)"
         breadcrumbs={[
           { label: 'Tiếp nhận', href: '/reception/queue' },
           { label: 'Tra cứu bệnh nhân' },
@@ -306,213 +464,155 @@ export function ReceptionPatientsPage() {
 
       <section className="patient-panel reception-search-card" aria-label="Tìm kiếm bệnh nhân">
         <h2 className="patient-panel__title">Tìm kiếm bệnh nhân</h2>
-        <div className="reception-search-bar">
-          <div className="reception-search-bar__input">
+        <form
+          data-testid="reception-patients-filter-bar"
+          className="reception-patients-filter"
+          onSubmit={handleApplyFilters}
+        >
+          <FormField label="Tìm theo tên, SĐT hoặc email" id="reception-patients-search">
             <Input
+              id="reception-patients-search"
               aria-label="Tìm kiếm bệnh nhân"
-              placeholder="Nhập mã bệnh nhân, họ tên, số điện thoại..."
+              placeholder="Tìm theo tên, SĐT, email hoặc mã bệnh nhân..."
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
-          </div>
-          <div className="reception-search-bar__actions">
-            <Button type="button" onClick={() => setDebouncedQuery(searchInput.trim())}>
-              Tìm kiếm
+          </FormField>
+          <FormField label="Trạng thái / phạm vi" id="reception-patients-status-filter">
+            <Select
+              id="reception-patients-status-filter"
+              value={pendingStatusFilter}
+              onChange={(e) => setPendingStatusFilter(e.target.value as StatusFilter)}
+              options={[
+                { value: '', label: 'Tất cả trạng thái · Chi nhánh được phân công' },
+                { value: 'ACTIVE', label: 'Đang hoạt động · Chi nhánh được phân công' },
+                { value: 'INACTIVE', label: 'Ngưng hoạt động · Chi nhánh được phân công' },
+              ]}
+            />
+          </FormField>
+          <div className="reception-patients-filter__actions">
+            <Button type="submit">Áp dụng</Button>
+            <Button type="button" variant="outline" onClick={openCreate}>
+              Tạo mới
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setCreateError(null);
-                setCreateKey(generateUuid());
-                setCreateOpen(true);
-              }}
-            >
-              + Tạo hồ sơ
-            </Button>
           </div>
-        </div>
+        </form>
+        <p className="patient-panel__meta">
+          Kết quả giới hạn trong phạm vi chi nhánh được phân công.
+        </p>
       </section>
 
-      {patientsQuery.isError && (
-        <ErrorState
-          title="Không thể tải danh sách bệnh nhân"
-          description={patientsQuery.error instanceof Error ? patientsQuery.error.message : undefined}
-          onRetry={() => void patientsQuery.refetch()}
+      {isForbidden ? (
+        <ForbiddenState
+          title="Không có quyền tra cứu bệnh nhân"
+          description="Tài khoản hiện tại không được phép tra cứu hồ sơ bệnh nhân trong phạm vi cơ sở này."
+          action={
+            <Button type="button" variant="outline" onClick={() => void patientsQuery.refetch()}>
+              Thử lại
+            </Button>
+          }
         />
+      ) : (
+        patientsQuery.isError && (
+          <ErrorState
+            title="Không thể tải danh sách bệnh nhân"
+            description={
+              patientsQuery.error instanceof Error ? patientsQuery.error.message : undefined
+            }
+            onRetry={() => void patientsQuery.refetch()}
+          />
+        )
       )}
 
-      <div className="appointments-split">
-        <section className="patient-panel" aria-label="Danh sách kết quả bệnh nhân">
-          {patientsQuery.isLoading && <Skeleton height="220px" />}
+      <section
+        className="patient-panel reception-patients-table-panel"
+        aria-label="Danh sách bệnh nhân"
+      >
+        {patientsQuery.isLoading && <Skeleton height="220px" />}
 
-          {patientsQuery.isSuccess && patients.length === 0 && (
-            <EmptyState
-              title="Không tìm thấy bệnh nhân phù hợp"
-              description="Thử tìm theo mã bệnh nhân, họ tên hoặc số điện thoại khác, hoặc nhấn Tạo hồ sơ cho bệnh nhân walk-in."
-            />
-          )}
+        {patientsQuery.isSuccess && patients.length === 0 && (
+          <EmptyState
+            title="Không tìm thấy bệnh nhân phù hợp"
+            description="Thử tìm theo tên, SĐT, email hoặc mã bệnh nhân khác, hoặc nhấn Tạo mới cho bệnh nhân walk-in."
+          />
+        )}
 
-          {patients.length > 0 && (
-            <>
-              <div className="history-table-wrap">
-                <table className="history-table">
-                  <thead>
-                    <tr>
-                      <th>Bệnh nhân</th>
-                      <th>Mã bệnh nhân</th>
-                      <th>Ngày sinh</th>
-                      <th>Số điện thoại</th>
-                      <th>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {patients.map((patient) => {
-                      const isSelected = patient.id === selectedId;
-                      return (
-                        <tr
-                          key={patient.id}
-                          className={isSelected ? 'reception-row--selected' : undefined}
-                        >
-                          <td>
-                            <div className="reception-patient-cell">
-                              <span className="reception-avatar">{getInitials(patient.fullName)}</span>
+        {patients.length > 0 && (
+          <>
+            <div className="history-table-wrap">
+              <table className="history-table" data-testid="reception-patients-table">
+                <thead>
+                  <tr>
+                    <th>Tên / đối tượng</th>
+                    <th>Loại</th>
+                    <th>Thời gian</th>
+                    <th>Trạng thái</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {patients.map((patient) => {
+                    const chip = patientStatusChip(patient);
+                    return (
+                      <tr key={patient.id}>
+                        <td>
+                          <div className="reception-patient-cell">
+                            <span className="reception-avatar">
+                              {getInitials(patient.fullName)}
+                            </span>
+                            <span>
                               <strong>{highlightMatch(patient.fullName, debouncedQuery)}</strong>
-                            </div>
-                          </td>
-                          <td>{highlightMatch(patient.patientCode, debouncedQuery)}</td>
-                          <td>{formatDateVi(patient.dateOfBirth)}</td>
-                          <td>{highlightMatch(patient.phone ?? '—', debouncedQuery)}</td>
-                          <td>
-                            {isSelected ? (
-                              <StatusBadge label="Đã chọn" tone="info" />
-                            ) : (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => {
-                                  setSelectedId(patient.id);
-                                  setVerifyIdentity(false);
-                                  setVerifyDuplicate(false);
-                                }}
-                              >
-                                Chọn
-                              </Button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <p className="reception-table-footer">
-                Hiển thị <strong>{patients.length}</strong> kết quả phù hợp trong phạm vi chi nhánh
-              </p>
-            </>
-          )}
-        </section>
-
-        <aside className="patient-panel" aria-label="Xác minh hồ sơ">
-          <h2 className="patient-panel__title">Xác minh hồ sơ</h2>
-
-          {!selectedPatient ? (
-            <EmptyState
-              title="Chưa chọn bệnh nhân"
-              description="Chọn một bệnh nhân từ danh sách bên trái để đối chiếu thông tin."
-            />
-          ) : (
-            <div className="reception-verify-body">
-              <div className="reception-verify-header">
-                <span className="reception-avatar reception-avatar--lg">
-                  {getInitials(selectedPatient.fullName)}
-                </span>
-                <div>
-                  <div className="reception-verify-header__name">{selectedPatient.fullName}</div>
-                  <StatusBadge label="Đã chọn" tone="success" />
-                </div>
-              </div>
-
-              <div className="appointments-detail-meta">
-                <div className="reception-kv">
-                  <span>Mã bệnh nhân</span>
-                  <strong>{selectedPatient.patientCode}</strong>
-                </div>
-                <div className="reception-kv">
-                  <span>Ngày sinh</span>
-                  <strong>{formatDateVi(selectedPatient.dateOfBirth)}</strong>
-                </div>
-                <div className="reception-kv">
-                  <span>Số điện thoại</span>
-                  <strong>{selectedPatient.phone ?? '—'}</strong>
-                </div>
-                <div className="reception-kv">
-                  <span>Cơ sở xử lý</span>
-                  <strong>Đà Nẵng</strong>
-                </div>
-              </div>
-
-              <div className="reception-checklist">
-                <div className="notifications-pref-heading">Checklist xác minh</div>
-                <label className="reception-check-item">
-                  <input
-                    type="checkbox"
-                    checked={verifyIdentity}
-                    onChange={(e) => setVerifyIdentity(e.target.checked)}
-                  />
-                  <span>Đối chiếu thông tin (Họ tên, ngày sinh, CCCD)</span>
-                </label>
-                <label className="reception-check-item">
-                  <input
-                    type="checkbox"
-                    checked={verifyDuplicate}
-                    onChange={(e) => setVerifyDuplicate(e.target.checked)}
-                  />
-                  <span>Kiểm tra trùng lặp hồ sơ chi nhánh</span>
-                </label>
-              </div>
-
-              <div className="reception-verify-actions">
-                <Button type="button" onClick={() => setDetailOpen(true)}>
-                  Mở hồ sơ
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!canCheckin}
-                  onClick={() =>
-                    navigate('/reception/book', { state: { patient: selectedPatient } })
-                  }
-                >
-                  Đặt lịch tại quầy
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!canCheckin}
-                  onClick={() => navigate(`/reception/queue?patientId=${selectedPatient.id}`)}
-                >
-                  Tiếp nhận vào hàng đợi khám
-                </Button>
-              </div>
+                              <span className="reception-patients-cell-sub">
+                                {maskContact(patient.phone)} · {patient.patientCode}
+                              </span>
+                            </span>
+                          </div>
+                        </td>
+                        <td>{patientTypeLabel(patient)}</td>
+                        <td>{formatDateVi(patient.dateOfBirth)}</td>
+                        <td>
+                          <StatusBadge label={chip.label} tone={chip.tone} />
+                        </td>
+                        <td>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openDetail(patient)}
+                          >
+                            Chi tiết
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
-        </aside>
-      </div>
+            <p className="reception-table-footer">
+              Hiển thị <strong>{patients.length}</strong> kết quả phù hợp trong phạm vi chi nhánh
+            </p>
+          </>
+        )}
+      </section>
 
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="Tạo hồ sơ bệnh nhân walk-in"
       >
-        <form onSubmit={handleCreateSubmit} className="reception-modal-form">
+        <form
+          onSubmit={handleCreateSubmit}
+          className="reception-modal-form"
+          data-testid="reception-create-patient-form"
+        >
           {createError && <Alert tone="danger">{createError}</Alert>}
 
           {duplicateMatches.length > 0 && (
             <Alert tone="warning">
               Cảnh báo trùng hồ sơ: Phát hiện hồ sơ tương đồng ({duplicateMatches[0]!.fullName} —{' '}
-              {duplicateMatches[0]!.patientCode}, SĐT {duplicateMatches[0]!.phone ?? '—'}). Vui lòng kiểm tra trước khi tạo mới.
+              {duplicateMatches[0]!.patientCode}, SĐT {duplicateMatches[0]!.phone ?? '—'}). Vui lòng
+              kiểm tra trước khi tạo mới.
             </Alert>
           )}
 
@@ -581,113 +681,387 @@ export function ReceptionPatientsPage() {
         </form>
       </Modal>
 
-      <Modal
+      <TabbedDetailModal
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
-        title={`Hồ sơ bệnh nhân ${selectedPatient?.patientCode ?? ''}`}
+        title={detailTitle}
+        tabs={[
+          { id: 'identity', label: 'Danh tính & BHYT' },
+          { id: 'contact', label: 'Liên hệ & địa chỉ' },
+          { id: 'verify', label: 'Xác minh hồ sơ' },
+        ]}
+        activeTabId={detailTab}
+        onTabChange={(id) => setDetailTab(id as DetailTab)}
+        tabListLabel="Chi tiết hồ sơ bệnh nhân"
+        feedback={detailFeedback}
       >
-        <div className="reception-modal-form">
-          <FormField label="Số điện thoại" id="edit-patient-phone">
-            <Input
-              id="edit-patient-phone"
-              value={editPhone}
-              onChange={(e) => setEditPhone(e.target.value)}
-            />
-          </FormField>
-          <FormField label="Địa chỉ" id="edit-patient-address">
-            <Input
-              id="edit-patient-address"
-              value={editAddress}
-              onChange={(e) => setEditAddress(e.target.value)}
-            />
-          </FormField>
-          <Button
-            type="button"
-            size="sm"
-            disabled={updatePatientMutation.isPending}
-            onClick={() => updatePatientMutation.mutate()}
-          >
-            Lưu thông tin cơ bản
-          </Button>
+        <div data-testid="reception-patient-detail">
+          {detailTab === 'identity' && (
+            <>
+              {patientDetailQuery.isLoading && !detailPatient ? (
+                <Skeleton height="160px" />
+              ) : !detailPatient ? (
+                <EmptyState
+                  title="Chưa chọn bệnh nhân"
+                  description="Chọn Chi tiết ở một dòng trong bảng bệnh nhân để xem hồ sơ."
+                />
+              ) : (
+                <div className="reception-patients-detail">
+                  {patientDetailQuery.isError && (
+                    <Alert tone="danger">
+                      Không thể tải chi tiết mới nhất của bệnh nhân.{' '}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void patientDetailQuery.refetch()}
+                      >
+                        Thử lại
+                      </Button>
+                    </Alert>
+                  )}
+                  <section aria-label="Danh tính bệnh nhân">
+                    <h3 className="reception-patients-section__title">Danh tính bệnh nhân</h3>
+                    <DetailInfoGrid
+                      ariaLabel="Danh tính bệnh nhân"
+                      items={[
+                        { key: 'code', label: 'Mã bệnh nhân', value: detailPatient.patientCode },
+                        { key: 'name', label: 'Họ và tên', value: detailPatient.fullName },
+                        {
+                          key: 'dob',
+                          label: 'Ngày sinh',
+                          value: formatDateVi(detailPatient.dateOfBirth),
+                        },
+                        {
+                          key: 'gender',
+                          label: 'Giới tính',
+                          value: genderLabel(detailPatient.gender),
+                        },
+                        {
+                          key: 'type',
+                          label: 'Loại hồ sơ',
+                          value: patientTypeLabel(detailPatient),
+                        },
+                        {
+                          key: 'status',
+                          label: 'Trạng thái',
+                          value: (
+                            <StatusBadge
+                              label={patientStatusChip(detailPatient).label}
+                              tone={patientStatusChip(detailPatient).tone}
+                            />
+                          ),
+                        },
+                      ]}
+                    />
+                  </section>
+                  <section aria-label="BHYT và giấy tờ danh tính">
+                    <h3 className="reception-patients-section__title">BHYT / giấy tờ danh tính</h3>
+                    <DetailInfoGrid
+                      ariaLabel="BHYT và giấy tờ danh tính"
+                      items={[
+                        {
+                          key: 'bhyt',
+                          label: 'BHYT / danh tính',
+                          value: 'Chưa ghi nhận số BHYT/CCCD trong hồ sơ',
+                          hint: 'Đối chiếu trực tiếp CCCD và thẻ BHYT tại quầy khi xác minh — hồ sơ hiện tại không lưu số giấy tờ này.',
+                        },
+                        {
+                          key: 'identity-check',
+                          label: 'Đối chiếu danh tính',
+                          value: verifyIdentity ? (
+                            <StatusBadge label="Đã đối chiếu" tone="success" />
+                          ) : (
+                            <StatusBadge label="Chưa đối chiếu" tone="warning" />
+                          ),
+                        },
+                        {
+                          key: 'scope',
+                          label: 'Phạm vi xử lý',
+                          value: 'Chi nhánh được phân công',
+                        },
+                        {
+                          key: 'verify-state',
+                          label: 'Trạng thái xác minh',
+                          value: isVerified ? (
+                            <StatusBadge label="Đã xác minh" tone="success" />
+                          ) : (
+                            <StatusBadge label="Chưa xác minh" tone="warning" />
+                          ),
+                        },
+                      ]}
+                    />
+                  </section>
+                </div>
+              )}
+            </>
+          )}
 
-          <hr className="notifications-pref-divider" />
+          {detailTab === 'contact' && (
+            <div className="reception-patients-detail">
+              <section aria-label="Cập nhật liên hệ">
+                <h3 className="reception-patients-section__title">Cập nhật liên hệ</h3>
+                <FormField label="Số điện thoại" id="edit-patient-phone">
+                  <Input
+                    id="edit-patient-phone"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                  />
+                </FormField>
+                <FormField label="Địa chỉ" id="edit-patient-address">
+                  <Input
+                    id="edit-patient-address"
+                    value={editAddress}
+                    onChange={(e) => setEditAddress(e.target.value)}
+                  />
+                </FormField>
+                <AuditReasonField
+                  id="patient-contact-update-reason"
+                  label="Lý do cập nhật liên hệ"
+                  value={contactReason}
+                  onChange={(value) => {
+                    setContactReason(value);
+                    setContactReasonError(undefined);
+                  }}
+                  error={contactReasonError}
+                  placeholder="Ví dụ: bệnh nhân xác nhận số điện thoại mới tại quầy"
+                />
+                <div className="reception-patients-popup-actions reception-patients-popup-actions--start">
+                  <Button
+                    type="button"
+                    loading={updatePatientMutation.isPending}
+                    onClick={handleUpdateContact}
+                  >
+                    Cập nhật liên hệ
+                  </Button>
+                </div>
+              </section>
 
-          <div>
-            <h4 className="history-subcard__title">
-              Liên hệ ({contactsQuery.data?.items.length ?? 0})
-            </h4>
-            <div className="reception-inline-add">
-              <Input
-                placeholder="Thêm số điện thoại liên hệ..."
-                value={newContactValue}
-                onChange={(e) => setNewContactValue(e.target.value)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!newContactValue.trim() || addContactMutation.isPending}
-                onClick={() => addContactMutation.mutate()}
-              >
-                Thêm
-              </Button>
+              <hr className="notifications-pref-divider" />
+
+              <section aria-label="Liên hệ bổ sung">
+                <h3 className="reception-patients-section__title">
+                  Liên hệ ({contactsQuery.data?.items.length ?? 0})
+                </h3>
+                {contactsQuery.isLoading ? (
+                  <Skeleton height="64px" />
+                ) : contactsQuery.isError ? (
+                  <Alert tone="danger">
+                    Không thể tải danh sách liên hệ.{' '}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void contactsQuery.refetch()}
+                    >
+                      Thử lại
+                    </Button>
+                  </Alert>
+                ) : contactsQuery.data && contactsQuery.data.items.length > 0 ? (
+                  <ul className="reception-patients-contact-list">
+                    {contactsQuery.data.items.map((contact) => (
+                      <li key={contact.id}>
+                        {contact.value}
+                        {contact.label ? ` (${contact.label})` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="reception-patients-section__empty">Chưa có liên hệ bổ sung.</p>
+                )}
+                <div className="reception-inline-add">
+                  <Input
+                    placeholder="Thêm số điện thoại liên hệ..."
+                    value={newContactValue}
+                    onChange={(e) => setNewContactValue(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!newContactValue.trim() || addContactMutation.isPending}
+                    onClick={() => addContactMutation.mutate()}
+                  >
+                    Thêm
+                  </Button>
+                </div>
+              </section>
+
+              <section aria-label="Địa chỉ">
+                <h3 className="reception-patients-section__title">
+                  Địa chỉ ({addressesQuery.data?.items.length ?? 0})
+                </h3>
+                {addressesQuery.isLoading ? (
+                  <Skeleton height="64px" />
+                ) : addressesQuery.isError ? (
+                  <Alert tone="danger">
+                    Không thể tải danh sách địa chỉ.{' '}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void addressesQuery.refetch()}
+                    >
+                      Thử lại
+                    </Button>
+                  </Alert>
+                ) : addressesQuery.data && addressesQuery.data.items.length > 0 ? (
+                  <ul className="reception-patients-contact-list">
+                    {addressesQuery.data.items.map((address) => (
+                      <li key={address.id}>
+                        {[address.line1, address.ward, address.district, address.city]
+                          .filter(Boolean)
+                          .join(', ')}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="reception-patients-section__empty">Chưa có địa chỉ bổ sung.</p>
+                )}
+                <div className="reception-inline-add">
+                  <Input
+                    placeholder="Thêm địa chỉ..."
+                    value={newAddressLine}
+                    onChange={(e) => setNewAddressLine(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!newAddressLine.trim() || addAddressMutation.isPending}
+                    onClick={() => addAddressMutation.mutate()}
+                  >
+                    Thêm
+                  </Button>
+                </div>
+              </section>
+
+              <section aria-label="Liên hệ khẩn cấp">
+                <h3 className="reception-patients-section__title">
+                  Liên hệ khẩn cấp ({emergencyQuery.data?.items.length ?? 0})
+                </h3>
+                {emergencyQuery.isLoading ? (
+                  <Skeleton height="64px" />
+                ) : emergencyQuery.isError ? (
+                  <Alert tone="danger">
+                    Không thể tải danh sách liên hệ khẩn cấp.{' '}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void emergencyQuery.refetch()}
+                    >
+                      Thử lại
+                    </Button>
+                  </Alert>
+                ) : emergencyQuery.data && emergencyQuery.data.items.length > 0 ? (
+                  <ul className="reception-patients-contact-list">
+                    {emergencyQuery.data.items.map((contact) => (
+                      <li key={contact.id}>
+                        {contact.fullName} — {contact.relationship}: {contact.phone}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="reception-patients-section__empty">
+                    Chưa có liên hệ khẩn cấp trong hồ sơ.
+                  </p>
+                )}
+                <div className="reception-inline-add">
+                  <Input
+                    placeholder="Họ tên người thân"
+                    value={newEmergencyName}
+                    onChange={(e) => setNewEmergencyName(e.target.value)}
+                  />
+                  <Input
+                    placeholder="SĐT người thân"
+                    value={newEmergencyPhone}
+                    onChange={(e) => setNewEmergencyPhone(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      !newEmergencyName.trim() ||
+                      !newEmergencyPhone.trim() ||
+                      addEmergencyMutation.isPending
+                    }
+                    onClick={() => addEmergencyMutation.mutate()}
+                  >
+                    Thêm
+                  </Button>
+                </div>
+              </section>
             </div>
-          </div>
+          )}
 
-          <div>
-            <h4 className="history-subcard__title">
-              Địa chỉ ({addressesQuery.data?.items.length ?? 0})
-            </h4>
-            <div className="reception-inline-add">
-              <Input
-                placeholder="Thêm địa chỉ..."
-                value={newAddressLine}
-                onChange={(e) => setNewAddressLine(e.target.value)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!newAddressLine.trim() || addAddressMutation.isPending}
-                onClick={() => addAddressMutation.mutate()}
-              >
-                Thêm
-              </Button>
+          {detailTab === 'verify' && (
+            <div className="reception-patients-detail">
+              <section aria-label="Checklist đối chiếu danh tính">
+                <h3 className="reception-patients-section__title">Checklist đối chiếu danh tính</h3>
+                <div className="reception-checklist reception-patients-checklist">
+                  <label className="reception-check-item">
+                    <input
+                      type="checkbox"
+                      checked={verifyIdentity}
+                      onChange={(e) => setVerifyIdentity(e.target.checked)}
+                    />
+                    <span>Đối chiếu thông tin (Họ tên, ngày sinh, CCCD)</span>
+                  </label>
+                  <label className="reception-check-item">
+                    <input
+                      type="checkbox"
+                      checked={verifyInsurance}
+                      onChange={(e) => setVerifyInsurance(e.target.checked)}
+                    />
+                    <span>Đã kiểm tra thẻ BHYT tại quầy (nếu bệnh nhân có BHYT)</span>
+                  </label>
+                  <label className="reception-check-item">
+                    <input
+                      type="checkbox"
+                      checked={verifyDuplicate}
+                      onChange={(e) => setVerifyDuplicate(e.target.checked)}
+                    />
+                    <span>Kiểm tra trùng lặp hồ sơ chi nhánh</span>
+                  </label>
+                </div>
+                <p className="patient-panel__meta">
+                  {isVerified
+                    ? 'Hồ sơ đã được xác minh cho bệnh nhân này.'
+                    : 'Đánh dấu đủ checklist rồi bấm Xác minh hồ sơ để mở đặt lịch và tiếp nhận vào hàng đợi khám.'}
+                </p>
+                <div className="reception-patients-popup-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!isVerified}
+                    onClick={() =>
+                      detailPatient &&
+                      navigate('/reception/book', { state: { patient: detailPatient } })
+                    }
+                  >
+                    Đặt lịch tại quầy
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!isVerified}
+                    onClick={() =>
+                      detailPatient && navigate(`/reception/queue?patientId=${detailPatient.id}`)
+                    }
+                  >
+                    Tiếp nhận vào hàng đợi khám
+                  </Button>
+                  <Button type="button" disabled={!canVerify || isVerified} onClick={handleVerify}>
+                    Xác minh hồ sơ
+                  </Button>
+                </div>
+              </section>
             </div>
-          </div>
-
-          <div>
-            <h4 className="history-subcard__title">
-              Liên hệ khẩn cấp ({emergencyQuery.data?.items.length ?? 0})
-            </h4>
-            <div className="reception-inline-add">
-              <Input
-                placeholder="Họ tên người thân"
-                value={newEmergencyName}
-                onChange={(e) => setNewEmergencyName(e.target.value)}
-              />
-              <Input
-                placeholder="SĐT người thân"
-                value={newEmergencyPhone}
-                onChange={(e) => setNewEmergencyPhone(e.target.value)}
-              />
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={
-                  !newEmergencyName.trim() ||
-                  !newEmergencyPhone.trim() ||
-                  addEmergencyMutation.isPending
-                }
-                onClick={() => addEmergencyMutation.mutate()}
-              >
-                Thêm
-              </Button>
-            </div>
-          </div>
+          )}
         </div>
-      </Modal>
+      </TabbedDetailModal>
     </StaffShell>
   );
 }
