@@ -101,6 +101,7 @@ export function AdminSchedulesPage() {
 
   // Work shift form
   const [shiftCode, setShiftCode] = useState('');
+  const [shiftBranchId, setShiftBranchId] = useState('');
   const [shiftName, setShiftName] = useState('');
   const [shiftStart, setShiftStart] = useState('07:30:00');
   const [shiftEnd, setShiftEnd] = useState('11:30:00');
@@ -367,12 +368,13 @@ export function AdminSchedulesPage() {
 
   const createShiftMutation = useMutation({
     mutationFn: async () => {
-      if (!shiftCode.trim() || !shiftName.trim() || !effectiveBranchId) {
+      const branchId = shiftBranchId || effectiveBranchId;
+      if (!shiftCode.trim() || !shiftName.trim() || !branchId) {
         throw new Error('Vui lòng nhập mã ca, tên ca và chọn cơ sở.');
       }
       return providerApi.createWorkShift(
         {
-          branchId: effectiveBranchId,
+          branchId,
           shiftCode: shiftCode.trim(),
           shiftName: shiftName.trim(),
           startsAtTime: shiftStart,
@@ -382,10 +384,11 @@ export function AdminSchedulesPage() {
         generateUuid(),
       );
     },
-    onSuccess: async () => {
+    onSuccess: async (res) => {
       setShiftFormOpen(false);
       setShiftCode('');
       setShiftName('');
+      if (res.data.branchId) setFilterBranchId(res.data.branchId);
       setFeedback({ tone: 'success', text: 'Đã tạo ca làm việc mới.' });
       await invalidateAll();
     },
@@ -820,7 +823,14 @@ export function AdminSchedulesPage() {
               {activeTab === 'shifts' ? (
                 <div className="patient-stack">
                   <div className="schedule-add-row">
-                    <Button type="button" variant="primary" onClick={() => setShiftFormOpen(true)}>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      onClick={() => {
+                        setShiftBranchId(filterBranchId || branches[0]?.id || '');
+                        setShiftFormOpen(true);
+                      }}
+                    >
                       + Thêm ca làm việc
                     </Button>
                   </div>
@@ -1154,6 +1164,23 @@ export function AdminSchedulesPage() {
         title="Thêm ca làm việc"
       >
                   <div className="patient-filters">
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="shift-branch-select">
+                        Cơ sở
+                      </label>
+                      <select
+                        id="shift-branch-select"
+                        className="ui-input"
+                        value={shiftBranchId || effectiveBranchId}
+                        onChange={(e) => setShiftBranchId(e.target.value)}
+                      >
+                        {branches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} ({b.code})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     <div className="ui-field">
                       <label className="ui-field__label" htmlFor="shift-code-input">
                         Mã ca
