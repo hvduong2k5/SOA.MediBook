@@ -131,7 +131,7 @@ describe('DoctorAssignedQueuePage (#69)', () => {
     expect(encounterBody).toMatchObject({
       queueTicketId: QUEUE_BOARD_TICKET_A010_ID,
     });
-    expect(typeof (encounterBody as { patientId?: unknown }).patientId).toBe('string');
+    expect(encounterBody?.['patientId']).toBeTypeOf('string');
   });
 
   it('hoàn tất gọi đúng complete và chip trạng thái về AVAILABLE', async () => {
