@@ -20,6 +20,7 @@ import {
   ErrorState,
   FormField,
   Input,
+  Modal,
   PageHeader,
   RealtimeConnectionBadge,
   Select,
@@ -152,6 +153,10 @@ export function DoctorSchedulesPage() {
     tone: 'success' | 'danger';
     text: string;
   } | null>(null);
+
+  // Popup state: schedule form (create/edit) and create-leave form
+  const [scheduleFormOpen, setScheduleFormOpen] = useState(false);
+  const [leaveFormOpen, setLeaveFormOpen] = useState(false);
 
   const doctorsQuery = useQuery({
     queryKey: ['provider-schedules', 'doctors', branchId],
@@ -349,6 +354,7 @@ export function DoctorSchedulesPage() {
       setFormError(null);
       setFormSuccess('Đã cập nhật lịch làm việc.');
       setEditingSchedule(res.data);
+      setScheduleFormOpen(false);
       invalidateAll();
     },
     onError: (err) => {
@@ -365,6 +371,7 @@ export function DoctorSchedulesPage() {
       if (editingSchedule?.scheduleId === res.data.scheduleId) {
         setEditingSchedule(res.data);
       }
+      setScheduleFormOpen(false);
       invalidateAll();
     },
     onError: (err) => {
@@ -382,6 +389,7 @@ export function DoctorSchedulesPage() {
       setChangeReason('');
       setCancelError(null);
       setEditingSchedule(null);
+      setScheduleFormOpen(false);
       setFormError(null);
       setFormSuccess('Đã huỷ lịch làm việc.');
       invalidateAll();
@@ -407,6 +415,7 @@ export function DoctorSchedulesPage() {
       setLeaveReason('');
       setLeaveIdempKey(generateUuid());
       setLeaveFeedback({ tone: 'success', text: 'Đã gửi đơn nghỉ phép (Chờ duyệt).' });
+      setLeaveFormOpen(false);
       invalidateAll();
     },
     onError: (err) => {
@@ -450,6 +459,7 @@ export function DoctorSchedulesPage() {
     setChangeReason('');
     setFormError(null);
     setFormSuccess(null);
+    setScheduleFormOpen(true);
   };
 
   const resetToCreateMode = () => {
@@ -488,10 +498,7 @@ export function DoctorSchedulesPage() {
     setIdempotencyKey(generateUuid());
     setFormError(null);
     setFormSuccess(null);
-    document
-      .getElementById('schedule-form')
-      ?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
-    document.getElementById('schedule-shift')?.focus();
+    setScheduleFormOpen(true);
   };
 
   const openCancelSchedule = () => {
@@ -555,6 +562,7 @@ export function DoctorSchedulesPage() {
         key: idempotencyKey,
       });
       setFormSuccess('Đã lưu nháp lịch làm việc.');
+      setScheduleFormOpen(false);
     } catch {
       // handled in onError
     }
@@ -870,6 +878,39 @@ export function DoctorSchedulesPage() {
       {/* Lưới lịch tuần (trái) + panel phải: biểu mẫu ca và nghỉ phép */}
       <div className="doctor-schedules-layout">
         <section className="patient-panel" aria-label="Lưới lịch tuần">
+          <div className="doctor-schedules-toolbar">
+            {canManageSchedule(effectiveDoctorId) && (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  resetToCreateMode();
+                  setScheduleFormOpen(true);
+                }}
+              >
+                + Thêm ca làm việc
+              </Button>
+            )}
+            {canCreateLeave && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setLeaveFeedback(null);
+                  setLeaveFormOpen(true);
+                }}
+              >
+                + Tạo đơn nghỉ phép
+              </Button>
+            )}
+          </div>
+
+          {formSuccess && !scheduleFormOpen && (
+            <div className="auth-card__alert">
+              <Alert tone="success">{formSuccess}</Alert>
+            </div>
+          )}
+
           {schedulesQuery.isLoading && <Skeleton height="200px" />}
 
           {schedulesQuery.isError && (
@@ -918,19 +959,20 @@ export function DoctorSchedulesPage() {
       <aside className="doctor-schedules-side">
         {/* Form tạo / sửa ca làm việc */}
         {canManageSchedule(editingSchedule?.doctorId ?? effectiveDoctorId) && (
-          <section
-            className="patient-panel"
-            data-testid="schedule-form"
-            aria-label="Biểu mẫu ca / lịch"
+          <Modal
+            open={scheduleFormOpen}
+            onClose={() => setScheduleFormOpen(false)}
+            title={editingSchedule ? 'Biểu mẫu ca / lịch' : 'Thêm ca làm việc'}
+            className="ui-modal--wide"
           >
-            <div className="reception-section-head">
-              <h2 className="patient-panel__title">Biểu mẫu ca / lịch</h2>
-              {editingSchedule && (
+          <div data-testid="schedule-form" aria-label="Biểu mẫu ca / lịch">
+            {editingSchedule && (
+              <div className="reception-section-head">
                 <Button type="button" size="sm" variant="ghost" onClick={resetToCreateMode}>
                   + Tạo ca mới
                 </Button>
-              )}
-            </div>
+              </div>
+            )}
 
             {editingSchedule && (
               <p className="patient-panel__meta">
@@ -1082,7 +1124,8 @@ export function DoctorSchedulesPage() {
                 )}
               </div>
             </div>
-          </section>
+          </div>
+          </Modal>
         )}
 
         {/* Quản lý nghỉ phép */}
@@ -1096,6 +1139,17 @@ export function DoctorSchedulesPage() {
           )}
 
           {canCreateLeave && (
+            <Modal
+              open={leaveFormOpen}
+              onClose={() => setLeaveFormOpen(false)}
+              title="Tạo đơn nghỉ phép"
+            >
+              <div className="patient-stack">
+                {leaveFeedback?.tone === 'danger' && (
+                  <div className="auth-card__alert">
+                    <Alert tone="danger">{leaveFeedback.text}</Alert>
+                  </div>
+                )}
             <form className="reception-walkin-form" onSubmit={handleLeaveSubmit}>
               <FormField id="leave-from" label="Từ ngày" required>
                 <Input
@@ -1122,11 +1176,20 @@ export function DoctorSchedulesPage() {
                 />
               </FormField>
               <div className="reception-verify-actions">
-                <Button type="submit" disabled={createLeaveMutation.isPending}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setLeaveFormOpen(false)}
+                >
+                  Đóng
+                </Button>
+                <Button type="submit" loading={createLeaveMutation.isPending}>
                   Gửi đơn nghỉ phép
                 </Button>
               </div>
             </form>
+              </div>
+            </Modal>
           )}
 
           <h3 className="doctor-schedules-leave-list-title">Đơn nghỉ phép hiện tại</h3>
