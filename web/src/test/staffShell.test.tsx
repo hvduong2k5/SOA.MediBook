@@ -17,7 +17,7 @@ const receptionist: CurrentUser = {
   fullName: 'Nguyễn Thu An',
   roles: ['RECEPTIONIST'],
   permissions: [],
-  branchId: 'b1',
+  branchId: '20000000-0000-4000-8000-000000000001',
 };
 
 function renderShell(user: CurrentUser, path = '/reception/patients', onLogout = vi.fn()) {
@@ -52,12 +52,14 @@ function StaffShellHarness() {
 }
 
 describe('StaffShell — mockup quầy tiếp đón', () => {
-  it('hiện brand, tiêu đề trang, pill cơ sở và 6 mục nav lễ tân với Audit đã bật link', () => {
+  it('hiện brand, tiêu đề trang, pill cơ sở và 6 mục nav lễ tân với Audit đã bật link', async () => {
     renderShell(receptionist);
     expect(screen.getByText('MediBook')).toBeInTheDocument();
     expect(screen.getByText('Menu chính')).toBeInTheDocument();
     expect(screen.getByText('Tra cứu bệnh nhân')).toBeInTheDocument();
-    expect(screen.getByText(/Cơ sở:/)).toHaveTextContent('Đà Nẵng');
+    expect(await screen.findByText(/Cơ sở:/)).toHaveTextContent(
+      'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    );
 
     const nav = screen.getByRole('navigation', { name: 'Menu chính' });
     expect(within(nav).getAllByRole('link')).toHaveLength(6);
@@ -112,6 +114,8 @@ describe('StaffShell — mockup quầy tiếp đón', () => {
       'aria-current',
       'page',
     );
+    // Chip cơ sở trên header chỉ dành cho Lễ tân — bác sĩ không hiện.
+    expect(screen.queryByText(/Cơ sở:/)).not.toBeInTheDocument();
   });
 
   it('tên dài chỉ lấy 2 chữ cái đầu/cuối, user rỗng thì ẩn avatar', () => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { catalogApi } from '@/api/endpoints/catalog';
 import type { CurrentUser } from '@/api/types';
 import type { NavItem } from '@/components/shell/PageHeader/PageHeader';
 import './StaffShell.css';
@@ -194,7 +195,7 @@ export function StaffShell({
   roleLabel,
   contextLabel,
   pageTitle,
-  branchLabel = 'Đà Nẵng',
+  branchLabel,
   navItems,
   user,
   onLogout,
@@ -206,6 +207,33 @@ export function StaffShell({
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const identityRef = useRef<HTMLDivElement>(null);
+
+  // Only receptionists see the branch chip in the header, resolved from real
+  // data (their assigned branch name); other roles never show a branch label.
+  const isReceptionist = Boolean(user?.roles.includes('RECEPTIONIST'));
+  const [fetchedBranchName, setFetchedBranchName] = useState<string | null>(null);
+  useEffect(() => {
+    if (branchLabel || !isReceptionist || !user?.branchId) return;
+    let cancelled = false;
+    catalogApi
+      .listBranches({ page: 1, pageSize: 100 })
+      .then((res) => {
+        if (!cancelled) {
+          setFetchedBranchName(
+            res.items.find((b) => b.id === user.branchId)?.name ?? null,
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [branchLabel, isReceptionist, user?.branchId]);
+  const resolvedBranchLabel =
+    branchLabel ??
+    (isReceptionist
+      ? (fetchedBranchName ?? (user?.branchId ? 'Đang tải cơ sở…' : 'Chưa gán cơ sở'))
+      : undefined);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -326,9 +354,11 @@ export function StaffShell({
           </button>
           <div className="shell-staff__page-title">{title}</div>
           <div className="shell-staff__topbar-right">
-            <span className="shell-staff__branch">
-              Cơ sở: <strong>{branchLabel}</strong>
-            </span>
+            {resolvedBranchLabel && (
+              <span className="shell-staff__branch">
+                Cơ sở: <strong>{resolvedBranchLabel}</strong>
+              </span>
+            )}
             {topbarRight}
             {user && (
               <div className="shell-staff__identity" ref={identityRef}>
@@ -376,7 +406,8 @@ export function StaffShell({
         <main className="shell-staff__main">{children}</main>
 
         <footer className="shell-staff__footer">
-          Hệ thống MediBook • {roleLabel} • {branchLabel}
+          Hệ thống MediBook • {roleLabel}
+          {resolvedBranchLabel ? ` • ${resolvedBranchLabel}` : ''}
         </footer>
       </div>
     </div>
