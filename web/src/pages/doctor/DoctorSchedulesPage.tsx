@@ -220,6 +220,7 @@ export function DoctorSchedulesPage() {
   });
 
   const shifts = useMemo(() => shiftsQuery.data?.items ?? [], [shiftsQuery.data?.items]);
+  const activeShifts = useMemo(() => shifts.filter((s) => s.status === 'ACTIVE'), [shifts]);
   const rooms = useMemo(() => roomsQuery.data?.items ?? [], [roomsQuery.data?.items]);
   const doctorSpecialties = useMemo(
     () => specialtiesQuery.data?.items ?? [],
@@ -392,7 +393,11 @@ export function DoctorSchedulesPage() {
 
   const openEditSchedule = (schedule: DoctorSchedule) => {
     setEditingSchedule(schedule);
-    setShiftId(schedule.shiftId ?? shifts[0]?.shiftId ?? '');
+    setShiftId(
+      schedule.shiftId && activeShifts.some((s) => s.shiftId === schedule.shiftId)
+        ? schedule.shiftId
+        : (activeShifts[0]?.shiftId ?? ''),
+    );
     setApplyDate(ictDateOf(schedule.startsAt));
     setRoomId(schedule.roomId ?? '');
     setSpecialtyId(schedule.specialtyId ?? '');
@@ -402,7 +407,7 @@ export function DoctorSchedulesPage() {
 
   const resetToCreateMode = () => {
     setEditingSchedule(null);
-    setShiftId(shifts[0]?.shiftId ?? '');
+    setShiftId(activeShifts[0]?.shiftId ?? '');
     setApplyDate(ictToday());
     setRoomId(rooms[0]?.roomId ?? '');
     setSpecialtyId(doctorSpecialties[0]?.specialtyId ?? '');
@@ -412,7 +417,7 @@ export function DoctorSchedulesPage() {
   };
 
   const buildCreatePayload = (status: 'DRAFT' | 'PUBLISHED'): CreateDoctorScheduleRequest => {
-    const chosenShift = shifts.find((s) => s.shiftId === shiftId) ?? shifts[0];
+    const chosenShift = activeShifts.find((s) => s.shiftId === shiftId) ?? activeShifts[0];
     const startClock = (chosenShift?.startsAtTime ?? '08:00').slice(0, 5);
     const endClock = (chosenShift?.endsAtTime ?? '12:00').slice(0, 5);
     return {
@@ -471,13 +476,13 @@ export function DoctorSchedulesPage() {
     }
     if (shiftId && shiftId !== (editingSchedule.shiftId ?? '')) {
       patch.shiftId = shiftId;
-      const chosenShift = shifts.find((s) => s.shiftId === shiftId);
+      const chosenShift = activeShifts.find((s) => s.shiftId === shiftId);
       if (chosenShift) {
         patch.startsAt = ictDateTimeUtc(applyDate, chosenShift.startsAtTime.slice(0, 5));
         patch.endsAt = ictDateTimeUtc(applyDate, chosenShift.endsAtTime.slice(0, 5));
       }
     } else if (applyDate !== ictDateOf(editingSchedule.startsAt)) {
-      const chosenShift = shifts.find((s) => s.shiftId === shiftId);
+      const chosenShift = activeShifts.find((s) => s.shiftId === shiftId);
       patch.startsAt = ictDateTimeUtc(
         applyDate,
         chosenShift?.startsAtTime.slice(0, 5) ?? formatClockIct(editingSchedule.startsAt),
@@ -778,7 +783,7 @@ export function DoctorSchedulesPage() {
                   id="schedule-shift"
                   value={shiftId}
                   onChange={(e) => setShiftId(e.target.value)}
-                  options={shifts.map((s) => ({
+                  options={activeShifts.map((s) => ({
                     value: s.shiftId,
                     label: `${s.shiftName} ${s.startsAtTime.slice(0, 5)}–${s.endsAtTime.slice(0, 5)}`,
                   }))}

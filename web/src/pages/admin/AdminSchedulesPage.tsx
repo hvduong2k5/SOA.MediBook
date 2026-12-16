@@ -160,6 +160,7 @@ export function AdminSchedulesPage() {
   const doctors = useMemo(() => doctorsQuery.data?.items ?? [], [doctorsQuery.data?.items]);
   const branches = useMemo(() => branchesQuery.data?.items ?? [], [branchesQuery.data?.items]);
   const shifts = useMemo(() => shiftsQuery.data?.items ?? [], [shiftsQuery.data?.items]);
+  const activeShifts = useMemo(() => shifts.filter((s) => s.status === 'ACTIVE'), [shifts]);
   const schedules = useMemo(() => schedulesQuery.data?.items ?? [], [schedulesQuery.data?.items]);
   const leaves = useMemo(() => leavesQuery.data?.items ?? [], [leavesQuery.data?.items]);
   const holidays = useMemo(() => holidaysQuery.data?.items ?? [], [holidaysQuery.data?.items]);
@@ -176,9 +177,9 @@ export function AdminSchedulesPage() {
   const effectiveShift =
     schedShiftId === '__none__'
       ? undefined
-      : (shifts.find((s) => s.shiftId === schedShiftId) ??
-        shifts.find((s) => s.branchId === effectiveBranchId) ??
-        shifts[0]);
+      : (activeShifts.find((s) => s.shiftId === schedShiftId) ??
+        activeShifts.find((s) => s.branchId === effectiveBranchId) ??
+        activeShifts[0]);
 
   const specialtiesQuery = useQuery({
     queryKey: ['admin', 'schedules', 'specialties'],
@@ -261,7 +262,7 @@ export function AdminSchedulesPage() {
     setSchedDate(ictDateOf(s.startsAt));
     setSchedStartTime(formatClockIct(s.startsAt));
     setSchedEndTime(formatClockIct(s.endsAt));
-    if (s.shiftId) setSchedShiftId(s.shiftId);
+    if (s.shiftId && activeShifts.some((sh) => sh.shiftId === s.shiftId)) setSchedShiftId(s.shiftId);
     else setSchedShiftId('__none__');
     if (s.specialtyId) setSchedSpecialtyId(s.specialtyId);
     setSchedRoomId(s.roomId ?? '');
@@ -1273,7 +1274,7 @@ export function AdminSchedulesPage() {
                     }}
                   >
                     <option value="__none__">Không gắn ca</option>
-                    {shifts.map((s) => (
+                    {activeShifts.map((s) => (
                       <option key={s.shiftId} value={s.shiftId}>
                         {s.shiftName} ({s.startsAtTime.slice(0, 5)}–{s.endsAtTime.slice(0, 5)})
                       </option>
