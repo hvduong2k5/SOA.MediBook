@@ -51,10 +51,6 @@ describe('AdminSchedulesPage (#86)', () => {
     expect(screen.getByText('AD03')).toBeInTheDocument();
     expect(await screen.findByLabelText('Lưới ca khám theo tuần')).toBeInTheDocument();
 
-    const conflictCard = screen.getByLabelText('Xung đột lịch');
-    await user.click(within(conflictCard).getByRole('button', { name: 'Xem danh sách ảnh hưởng' }));
-    expect(within(conflictCard).getByText('Slot / lịch hẹn cần rà soát')).toBeInTheDocument();
-
     // Icon bút trên ô ca mở popup Biểu mẫu ca / lịch
     const editButtons = await screen.findAllByRole('button', { name: /Chỉnh sửa ca/ });
     expect(editButtons.length).toBeGreaterThan(0);
@@ -84,12 +80,18 @@ describe('AdminSchedulesPage (#86)', () => {
     expect(
       await screen.findByText(/Đã tạo và Publish lịch bác sĩ \(phát sự kiện DoctorScheduleChanged/),
     ).toBeInTheDocument();
+
+    // Danh sách appointment bị ảnh hưởng nằm trong tab Nghỉ phép
+    await user.click(screen.getByRole('tab', { name: 'Nghỉ phép' }));
+    await user.click(screen.getByRole('button', { name: 'Xem danh sách ảnh hưởng' }));
+    expect(await screen.findByText('Slot / lịch hẹn cần rà soát')).toBeInTheDocument();
   });
 
   it('lỗi quyết định nghỉ hiện trong popup, popup không tự đóng khi chưa xử lý xong', async () => {
     const user = userEvent.setup();
     renderAdminSchedulesPage();
 
+    await user.click(await screen.findByRole('tab', { name: 'Nghỉ phép' }));
     const approveButtons = await screen.findAllByRole('button', { name: 'Duyệt' });
     await user.click(approveButtons[0]!);
     const modal = await screen.findByRole('dialog');
