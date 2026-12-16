@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/mocks/server';
 import { env } from '@/lib/env';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
@@ -79,6 +79,13 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
     expect(await within(doctorRow).findByText('Hoạt động')).toBeInTheDocument();
 
     await user.click(within(doctorRow).getByRole('button', { name: 'Chi tiết' }));
+    // Tài khoản doctor01 đã liên kết hồ sơ BS. CKII Nguyễn Minh An (doctor.userId)
+    // — select phải hiện sẵn hồ sơ hiện tại, không để trống "Chọn hồ sơ bác sĩ...".
+    const linkedDoctorSelect = await screen.findByLabelText('Hồ sơ bác sĩ được phân công *');
+    await waitFor(() =>
+      expect(linkedDoctorSelect).toHaveValue('40000000-0000-4000-8000-000000000001'),
+    );
+    expect(await screen.findByText(/Đang liên kết: BS\. CKII Nguyễn Minh An/)).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Phiên hoạt động' }));
     const detailDialog = screen.getByRole('dialog');
     expect(await within(detailDialog).findByText('SES-9001')).toBeInTheDocument();

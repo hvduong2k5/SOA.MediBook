@@ -421,8 +421,20 @@ export function AdminCatalogPage() {
       if (activeTab === 'doctors' && selectedDoctor) {
         const fullName = (editName || selectedDoctor.fullName).trim();
         if (!fullName) throw new Error('Họ tên bác sĩ không được để trống.');
-        const nextSpecIds = editSpecialtyId ? [editSpecialtyId] : selectedDoctor.specialtyIds;
-        const nextBranchIds = editBranchId ? [editBranchId] : selectedDoctor.branchIds;
+        // DoctorsDTO (list) carries no specialtyIds (always []); the doctor's real
+        // specialties come from listDoctorSpecialties (specialtyIdsByDoctor map).
+        // Falling back to selectedDoctor.specialtyIds sent [] and Provider rejected
+        // the replace with "/specialtyIds must NOT have fewer than 1 items" — after
+        // updateDoctor had already applied, leaving a half-saved record.
+        const currentSpecIds =
+          specialtyIdsByDoctor.get(selectedDoctor.id) ?? selectedDoctor.specialtyIds;
+        const nextSpecIds = editSpecialtyId ? [editSpecialtyId] : currentSpecIds.filter(Boolean);
+        if (nextSpecIds.length === 0) {
+          throw new Error('Bác sĩ chưa có chuyên khoa. Hãy chọn Chuyên khoa chính trước khi lưu.');
+        }
+        const nextBranchIds = editBranchId
+          ? [editBranchId]
+          : (branchIdsByDoctor.get(selectedDoctor.id) ?? selectedDoctor.branchIds);
         const updated = await adminCatalogApi.updateDoctor(selectedDoctor.id, {
           ...(editDoctorUserId ? { userId: editDoctorUserId } : {}),
           fullName,
@@ -560,11 +572,20 @@ export function AdminCatalogPage() {
   const createAssignmentMutation = useMutation({
     mutationFn: async () => {
       if (!selectedDoctor) throw new Error('Chưa chọn bác sĩ.');
-      const branchId = assignBranchId || selectedDoctor.branchIds[0] || branches[0]?.id || '';
+      const branchId =
+        assignBranchId ||
+        branchIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+        selectedDoctor.branchIds[0] ||
+        branches[0]?.id ||
+        '';
       const branchRooms = rooms.filter((r) => r.branchId === branchId);
       const roomId = assignRoomId || branchRooms[0]?.roomId || '';
       const specialtyId =
-        assignSpecialtyId || selectedDoctor.specialtyIds[0] || specialties[0]?.id || '';
+        assignSpecialtyId ||
+        specialtyIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+        selectedDoctor.specialtyIds[0] ||
+        specialties[0]?.id ||
+        '';
       if (!branchId || !roomId || !specialtyId) {
         throw new Error('Vui lòng chọn đủ cơ sở, phòng cùng cơ sở và chuyên khoa.');
       }
@@ -1134,7 +1155,12 @@ export function AdminCatalogPage() {
                         <select
                           id="edit-doctor-specialty"
                           className="ui-input"
-                          value={editSpecialtyId || selectedDoctor.specialtyIds[0] || ''}
+                          value={
+                            editSpecialtyId ||
+                            specialtyIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+                            selectedDoctor.specialtyIds[0] ||
+                            ''
+                          }
                           onChange={(e) => setEditSpecialtyId(e.target.value)}
                         >
                           {specialties.map((s) => (
@@ -1151,7 +1177,12 @@ export function AdminCatalogPage() {
                         <select
                           id="edit-doctor-branch"
                           className="ui-input"
-                          value={editBranchId || selectedDoctor.branchIds[0] || ''}
+                          value={
+                            editBranchId ||
+                            branchIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+                            selectedDoctor.branchIds[0] ||
+                            ''
+                          }
                           onChange={(e) => setEditBranchId(e.target.value)}
                         >
                           {branches.map((b) => (
@@ -1295,7 +1326,12 @@ export function AdminCatalogPage() {
                     <select
                       id="assign-specialty-select"
                       className="ui-input"
-                      value={assignSpecialtyId || selectedDoctor.specialtyIds[0] || ''}
+                      value={
+                        assignSpecialtyId ||
+                        specialtyIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+                        selectedDoctor.specialtyIds[0] ||
+                        ''
+                      }
                       onChange={(e) => setAssignSpecialtyId(e.target.value)}
                     >
                       {specialties.map((s) => (

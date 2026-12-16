@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminIamApi } from '@/api/endpoints/adminIam';
@@ -214,6 +214,25 @@ export function AdminUsersPage() {
     (d) => !d.userId || d.userId === selectedUser?.userId,
   );
   const createDoctorOptions = (doctorsQuery.data ?? []).filter((d) => !d.userId);
+
+  // The IAM user record carries no scopeId, so opening a DOCTOR account used to
+  // show an empty doctor select. Seed it once from the Provider link
+  // (doctor.userId === selected user) so the currently linked profile is shown.
+  const linkedDoctor = (doctorsQuery.data ?? []).find(
+    (d) => d.userId && d.userId === selectedUser?.userId,
+  );
+  const seededScopeUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!detailOpen) {
+      seededScopeUserRef.current = null;
+      return;
+    }
+    if (!selectedUser || seededScopeUserRef.current === selectedUser.userId) return;
+    if (linkedDoctor) {
+      seededScopeUserRef.current = selectedUser.userId;
+      setDetailScopeId(linkedDoctor.id);
+    }
+  }, [detailOpen, selectedUser, linkedDoctor]);
 
   const detailScopeType: IamDataScope = ROLE_SCOPE_MAP[detailRoleCode] ?? 'SELF';
   const roleChanged = Boolean(selectedUser && detailRoleCode !== (selectedUser.roles[0] ?? ''));
@@ -925,6 +944,10 @@ export function AdminUsersPage() {
                         <p className="patient-panel__meta">Đang tải danh sách bác sĩ...</p>
                       ) : doctorsQuery.isError ? (
                         <p className="patient-panel__meta">Không tải được danh sách bác sĩ.</p>
+                      ) : linkedDoctor && detailScopeId === linkedDoctor.id ? (
+                        <p className="patient-panel__meta">
+                          Đang liên kết: {linkedDoctor.fullName}
+                        </p>
                       ) : null}
                     </div>
                   ) : null}

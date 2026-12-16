@@ -235,6 +235,53 @@ describe('AdminCatalogPage (#85)', () => {
     expect(seen.body?.doctorCode).toBeTruthy();
   });
 
+  it('lưu bác sĩ không gửi specialtyIds rỗng (DTO danh sách không có specialtyIds)', async () => {
+    const user = userEvent.setup();
+    const seen: { specialtyIds: string[] | null } = { specialtyIds: null };
+    server.use(
+      http.put(
+        `${env.VITE_API_BASE_URL}/api/v1/provider/doctors/:doctorId/specialties`,
+        async ({ request }) => {
+          const body = (await request.json()) as { specialtyIds: string[] };
+          seen.specialtyIds = body.specialtyIds;
+          if (!body.specialtyIds || body.specialtyIds.length === 0) {
+            return HttpResponse.json(
+              { code: 'VALIDATION_ERROR', message: '/specialtyIds must NOT have fewer than 1 items' },
+              { status: 422 },
+            );
+          }
+          return HttpResponse.json({
+            items: body.specialtyIds.map((specialtyId, index) => ({
+              doctorId: '40000000-0000-4000-8000-000000000001',
+              specialtyId,
+              specialtyCode: 'NOI',
+              specialtyName: 'Nội tổng quát',
+              isPrimary: index === 0,
+            })),
+            page: 1,
+            pageSize: 100,
+            total: body.specialtyIds.length,
+          });
+        },
+      ),
+    );
+    renderAdminCatalogPage();
+
+    const doctorPanel = await screen.findByLabelText('Danh sách Bác sĩ');
+    await user.click((await within(doctorPanel).findAllByRole('button', { name: 'Chi tiết' }))[0]!);
+    // Không đụng vào select Chuyên khoa chính — giá trị phải lấy từ
+    // listDoctorSpecialties đã tải riêng, không phải specialtyIds [] của DTO.
+    const specialtySelect = await screen.findByLabelText('Chuyên khoa chính');
+    expect(specialtySelect).toHaveValue('30000000-0000-4000-8000-000000000001');
+    await user.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    expect(await screen.findByText('Đã lưu thay đổi nguồn lực.')).toBeInTheDocument();
+    // Không đổi select => giữ nguyên toàn bộ chuyên khoa hiện tại của bác sĩ (2 mục trong mock).
+    expect(seen.specialtyIds).toEqual([
+      '30000000-0000-4000-8000-000000000001',
+      '30000000-0000-4000-8000-000000000002',
+    ]);
+  });
+
   it('chặn role không phải ADMIN truy cập /admin/catalog', async () => {
     renderAdminCatalogPage('reception.demo@medibook.local');
     expect(
