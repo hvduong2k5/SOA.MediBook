@@ -85,6 +85,7 @@ export function AdminSchedulesPage() {
   const [schedSpecialtyId, setSchedSpecialtyId] = useState('');
   const [schedReason, setSchedReason] = useState('');
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | null>(null);
+  const [scheduleFormOpen, setScheduleFormOpen] = useState(false);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<DoctorSchedule | null>(null);
   const [cancelReason, setCancelReason] = useState('Điều chỉnh lịch phân công phòng khám');
@@ -276,6 +277,7 @@ export function AdminSchedulesPage() {
       return { publishImmediately };
     },
     onSuccess: async (res) => {
+      setScheduleFormOpen(false);
       setFeedback({
         tone: 'success',
         text: res.publishImmediately
@@ -295,6 +297,7 @@ export function AdminSchedulesPage() {
   const publishScheduleMutation = useMutation({
     mutationFn: (schedule: DoctorSchedule) => providerApi.publishSchedule(schedule.scheduleId, schedule.scheduleVersion),
     onSuccess: async () => {
+      setScheduleFormOpen(false);
       setFeedback({
         tone: 'success',
         text: 'Đã Publish lịch và phát sự kiện DoctorScheduleChanged tới Scheduling.',
@@ -600,11 +603,24 @@ export function AdminSchedulesPage() {
                     {formatDateVi(addDaysIso(weekStart, 6))}
                   </p>
                 </div>
-                <div className="patient-actions-row" aria-label="Chú thích trạng thái lịch">
-                  <StatusBadge label="PUBLISHED" tone="success" />
-                  <StatusBadge label="DRAFT" tone="warning" />
-                  <StatusBadge label="NGHỈ LỄ" tone="neutral" />
-                  <span className="schedule-conflict-legend">● Xung đột</span>
+                <div className="schedule-panel-head-actions">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      setSelectedScheduleId(null);
+                      setSchedReason('');
+                      setScheduleFormOpen(true);
+                    }}
+                  >
+                    + Thêm ca khám
+                  </Button>
+                  <div className="patient-actions-row" aria-label="Chú thích trạng thái lịch">
+                    <StatusBadge label="PUBLISHED" tone="success" />
+                    <StatusBadge label="DRAFT" tone="warning" />
+                    <StatusBadge label="NGHỈ LỄ" tone="neutral" />
+                    <span className="schedule-conflict-legend">● Xung đột</span>
+                  </div>
                 </div>
               </div>
 
@@ -672,8 +688,8 @@ export function AdminSchedulesPage() {
                               const isSelected = s.scheduleId === selectedScheduleId;
                               const cellLabel = `${doctorMap.get(s.doctorId)?.fullName ?? s.doctorId} ${formatClockIct(s.startsAt)}–${formatClockIct(s.endsAt)} ${s.status}${conflict ? ' xung đột' : ''}`;
                               return (
+                                <div key={s.scheduleId} className="schedule-cell-wrap">
                                 <button
-                                  key={s.scheduleId}
                                   type="button"
                                   aria-label={`Ca khám ${cellLabel}`}
                                   aria-pressed={isSelected}
@@ -705,6 +721,19 @@ export function AdminSchedulesPage() {
                                     }
                                   />
                                 </button>
+                                <button
+                                  type="button"
+                                  className="schedule-cell__edit"
+                                  aria-label={`Chỉnh sửa ca ${cellLabel}`}
+                                  title="Chỉnh sửa ca / lịch"
+                                  onClick={() => {
+                                    selectScheduleCell(s);
+                                    setScheduleFormOpen(true);
+                                  }}
+                                >
+                                  ✎
+                                </button>
+                                </div>
                               );
                             })}
                             {isHoliday ? (
@@ -729,6 +758,8 @@ export function AdminSchedulesPage() {
                                 onClick={() => {
                                   setSelectedScheduleId(null);
                                   setSchedDate(day);
+                                  setSchedReason('');
+                                  setScheduleFormOpen(true);
                                 }}
                               >
                                 +
@@ -1032,6 +1063,108 @@ export function AdminSchedulesPage() {
           </div>
 
           <aside className="patient-stack" aria-label="Thiết lập lịch và xung đột">
+            <section className="ui-card patient-panel" aria-label="Xung đột lịch">
+              <div className="patient-panel__head">
+                <div>
+                  <h2 className="patient-panel__title">Nghỉ phép / xung đột</h2>
+                  <p className="patient-panel__meta">
+                    Danh sách yêu cầu nghỉ và lịch hẹn bị ảnh hưởng
+                  </p>
+                </div>
+                <StatusBadge label="CẦN XỬ LÝ" tone="warning" />
+              </div>
+
+              <div className="patient-stack">
+                <h3 className="schedule-section-label">YÊU CẦU NGHỈ PHÉP CHỜ DUYỆT</h3>
+                {leavesQuery.isPending ? (
+                  <Skeleton height="96px" />
+                ) : leavesQuery.isError ? (
+                  <ErrorState
+                    title="Không tải được yêu cầu nghỉ phép"
+                    onRetry={() => void leavesQuery.refetch()}
+                  />
+                ) : pendingLeaves.length === 0 ? (
+                  <p className="patient-panel__meta">Không có yêu cầu nghỉ phép chờ duyệt.</p>
+                ) : (
+                  pendingLeaves.map((lv) => (
+                    <article key={lv.leaveId} className="schedule-leave-card">
+                      <strong>
+                        {doctorMap.get(lv.doctorId)?.fullName ?? lv.doctorId}
+                      </strong>
+                      <div className="patient-panel__meta">
+                        {formatDateVi(ictDateOf(lv.startsAt))} • {formatClockIct(lv.startsAt)}–
+                        {formatClockIct(lv.endsAt)}
+                      </div>
+                      {lv.reason ? (
+                        <div className="patient-panel__meta">{lv.reason}</div>
+                      ) : null}
+                      <div className="patient-actions-row schedule-leave-actions">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          className="schedule-approve-btn"
+                          onClick={() => {
+                            setLeaveReason('Đã bố trí bác sĩ thay thế phù hợp');
+                            setLeaveTarget({ leave: lv, decision: 'APPROVED' });
+                          }}
+                        >
+                          Duyệt
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="schedule-reject-btn"
+                          onClick={() => {
+                            setLeaveReason('Thiếu nhân sự ca trực');
+                            setLeaveTarget({ leave: lv, decision: 'REJECTED' });
+                          }}
+                        >
+                          Từ chối
+                        </Button>
+                      </div>
+                    </article>
+                  ))
+                )}
+
+                <h3 className="schedule-section-label">APPOINTMENT BỊ ẢNH HƯỞNG</h3>
+                <p className="patient-panel__meta">
+                  Lịch đã có appointment xác nhận. Không tự động hủy lịch; cần rà soát và xử lý các
+                  lịch bị ảnh hưởng.
+                </p>
+                <Button variant="secondary" onClick={() => setConflictsOpen((v) => !v)}>
+                  Xem danh sách ảnh hưởng
+                </Button>
+                {conflictsOpen ? (
+                  <>
+                    <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
+                      Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ được
+                      phát tới Scheduling Service để đánh dấu xung đột — tuyệt đối không tự động hủy
+                      các confirmed appointment.
+                    </Alert>
+                    <AffectedAppointmentsSection
+                      branchId={filterBranchId || undefined}
+                      doctorId={filterDoctorId || undefined}
+                      canManage={user.permissions.includes('appointment.manage')}
+                      title="Danh sách lịch hẹn bị ảnh hưởng"
+                    />
+                  </>
+                ) : null}
+                <Alert tone="info">
+                  Publish lịch nguồn để Scheduling xử lý slot bị ảnh hưởng; không tự động hủy
+                  confirmed appointment.
+                </Alert>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </div>
+
+      <Modal
+        open={scheduleFormOpen}
+        onClose={() => setScheduleFormOpen(false)}
+        className="ui-modal--wide"
+        title="Biểu mẫu ca / lịch"
+      >
             <section className="ui-card patient-panel">
               <div className="patient-panel__head">
                 <div>
@@ -1195,7 +1328,7 @@ export function AdminSchedulesPage() {
 
                 <div className="ui-field">
                   <label className="ui-field__label" htmlFor="sched-reason-input">
-                    Lý do (AuditReasonField) *
+                    Lý do *
                   </label>
                   <input
                     id="sched-reason-input"
@@ -1247,102 +1380,7 @@ export function AdminSchedulesPage() {
                 </div>
               </div>
             </section>
-
-            <section className="ui-card patient-panel" aria-label="Xung đột lịch">
-              <div className="patient-panel__head">
-                <div>
-                  <h2 className="patient-panel__title">Nghỉ phép / xung đột</h2>
-                  <p className="patient-panel__meta">
-                    Danh sách yêu cầu nghỉ và lịch hẹn bị ảnh hưởng
-                  </p>
-                </div>
-                <StatusBadge label="CẦN XỬ LÝ" tone="warning" />
-              </div>
-
-              <div className="patient-stack">
-                <h3 className="schedule-section-label">YÊU CẦU NGHỈ PHÉP CHỜ DUYỆT</h3>
-                {leavesQuery.isPending ? (
-                  <Skeleton height="96px" />
-                ) : leavesQuery.isError ? (
-                  <ErrorState
-                    title="Không tải được yêu cầu nghỉ phép"
-                    onRetry={() => void leavesQuery.refetch()}
-                  />
-                ) : pendingLeaves.length === 0 ? (
-                  <p className="patient-panel__meta">Không có yêu cầu nghỉ phép chờ duyệt.</p>
-                ) : (
-                  pendingLeaves.map((lv) => (
-                    <article key={lv.leaveId} className="schedule-leave-card">
-                      <strong>
-                        {doctorMap.get(lv.doctorId)?.fullName ?? lv.doctorId}
-                      </strong>
-                      <div className="patient-panel__meta">
-                        {formatDateVi(ictDateOf(lv.startsAt))} • {formatClockIct(lv.startsAt)}–
-                        {formatClockIct(lv.endsAt)}
-                      </div>
-                      {lv.reason ? (
-                        <div className="patient-panel__meta">{lv.reason}</div>
-                      ) : null}
-                      <div className="patient-actions-row schedule-leave-actions">
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          className="schedule-approve-btn"
-                          onClick={() => {
-                            setLeaveReason('Đã bố trí bác sĩ thay thế phù hợp');
-                            setLeaveTarget({ leave: lv, decision: 'APPROVED' });
-                          }}
-                        >
-                          Duyệt
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="schedule-reject-btn"
-                          onClick={() => {
-                            setLeaveReason('Thiếu nhân sự ca trực');
-                            setLeaveTarget({ leave: lv, decision: 'REJECTED' });
-                          }}
-                        >
-                          Từ chối
-                        </Button>
-                      </div>
-                    </article>
-                  ))
-                )}
-
-                <h3 className="schedule-section-label">APPOINTMENT BỊ ẢNH HƯỞNG</h3>
-                <p className="patient-panel__meta">
-                  Lịch đã có appointment xác nhận. Không tự động hủy lịch; cần rà soát và xử lý các
-                  lịch bị ảnh hưởng.
-                </p>
-                <Button variant="secondary" onClick={() => setConflictsOpen((v) => !v)}>
-                  Xem danh sách ảnh hưởng
-                </Button>
-                {conflictsOpen ? (
-                  <>
-                    <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
-                      Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ được
-                      phát tới Scheduling Service để đánh dấu xung đột — tuyệt đối không tự động hủy
-                      các confirmed appointment.
-                    </Alert>
-                    <AffectedAppointmentsSection
-                      branchId={filterBranchId || undefined}
-                      doctorId={filterDoctorId || undefined}
-                      canManage={user.permissions.includes('appointment.manage')}
-                      title="Danh sách lịch hẹn bị ảnh hưởng"
-                    />
-                  </>
-                ) : null}
-                <Alert tone="info">
-                  Publish lịch nguồn để Scheduling xử lý slot bị ảnh hưởng; không tự động hủy
-                  confirmed appointment.
-                </Alert>
-              </div>
-            </section>
-          </aside>
-        </div>
-      </div>
+      </Modal>
 
       <Modal
         open={Boolean(cancelTarget)}

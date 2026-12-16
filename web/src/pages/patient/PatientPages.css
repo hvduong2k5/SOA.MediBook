@@ -506,6 +506,40 @@
   background: var(--color-danger-bg);
 }
 
+.schedule-panel-head-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.schedule-cell-wrap {
+  position: relative;
+}
+
+.schedule-cell__edit {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.schedule-cell__edit:hover {
+  background: var(--color-surface-muted);
+  border-color: var(--color-primary);
+}
+
 /* --- Admin policies (AD04): unit-suffixed number inputs, save row --- */
 .policy-unit-input {
   position: relative;
