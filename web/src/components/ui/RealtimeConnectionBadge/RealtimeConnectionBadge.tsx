@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { StatusBadge, type BadgeTone } from '@/components/ui/StatusBadge/StatusBadge';
 import './RealtimeConnectionBadge.css';
 
@@ -27,16 +28,26 @@ function formatSyncTime(iso: string): string {
 
 export function RealtimeConnectionBadge({ status, lastSyncAt }: RealtimeConnectionBadgeProps) {
   const cfg = STATUS_MAP[status];
-  const syncTime = lastSyncAt ? formatSyncTime(lastSyncAt) : '';
+
+  // Live header clock: tick every second. The last-sync moment stays in the
+  // tooltip (it only advances on SSE events / 25s heartbeats, which made the
+  // previous sync-time-only display look frozen).
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const clock = formatSyncTime(now.toISOString());
 
   return (
     <span className="realtime-badge" data-status={status}>
       <StatusBadge label={cfg.label} tone={cfg.tone} icon={cfg.icon} />
-      {syncTime && (
-        <span className="realtime-badge__sync" title={`Đồng bộ lần cuối: ${lastSyncAt}`}>
-          {syncTime}
-        </span>
-      )}
+      <span
+        className="realtime-badge__sync"
+        title={lastSyncAt ? `Đồng bộ lần cuối: ${lastSyncAt}` : 'Giờ hiện tại'}
+      >
+        {clock}
+      </span>
     </span>
   );
 }
