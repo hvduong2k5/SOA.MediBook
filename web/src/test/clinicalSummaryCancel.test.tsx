@@ -192,9 +192,10 @@ describe('cancel prescription via PATCH status CANCELLED (#163)', () => {
     );
 
     renderPrescriptionsPage();
-    await screen.findByText('Paracetamol 500mg', undefined, { timeout: 15000 });
+    // DataTable renders desktop + mobile copies of the drug name.
+    await screen.findAllByText('Paracetamol 500mg', undefined, { timeout: 15000 });
 
-    await user.click(screen.getByRole('button', { name: 'Hủy đơn' }));
+    await user.click(screen.getAllByRole('button', { name: 'Hủy đơn' })[0]!);
     const dialog = await screen.findByRole('dialog');
     expect(screen.queryByLabelText(/Lý do hủy đơn/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Xác nhận hủy' }));
@@ -217,9 +218,9 @@ describe('cancel prescription via PATCH status CANCELLED (#163)', () => {
     );
 
     renderPrescriptionsPage();
-    await screen.findByText('Paracetamol 500mg', undefined, { timeout: 15000 });
+    await screen.findAllByText('Paracetamol 500mg', undefined, { timeout: 15000 });
 
-    await user.click(screen.getByRole('button', { name: 'Hủy đơn' }));
+    await user.click(screen.getAllByRole('button', { name: 'Hủy đơn' })[0]!);
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Xác nhận hủy' }));
 

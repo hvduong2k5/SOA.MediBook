@@ -45,10 +45,13 @@ describe('Schedule Affected Appointments (#191 / #120)', () => {
       'admin.demo@medibook.local',
     );
 
-    const conflictCard = await screen.findByLabelText('Xung đột lịch');
-    await user.click(within(conflictCard).getByRole('button', { name: 'Xem danh sách ảnh hưởng' }));
+    await user.click(await screen.findByRole('tab', { name: 'Nghỉ phép' }));
+    await user.click(await screen.findByRole('button', { name: 'Xem danh sách ảnh hưởng' }));
 
-    const affectedSection = await screen.findByLabelText('Danh sách lịch hẹn bị ảnh hưởng');
+    const affectedDialog = await screen.findByRole('dialog');
+    const affectedSection = within(affectedDialog).getByLabelText(
+      'Danh sách lịch hẹn bị ảnh hưởng',
+    );
     expect(await within(affectedSection).findByText('CANCELLED')).toBeInTheDocument();
     expect(within(affectedSection).getByText('LEAVE_APPROVED')).toBeInTheDocument();
 
