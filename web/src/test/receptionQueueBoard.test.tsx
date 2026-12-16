@@ -46,24 +46,32 @@ describe('ReceptionQueueBoardPage (#67)', () => {
   beforeEach(() => {
     resetQueueBoardFixtures();
   });
-  it('hiển thị 3 lane đúng thứ tự server và chỉ dữ liệu branch', async () => {
+  const laneCodes = (lane: HTMLElement) =>
+    within(lane)
+      .getAllByTestId('queue-board-ticket-code')
+      .map((node) => node.textContent?.match(/A\d{3}/)?.[0]);
+
+  it('hiển thị 3 lane WAITING/CALLED/IN_PROGRESS đúng thứ tự server và chỉ dữ liệu branch', async () => {
     renderBoard();
 
-    const waiting = await screen.findByRole('region', { name: 'Chờ phân công' });
-    const assigned = screen.getByRole('region', { name: 'Đã phân công' });
-    const inRoom = screen.getByRole('region', { name: 'Đang khám' });
+    const waiting = await screen.findByRole('region', { name: 'Đang chờ' });
+    const called = screen.getByRole('region', { name: 'Đã gọi' });
+    const inProgress = screen.getByRole('region', { name: 'Đang khám' });
 
     expect(await within(waiting).findByText('A012')).toBeInTheDocument();
-    expect(within(waiting).queryByText('A014')).not.toBeInTheDocument();
+    expect(within(waiting).getByText('A014')).toBeInTheDocument();
     expect(await within(waiting).findByText('Trần Văn Nam')).toBeInTheDocument();
+    expect(laneCodes(waiting)).toEqual(['A012', 'A015', 'A014']);
 
-    const assignedCodes = await within(assigned).findAllByTestId('queue-board-ticket-code');
-    expect(assignedCodes.map((node) => node.textContent)).toEqual(['A015', 'A014']);
+    expect(await within(called).findByText('A010')).toBeInTheDocument();
+    expect(laneCodes(called)).toEqual(['A010']);
 
-    const roomCodes = await within(inRoom).findAllByTestId('queue-board-ticket-code');
-    expect(roomCodes.map((node) => node.textContent)).toEqual(['A010', 'A008']);
+    expect(await within(inProgress).findByText('A008')).toBeInTheDocument();
+    expect(laneCodes(inProgress)).toEqual(['A008']);
 
     expect(screen.queryByText('B099')).not.toBeInTheDocument();
+    expect(screen.getByText(/không tự sắp xếp lại/)).toBeInTheDocument();
+    expect(screen.getByText(/Phạm vi dữ liệu: BRANCH/)).toBeInTheDocument();
   });
 
   it('hiển thị metrics và trạng thái bác sĩ trong cơ sở', async () => {
@@ -71,7 +79,8 @@ describe('ReceptionQueueBoardPage (#67)', () => {
     await screen.findByText('A012');
 
     expect(screen.getByTestId('metric-waiting')).toHaveTextContent('3');
-    expect(screen.getByTestId('metric-in-progress')).toHaveTextContent('2');
+    expect(screen.getByTestId('metric-called')).toHaveTextContent('1');
+    expect(screen.getByTestId('metric-in-progress')).toHaveTextContent('1');
     expect(screen.getByTestId('metric-completed')).toHaveTextContent('1');
     expect(await screen.findByTestId('metric-doctors-ready')).toHaveTextContent('1');
 
@@ -94,8 +103,8 @@ describe('ReceptionQueueBoardPage (#67)', () => {
 
     renderBoard();
 
-    expect(await screen.findByText('Không có phiếu chờ phân công')).toBeInTheDocument();
-    expect(screen.getByText('Không có phiếu đã phân công')).toBeInTheDocument();
+    expect(await screen.findByText('Không có phiếu đang chờ')).toBeInTheDocument();
+    expect(screen.getByText('Không có phiếu đã gọi')).toBeInTheDocument();
     expect(screen.getByText('Không có bệnh nhân đang khám')).toBeInTheDocument();
   });
 
@@ -119,10 +128,12 @@ describe('ReceptionQueueBoardPage (#67)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Xác nhận điều phối' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    const assigned = screen.getByRole('region', { name: 'Đã phân công' });
-    expect(await within(assigned).findByText('A012')).toBeInTheDocument();
-    const waiting = screen.getByRole('region', { name: 'Chờ phân công' });
-    expect(within(waiting).queryByText('A012')).not.toBeInTheDocument();
+    const waiting = screen.getByRole('region', { name: 'Đang chờ' });
+    const card = screen
+      .getByRole('button', { name: /Xem chi tiết lượt A012/ })
+      .closest('article') as HTMLElement;
+    expect(await within(card).findByText('P.205')).toBeInTheDocument();
+    expect(within(waiting).getByText('A012')).toBeInTheDocument();
   });
 
   it('chuyển phòng chặn submit khi thiếu lý do và gửi kèm lý do khi hợp lệ', async () => {
@@ -130,8 +141,9 @@ describe('ReceptionQueueBoardPage (#67)', () => {
     renderBoard();
     await screen.findByText('A014');
 
-    await user.click(screen.getByRole('button', { name: 'Chuyển phòng lượt A014' }));
+    await user.click(screen.getByRole('button', { name: 'Chuyển BS lượt A014' }));
     const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Chuyển bác sĩ • A014')).toBeInTheDocument();
     await user.selectOptions(
       within(dialog).getByLabelText(/Bác sĩ đích/),
       '40000000-0000-4000-8000-000000000001',
@@ -151,26 +163,86 @@ describe('ReceptionQueueBoardPage (#67)', () => {
     expect(await within(card).findByText(/Nguyễn Minh An/)).toBeInTheDocument();
   });
 
-  it('đổi ưu tiên cập nhật badge thành Tuỳ chỉnh', async () => {
+  it('đổi ưu tiên qua ConfirmModal: thiếu lý do giữ popup, hợp lệ cập nhật badge Tuỳ chỉnh', async () => {
     const user = userEvent.setup();
     renderBoard();
     await screen.findByText('A014');
 
     await user.click(screen.getByRole('button', { name: /Xem chi tiết lượt A014/ }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Đổi ưu tiên' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Ưu tiên' }));
 
-    const scoreInput = await screen.findByLabelText(/Điểm ưu tiên/);
+    const confirmDialog = await screen.findByRole('dialog');
+    expect(
+      within(confirmDialog).getByText('Đổi ưu tiên • A014'),
+    ).toBeInTheDocument();
+
+    const scoreInput = within(confirmDialog).getByLabelText(/Điểm ưu tiên/);
     await user.clear(scoreInput);
     await user.type(scoreInput, '450');
-    await user.type(screen.getByLabelText(/Lý do đổi ưu tiên/), 'Bệnh nhân có chỉ định ưu tiên');
-    await user.click(screen.getByRole('button', { name: 'Lưu ưu tiên' }));
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Lưu ưu tiên' }));
+
+    expect(
+      await within(confirmDialog).findByText('Vui lòng nhập lý do đổi ưu tiên.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await user.type(
+      within(confirmDialog).getByLabelText(/Lý do đổi ưu tiên/),
+      'Bệnh nhân có chỉ định ưu tiên',
+    );
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Lưu ưu tiên' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     const card = screen
       .getByRole('button', { name: /Xem chi tiết lượt A014/ })
       .closest('article') as HTMLElement;
     expect(await within(card).findByText('450 • Tuỳ chỉnh')).toBeInTheDocument();
+  });
+
+  it('nút Ưu tiên trên thẻ mở ConfirmModal xác nhận', async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    await screen.findByText('A014');
+
+    await user.click(screen.getByRole('button', { name: 'Ưu tiên lượt A014' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Đổi ưu tiên • A014')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Lý do đổi ưu tiên/)).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Hủy' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('lọc theo bác sĩ và phòng khám qua REST snapshot', async () => {
+    const user = userEvent.setup();
+    renderBoard();
+    await screen.findByText('A012');
+
+    expect(screen.getByLabelText('Ngày khám')).toBeInTheDocument();
+    const waiting = screen.getByRole('region', { name: 'Đang chờ' });
+    expect(laneCodes(waiting)).toEqual(['A012', 'A015', 'A014']);
+
+    await user.selectOptions(
+      screen.getByLabelText(/^Bác sĩ$/),
+      '40000000-0000-4000-8000-000000000002',
+    );
+    await waitFor(() => expect(screen.queryByText('A012')).not.toBeInTheDocument());
+    expect(laneCodes(waiting)).toEqual(['A015', 'A014']);
+    expect(screen.getByTestId('metric-waiting')).toHaveTextContent('2');
+    expect(
+      await within(screen.getByRole('region', { name: 'Đã gọi' })).findByText(
+        'Không có phiếu đã gọi',
+      ),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(
+      screen.getByLabelText(/^Phòng khám$/),
+      '50000000-0000-4000-8000-000000000001',
+    );
+    expect(
+      await within(waiting).findByText('Không có phiếu đang chờ'),
+    ).toBeInTheDocument();
   });
 
   it('hiện cảnh báo và giữ modal khi server trả 409 xung đột trạng thái', async () => {
@@ -193,7 +265,7 @@ describe('ReceptionQueueBoardPage (#67)', () => {
     renderBoard();
     await screen.findByText('A014');
 
-    await user.click(screen.getByRole('button', { name: 'Chuyển phòng lượt A014' }));
+    await user.click(screen.getByRole('button', { name: 'Chuyển BS lượt A014' }));
     const dialog = await screen.findByRole('dialog');
     await user.selectOptions(
       within(dialog).getByLabelText(/Bác sĩ đích/),
@@ -217,12 +289,15 @@ describe('ReceptionQueueBoardPage (#67)', () => {
       screen.queryByRole('button', { name: 'Điều phối lượt A012' }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Chuyển phòng lượt A014' }),
+      screen.queryByRole('button', { name: 'Chuyển BS lượt A014' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Ưu tiên lượt A014' }),
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Xem chi tiết lượt A014/ }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).queryByRole('button', { name: 'Đổi ưu tiên' })).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: 'Chuyển phòng' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Ưu tiên' })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Chuyển BS' })).not.toBeInTheDocument();
   });
 });

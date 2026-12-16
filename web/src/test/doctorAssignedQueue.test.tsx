@@ -81,7 +81,7 @@ describe('DoctorAssignedQueuePage (#69)', () => {
       }),
     );
     renderPage();
-    const button = await screen.findByRole('button', { name: 'Gọi bệnh nhân' });
+    const button = await screen.findByRole('button', { name: 'Gọi lượt tiếp theo' });
     await userEvent.click(button);
     await waitFor(() => expect(called).toBe(true));
   });
@@ -96,14 +96,15 @@ describe('DoctorAssignedQueuePage (#69)', () => {
       ),
     );
     renderPage();
-    await userEvent.click(await screen.findByRole('button', { name: 'Gọi bệnh nhân' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Gọi lượt tiếp theo' }));
     const error = await screen.findByTestId('queue-action-error');
     expect(error).toHaveTextContent('Không còn lượt phù hợp hoặc bác sĩ đang bận.');
     expect(screen.getByTestId('assigned-queue-table')).toBeInTheDocument();
   });
 
-  it('bắt đầu khám gọi đúng start cho ticket CALLED', async () => {
+  it('bắt đầu khám gọi đúng start cho ticket CALLED và tạo encounter từ queue ticket', async () => {
     let startedId: string | null = null;
+    let encounterBody: Record<string, unknown> | null = null;
     server.use(
       http.post(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets/:id/start`, ({ params }) => {
         startedId = String(params.id);
@@ -111,11 +112,26 @@ describe('DoctorAssignedQueuePage (#69)', () => {
         t.status = 'IN_PROGRESS';
         return HttpResponse.json({ data: t });
       }),
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/clinical/encounters`, async ({ request }) => {
+        encounterBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          { data: { encounterId: 'enc-created-1', id: 'enc-created-1', status: 'IN_PROGRESS' } },
+          { status: 201 },
+        );
+      }),
     );
     renderPage();
-    const button = await screen.findByRole('button', { name: 'Bắt đầu khám' });
+    await screen.findByTestId('assigned-queue-table');
+    const button = within(screen.getByTestId('next-ticket-card')).getByRole('button', {
+      name: 'Bắt đầu khám',
+    });
     await userEvent.click(button);
     await waitFor(() => expect(startedId).toBe(QUEUE_BOARD_TICKET_A010_ID));
+    await waitFor(() => expect(encounterBody).not.toBeNull());
+    expect(encounterBody).toMatchObject({
+      queueTicketId: QUEUE_BOARD_TICKET_A010_ID,
+    });
+    expect(encounterBody?.['patientId']).toBeTypeOf('string');
   });
 
   it('hoàn tất gọi đúng complete và chip trạng thái về AVAILABLE', async () => {
@@ -161,7 +177,7 @@ describe('DoctorAssignedQueuePage (#69)', () => {
     await waitFor(() => expect(sentState).toBe('ON_BREAK'));
   });
 
-  it('thiếu permission queue.call thì không render nút Gọi bệnh nhân', async () => {
+  it('thiếu permission queue.call thì không render nút Gọi lượt tiếp theo', async () => {
     server.use(
       http.get(`${env.VITE_API_BASE_URL}/api/v1/auth/me`, () =>
         HttpResponse.json({
@@ -179,7 +195,7 @@ describe('DoctorAssignedQueuePage (#69)', () => {
     );
     renderPage();
     await screen.findByTestId('assigned-queue-table');
-    expect(screen.queryByRole('button', { name: 'Gọi bệnh nhân' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gọi lượt tiếp theo' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Bắt đầu khám' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Hoàn tất' })).not.toBeInTheDocument();
   });
@@ -191,6 +207,23 @@ describe('DoctorAssignedQueuePage (#69)', () => {
     expect(within(completedRow).getByText('Đã xong')).toBeInTheDocument();
     const next = screen.getByTestId('next-ticket-card');
     expect(within(next).queryByText('A006')).not.toBeInTheDocument();
+  });
+
+  it('hiện 4 thẻ tổng quan với số đếm thật và link xem chi tiết trong trang', async () => {
+    renderPage();
+    await screen.findByTestId('doctor-queue-stats');
+    expect(within(screen.getByTestId('queue-stat-ready')).getByText('1')).toBeInTheDocument();
+    const nextStat = screen.getByTestId('queue-stat-next');
+    expect(within(nextStat).getByText('1')).toBeInTheDocument();
+    expect(within(nextStat).getByText(/A012/)).toBeInTheDocument();
+    expect(within(screen.getByTestId('queue-stat-active')).getByText('2')).toBeInTheDocument();
+    expect(within(screen.getByTestId('queue-stat-completed')).getByText('1')).toBeInTheDocument();
+    for (const card of screen.getAllByTestId(/queue-stat-/)) {
+      expect(within(card).getByRole('link', { name: 'Xem chi tiết →' })).toHaveAttribute(
+        'href',
+        expect.stringMatching(/^#/),
+      );
+    }
   });
 
   it('empty state khi không có phiếu', async () => {

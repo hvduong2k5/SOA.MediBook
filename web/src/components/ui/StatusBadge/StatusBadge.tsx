@@ -1,6 +1,6 @@
 import './StatusBadge.css';
 
-export type BadgeTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+export type BadgeTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'violet' | 'teal';
 
 const TONE_ICON: Record<BadgeTone, string> = {
   success: '✓',
@@ -8,6 +8,8 @@ const TONE_ICON: Record<BadgeTone, string> = {
   danger: '✕',
   info: 'i',
   neutral: '•',
+  violet: '◆',
+  teal: '●',
 };
 
 export interface StatusBadgeProps {

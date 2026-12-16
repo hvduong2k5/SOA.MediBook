@@ -1,0 +1,130 @@
+/* Doctor Encounter Workspace (D03) — Stitch "Workspace khám" layout.
+   Base panel/form styles come from PatientPages.css; this file only adds
+   the encounter-specific layout: filter chips, stacked sections, the
+   vital-signs row and the footer actions. */
+
+/* Wider workspace on desktop: patient context stays a narrow side column,
+   the professional panel gets the remaining space. */
+@media (min-width: 1024px) {
+  .doctor-encounter-layout {
+    grid-template-columns: 4fr 8fr;
+  }
+}
+
+/* Filter chips (Tất cả / Lý do đến khám / Triệu chứng / ...) */
+.doctor-encounter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.doctor-encounter-chip {
+  appearance: none;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-sm, 0.875rem);
+  font-weight: 600;
+  line-height: 1.4;
+  padding: var(--space-2) var(--space-3);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.doctor-encounter-chip:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.doctor-encounter-chip:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.doctor-encounter-chip--active,
+.doctor-encounter-chip--active:hover {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: #fff;
+}
+
+/* Stacked professional sections. Section heading/list styling lives in
+   EncounterSectionCard; this file only owns separation between siblings
+   and the grouped "Chẩn đoán và ghi chú" wrapper. */
+.doctor-encounter-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.doctor-encounter-stack > * + * {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-4);
+}
+
+.doctor-encounter-section {
+  scroll-margin-top: var(--space-4);
+}
+
+.doctor-encounter-section__title {
+  color: var(--color-navy);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0 0 var(--space-3);
+}
+
+.doctor-encounter-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.doctor-encounter-group-body > * + * {
+  border-top: 1px dashed var(--color-border);
+  padding-top: var(--space-4);
+}
+
+/* Vital-signs row: Mạch / Huyết áp / Nhiệt độ / SpO2 */
+.doctor-encounter-vitals {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(2, 1fr);
+}
+
+@media (min-width: 640px) {
+  .doctor-encounter-vitals {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* Footer actions */
+.doctor-encounter-footer {
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: flex-end;
+  padding-top: var(--space-4);
+}
+
+@media (max-width: 640px) {
+  .doctor-encounter-vitals {
+    grid-template-columns: 1fr;
+  }
+
+  .doctor-encounter-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .doctor-encounter-footer .ui-btn {
+    justify-content: center;
+    width: 100%;
+  }
+}

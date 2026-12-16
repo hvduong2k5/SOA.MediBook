@@ -1,12 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminIamApi } from '@/api/endpoints/adminIam';
+import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
+import { patientsApi } from '@/api/endpoints/patients';
 import { ApiError } from '@/api/errors';
-import type { IamUserRecord, IamUserSession, IamUserStatus } from '@/api/types';
+import type { BadgeTone } from '@/components/ui/StatusBadge/StatusBadge';
+import type { IamDataScope, IamUserRecord, IamUserSession, IamUserStatus } from '@/api/types';
 import {
   Alert,
   Button,
+  ConfirmModal,
   EmptyState,
   ErrorState,
   Modal,
@@ -15,6 +19,7 @@ import {
   Skeleton,
   StaffShell,
   StatusBadge,
+  TabbedDetailModal,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -41,16 +46,33 @@ function userStatusBadgeProps(status: IamUserStatus): {
 } {
   switch (status) {
     case 'ACTIVE':
-      return { label: 'ACTIVE', tone: 'success' };
+      return { label: 'Hoạt động', tone: 'success' };
     case 'PENDING':
-      return { label: 'PENDING', tone: 'warning' };
+      return { label: 'Chờ xác nhận', tone: 'warning' };
     case 'LOCKED':
+      return { label: 'Đã khóa', tone: 'danger' };
     case 'DISABLED':
-      return { label: status, tone: 'danger' };
+      return { label: 'Đã vô hiệu hóa', tone: 'danger' };
     default:
       return { label: status, tone: 'neutral' };
   }
 }
+
+function roleBadgeTone(roles: string[]): BadgeTone {
+  if (roles.includes('ADMIN')) return 'info';
+  if (roles.includes('DOCTOR')) return 'violet';
+  if (roles.includes('RECEPTIONIST')) return 'teal';
+  return 'neutral';
+}
+
+const ROLE_SCOPE_MAP: Record<string, IamDataScope> = {
+  ADMIN: 'GLOBAL',
+  DOCTOR: 'ASSIGNED',
+  RECEPTIONIST: 'BRANCH',
+  PATIENT: 'SELF',
+};
+
+const SYSTEM_ROLE_CODES = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
 
 export function AdminUsersPage() {
   usePageMeta(
@@ -75,6 +97,26 @@ export function AdminUsersPage() {
 
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [sessionToRevoke, setSessionToRevoke] = useState<IamUserSession | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailTab, setDetailTab] = useState<'role-scope' | 'permissions' | 'sessions' | 'audit'>('role-scope');
+  const [detailStatus, setDetailStatus] = useState<IamUserStatus>('ACTIVE');
+  const [detailReason, setDetailReason] = useState('');
+  const [detailRoleCode, setDetailRoleCode] = useState<string>('PATIENT');
+  const [detailScopeId, setDetailScopeId] = useState('');
+  const [detailNewPassword, setDetailNewPassword] = useState('');
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createUsername, setCreateUsername] = useState('');
+  const [createEmail, setCreateEmail] = useState('');
+  const [createPhone, setCreatePhone] = useState('');
+  const [createPassword, setCreatePassword] = useState('');
+  const [createRoleCode, setCreateRoleCode] = useState<string>('PATIENT');
+  const [createStatus, setCreateStatus] = useState<IamUserStatus>('ACTIVE');
+  const [createScopeId, setCreateScopeId] = useState('');
+  const [createPatientLastName, setCreatePatientLastName] = useState('');
+  const [createPatientFirstName, setCreatePatientFirstName] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const [auditUserFilter, setAuditUserFilter] = useState('');
   const [auditActionFilter, setAuditActionFilter] = useState('');
@@ -145,14 +187,119 @@ export function AdminUsersPage() {
     refetchInterval: 30_000,
   });
 
+  const rolesQuery = useQuery({
+    queryKey: ['admin', 'iam', 'roles'],
+    queryFn: async () => (await adminIamApi.listRoles({ page: 0, size: 100 })).data.items,
+    enabled: Boolean(user),
+  });
+
+  const branchesQuery = useQuery({
+    queryKey: ['admin', 'iam', 'branches'],
+    queryFn: async () => (await adminCatalogApi.listBranches()).items,
+    enabled:
+      (detailOpen && detailRoleCode === 'RECEPTIONIST') ||
+      (createOpen && createRoleCode === 'RECEPTIONIST'),
+  });
+
+  const doctorsQuery = useQuery({
+    queryKey: ['admin', 'iam', 'doctors'],
+    queryFn: async () => (await adminCatalogApi.listDoctors()).items,
+    enabled:
+      (detailOpen && detailRoleCode === 'DOCTOR') ||
+      (createOpen && createRoleCode === 'DOCTOR'),
+  });
+
+  // Current Identity scope (ASSIGNED doctorId / BRANCH branchId) from the user
+  // record's dataScopes; authoritative over the Provider doctor.userId link.
+  const identityScopeIdForRole = (roleCode: string): string => {
+    const scopeType = ROLE_SCOPE_MAP[roleCode];
+    if (!scopeType || !selectedUser) return '';
+    return (
+      selectedUser.dataScopes?.find((s) => s.scopeType === scopeType && s.scopeId)?.scopeId ?? ''
+    );
+  };
+
+  // Hồ sơ bác sĩ đã liên kết với tài khoản khác (Provider doctor.userId) không cấp ASSIGNED cho người khác được.
+  const detailDoctorOptions = (doctorsQuery.data ?? []).filter(
+    (d) =>
+      !d.userId ||
+      d.userId === selectedUser?.userId ||
+      d.id === identityScopeIdForRole('DOCTOR'),
+  );
+  const createDoctorOptions = (doctorsQuery.data ?? []).filter((d) => !d.userId);
+
+  // Seed the scope select once from the current assignment: Identity dataScopes
+  // first (SSOT), falling back to the Provider link (doctor.userId === user).
+  const linkedDoctor = (doctorsQuery.data ?? []).find(
+    (d) => d.userId && d.userId === selectedUser?.userId,
+  );
+  const seedScopeId = identityScopeIdForRole(detailRoleCode) || linkedDoctor?.id || '';
+  const seededScopeUserRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!detailOpen) {
+      seededScopeUserRef.current = null;
+      return;
+    }
+    if (!selectedUser || seededScopeUserRef.current === selectedUser.userId) return;
+    if (seedScopeId) {
+      seededScopeUserRef.current = selectedUser.userId;
+      setDetailScopeId(seedScopeId);
+    }
+  }, [detailOpen, selectedUser, seedScopeId]);
+
+  const detailScopeType: IamDataScope = ROLE_SCOPE_MAP[detailRoleCode] ?? 'SELF';
+  const roleChanged = Boolean(selectedUser && detailRoleCode !== (selectedUser.roles[0] ?? ''));
+  const statusChanged = Boolean(selectedUser && detailStatus !== selectedUser.status);
+  // Changing only the assigned doctor/branch (scope) must also enable Save;
+  // previously the button stayed disabled unless role/status changed.
+  const needsScopeId = detailScopeType === 'BRANCH' || detailScopeType === 'ASSIGNED';
+  const currentScopeId = needsScopeId
+    ? identityScopeIdForRole(detailRoleCode) ||
+      (detailRoleCode === 'DOCTOR' ? linkedDoctor?.id ?? '' : '')
+    : '';
+  const scopeChanged = needsScopeId && detailScopeId !== currentScopeId;
+  const scopeIdMissing = (roleChanged || scopeChanged) && needsScopeId && !detailScopeId;
+  const roleOptions = useMemo(() => {
+    const fromApi = (rolesQuery.data ?? []).filter((r) =>
+      (SYSTEM_ROLE_CODES as readonly string[]).includes(r.roleCode),
+    );
+    if (fromApi.length > 0) return fromApi.map((r) => ({ roleId: r.roleId, roleCode: r.roleCode }));
+    return SYSTEM_ROLE_CODES.map((roleCode) => ({ roleId: '', roleCode }));
+  }, [rolesQuery.data]);
+
+  const createScopeType: IamDataScope = ROLE_SCOPE_MAP[createRoleCode] ?? 'SELF';
+  const createInvalid =
+    !createUsername.trim() ||
+    (!createEmail.trim() && !createPhone.trim()) ||
+    createPassword.length < 10 ||
+    ((createRoleCode === 'RECEPTIONIST' || createRoleCode === 'DOCTOR') && !createScopeId) ||
+    (createRoleCode === 'PATIENT' &&
+      (!createPatientLastName.trim() || !createPatientFirstName.trim()));
+
+  const previewPermissions = useMemo(() => {
+    if (!selectedUser) return [] as string[];
+    if (selectedUser.permissions.length > 0) return selectedUser.permissions;
+    const byRole = new Map((rolesQuery.data ?? []).map((r) => [r.roleCode, r.permissions]));
+    return [...new Set(selectedUser.roles.flatMap((r) => byRole.get(r) ?? []))];
+  }, [selectedUser, rolesQuery.data]);
+
+  const userAuditLogs = useMemo(
+    () =>
+      (auditLogsQuery.data ?? []).filter(
+        (log) => log.targetUserId === selectedUser?.userId || log.actorUserId === selectedUser?.userId,
+      ),
+    [auditLogsQuery.data, selectedUser],
+  );
+
   const statusMutation = useMutation({
     mutationFn: async (vars: { userId: string; status: IamUserStatus; reason: string }) =>
       adminIamApi.setUserStatus(vars.userId, { status: vars.status, reason: vars.reason }),
     onSuccess: async (res) => {
       setFeedback({
         tone: 'success',
-        text: `Đã cập nhật trạng thái tài khoản ${res.data.email} sang ${res.data.status}.`,
+        text: `Đã cập nhật trạng thái tài khoản ${res.data.email} sang ${userStatusBadgeProps(res.data.status).label}.`,
       });
+      setDetailOpen(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
         queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'user', res.data.userId] }),
@@ -164,6 +311,162 @@ export function AdminUsersPage() {
         err instanceof ApiError
           ? err.message || 'Không thể cập nhật trạng thái tài khoản.'
           : 'Không thể cập nhật trạng thái tài khoản.';
+      setFeedback({ tone: 'danger', text: msg });
+    },
+  });
+
+  const roleScopeMutation = useMutation({
+    mutationFn: async (vars: { userId: string; roleCode: string; scopeType: IamDataScope; scopeId?: string; scopeOnly?: boolean }) => {
+      const role = roleOptions.find((r) => r.roleCode === vars.roleCode);
+      if (!role?.roleId) {
+        throw new Error('Không tải được roleId cho vai trò đã chọn. Vui lòng tải lại trang và thử lại.');
+      }
+      await adminIamApi.replaceUserRoles(vars.userId, [role.roleId]);
+      await adminIamApi.replaceUserDataScopes(vars.userId, [
+        {
+          roleId: role.roleId,
+          scopeType: vars.scopeType,
+          ...(vars.scopeId ? { scopeId: vars.scopeId } : {}),
+        },
+      ]);
+      return vars;
+    },
+    onSuccess: async (vars) => {
+      if (!statusChanged) {
+        setFeedback({
+          tone: 'success',
+          text: vars.scopeOnly
+            ? `Đã cập nhật phạm vi dữ liệu (${vars.scopeType}) cho tài khoản. Toàn bộ phiên đăng nhập của tài khoản đã bị thu hồi.`
+            : `Đã cập nhật vai trò sang ${vars.roleCode} (${vars.scopeType}). Toàn bộ phiên đăng nhập của tài khoản đã bị thu hồi.`,
+        });
+        setDetailOpen(false);
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'user', vars.userId] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'audit-logs'] }),
+      ]);
+      if (statusChanged) {
+        statusMutation.mutate({
+          userId: vars.userId,
+          status: detailStatus,
+          reason: detailReason.trim(),
+        });
+      }
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof ApiError
+          ? err.message || 'Không thể cập nhật vai trò tài khoản.'
+          : err instanceof Error && err.message
+            ? err.message
+            : 'Không thể cập nhật vai trò tài khoản.';
+      setFeedback({ tone: 'danger', text: msg });
+    },
+  });
+
+  const passwordMutation = useMutation({
+    mutationFn: async (vars: { userId: string; password: string }) =>
+      adminIamApi.updateUser(vars.userId, { password: vars.password }),
+    onSuccess: async (_res, vars) => {
+      setDetailNewPassword('');
+      setFeedback({
+        tone: 'success',
+        text: 'Đã đặt lại mật khẩu. Toàn bộ phiên đăng nhập của tài khoản đã bị thu hồi.',
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'user', vars.userId] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'audit-logs'] }),
+      ]);
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof ApiError
+          ? err.message || 'Không thể đặt lại mật khẩu.'
+          : 'Không thể đặt lại mật khẩu.';
+      setFeedback({ tone: 'danger', text: msg });
+    },
+  });
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const roleCode = createRoleCode;
+      const role = roleOptions.find((r) => r.roleCode === roleCode);
+      const created = await adminIamApi.createUser({
+        username: createUsername.trim(),
+        email: createEmail.trim() || undefined,
+        phone: createPhone.trim() || undefined,
+        status: createStatus,
+        password: createPassword || undefined,
+        roleIds: role?.roleId ? [role.roleId] : undefined,
+      });
+      const failures: string[] = [];
+      if (role?.roleId) {
+        try {
+          await adminIamApi.replaceUserDataScopes(created.data.userId, [
+            {
+              roleId: role.roleId,
+              scopeType: ROLE_SCOPE_MAP[roleCode] ?? 'SELF',
+              ...(createScopeId ? { scopeId: createScopeId } : {}),
+            },
+          ]);
+        } catch {
+          failures.push('cấp Data Scope');
+        }
+      }
+      if (roleCode === 'PATIENT') {
+        // Identity chỉ mở quyền SELF cho PATIENT khi hồ sơ Consumer đã liên kết (userId).
+        try {
+          await patientsApi.createPatient({
+            fullName: `${createPatientLastName.trim()} ${createPatientFirstName.trim()}`.trim(),
+            userId: created.data.userId,
+            dateOfBirth: '',
+            phone: createPhone.trim(),
+          });
+        } catch {
+          failures.push('tạo hồ sơ bệnh nhân liên kết');
+        }
+      }
+      return { user: created.data, failures, roleCode };
+    },
+    onSuccess: async ({ user, failures, roleCode }) => {
+      if (failures.length > 0) {
+        // Tài khoản đã tạo nhưng còn bước cấu hình lỗi: giữ popup mở và báo lỗi ngay trong popup.
+        setCreateError(
+          `Đã tạo tài khoản ${user.email} nhưng thất bại khi ${failures.join(' và ')}. Có thể bấm X để thoát và mở Chi tiết để bổ sung.`,
+        );
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
+          queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'audit-logs'] }),
+        ]);
+        return;
+      }
+      setCreateOpen(false);
+      setCreateError(null);
+      setCreateUsername('');
+      setCreateEmail('');
+      setCreatePhone('');
+      setCreatePassword('');
+      setCreateScopeId('');
+      setCreatePatientLastName('');
+      setCreatePatientFirstName('');
+      setFeedback({
+        tone: 'success',
+        text: `Đã tạo tài khoản ${user.email} với vai trò ${roleCode}.`,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'users'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'iam', 'audit-logs'] }),
+      ]);
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof ApiError
+          ? err.message || 'Không thể tạo tài khoản.'
+          : 'Không thể tạo tài khoản.';
+      // Lỗi khi thêm mới phải hiện trong popup và popup không tự đóng.
+      setCreateError(msg);
       setFeedback({ tone: 'danger', text: msg });
     },
   });
@@ -189,6 +492,7 @@ export function AdminUsersPage() {
         err instanceof ApiError
           ? err.message || 'Không thể thu hồi phiên đăng nhập.'
           : 'Không thể thu hồi phiên đăng nhập.';
+      setRevokeError(msg);
       setFeedback({ tone: 'danger', text: msg });
     },
   });
@@ -204,6 +508,40 @@ export function AdminUsersPage() {
       keyword: keywordInput.trim() || undefined,
       roleCode: roleInput || undefined,
       status: statusInput || undefined,
+    });
+  };
+
+  const openDetailUser = (item: IamUserRecord) => {
+    setSelectedUserId(item.userId);
+    setDetailStatus(item.status);
+    setDetailReason('');
+    setDetailRoleCode(item.roles[0] ?? 'PATIENT');
+    setDetailScopeId('');
+    setDetailNewPassword('');
+    setDetailTab('role-scope');
+    setDetailOpen(true);
+  };
+
+  const saveDetail = () => {
+    if (!selectedUser) return;
+    if (!roleChanged && !statusChanged && !scopeChanged) {
+      setFeedback({ tone: 'success', text: `Tài khoản ${selectedUser.email} chưa có thay đổi.` });
+      return;
+    }
+    if (roleChanged || scopeChanged) {
+      roleScopeMutation.mutate({
+        userId: selectedUser.userId,
+        roleCode: detailRoleCode,
+        scopeType: detailScopeType,
+        scopeId: detailScopeId || undefined,
+        scopeOnly: !roleChanged,
+      });
+      return;
+    }
+    statusMutation.mutate({
+      userId: selectedUser.userId,
+      status: detailStatus,
+      reason: detailReason.trim(),
     });
   };
 
@@ -223,28 +561,32 @@ export function AdminUsersPage() {
           title="Quản trị người dùng và phân quyền"
           subtitle="Quản lý trạng thái tài khoản, xem data scope & phiên đăng nhập và kiểm toán IAM. Tài khoản IAM tách biệt hoàn toàn với hồ sơ bệnh nhân/bác sĩ."
           actions={
-            <StatusBadge
-              label="Tạo user & Role/Permission CRUD: Deferred (F007/F008)"
-              tone="warning"
-            />
+            <div className="iam-header-actions">
+              <span className="catalog-feature-badge">AD02</span>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+              >
+                Tạo tài khoản
+              </Button>
+            </div>
           }
         />
 
-        <Alert tone="info" title="Phạm vi triển khai demo (F022 — SHOULD)">
-          Màn hình hỗ trợ tra cứu tài khoản IAM, bật/tắt trạng thái tài khoản, xem & thu hồi phiên
-          đăng nhập và kiểm toán IAM. Chức năng tạo người dùng mới và chỉnh sửa Role/Permission
-          (F007/F008) được đánh dấu <strong>Deferred</strong> theo phạm vi demo.
-        </Alert>
+        {feedback && !detailOpen ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
 
-        {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
-
-        <div className="doctor-workspace-grid">
+        <div className="patient-stack">
           <div className="patient-stack">
             <section className="ui-card patient-panel" aria-label="Bộ lọc người dùng IAM">
-              <form className="patient-filters" onSubmit={handleFilterSubmit}>
+              <form className="iam-filter-bar" onSubmit={handleFilterSubmit}>
                 <div className="ui-field">
                   <label className="ui-field__label" htmlFor="iam-search-keyword">
-                    Tìm email / tên / user ID
+                    Tìm kiếm
                   </label>
                   <input
                     id="iam-search-keyword"
@@ -252,7 +594,7 @@ export function AdminUsersPage() {
                     type="search"
                     value={keywordInput}
                     onChange={(e) => setKeywordInput(e.target.value)}
-                    placeholder="VD: doctor01@clinic.vn hoặc USR-00428"
+                    placeholder="Email, tên đăng nhập hoặc user ID..."
                   />
                 </div>
                 <div className="ui-field">
@@ -265,7 +607,7 @@ export function AdminUsersPage() {
                     value={roleInput}
                     onChange={(e) => setRoleInput(e.target.value)}
                   >
-                    <option value="">Tất cả</option>
+                    <option value="">Tất cả vai trò</option>
                     <option value="PATIENT">PATIENT</option>
                     <option value="DOCTOR">DOCTOR</option>
                     <option value="RECEPTIONIST">RECEPTIONIST</option>
@@ -282,15 +624,15 @@ export function AdminUsersPage() {
                     value={statusInput}
                     onChange={(e) => setStatusInput(e.target.value)}
                   >
-                    <option value="">Tất cả</option>
-                    <option value="ACTIVE">ACTIVE</option>
-                    <option value="DISABLED">DISABLED</option>
-                    <option value="LOCKED">LOCKED</option>
-                    <option value="PENDING">PENDING</option>
+                    <option value="">Tất cả trạng thái</option>
+                    <option value="ACTIVE">Hoạt động</option>
+                    <option value="PENDING">Chờ xác nhận</option>
+                    <option value="LOCKED">Đã khóa</option>
+                    <option value="DISABLED">Đã vô hiệu hóa</option>
                   </select>
                 </div>
-                <div className="patient-filters__action">
-                  <Button type="submit" variant="secondary">
+                <div className="catalog-filter-bar__action">
+                  <Button type="submit" variant="primary">
                     Lọc
                   </Button>
                 </div>
@@ -324,10 +666,10 @@ export function AdminUsersPage() {
                   <table className="patient-table">
                     <thead>
                       <tr>
-                        <th>Tài khoản</th>
+                        <th>Tên / Email</th>
                         <th>Vai trò</th>
+                        <th>Data Scope</th>
                         <th>Trạng thái</th>
-                        <th>Scope</th>
                         <th>Thao tác</th>
                       </tr>
                     </thead>
@@ -344,29 +686,27 @@ export function AdminUsersPage() {
                           >
                             <td>
                               <div className="patient-stack--tight">
-                                <strong>{item.email}</strong>
-                                <span className="patient-panel__meta">
-                                  {item.fullName} · {item.userId}
-                                </span>
+                                <strong>{item.fullName}</strong>
+                                <div className="patient-panel__meta">{item.email}</div>
                               </div>
                             </td>
                             <td>
-                              <StatusBadge label={item.roles.join(', ')} tone="info" />
-                            </td>
-                            <td>
-                              <StatusBadge label={badge.label} tone={badge.tone} />
+                              <StatusBadge label={item.roles.join(', ')} tone={roleBadgeTone(item.roles)} />
                             </td>
                             <td>
                               <span>{item.dataScope}</span>
                             </td>
                             <td>
+                              <StatusBadge label={badge.label} tone={badge.tone} />
+                            </td>
+                            <td>
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSelected ? 'primary' : 'secondary'}
-                                  onClick={() => setSelectedUserId(item.userId)}
+                                  variant="secondary" className="admin-detail-button"
+                                  onClick={() => openDetailUser(item)}
                                 >
-                                  {isSelected ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -494,14 +834,23 @@ export function AdminUsersPage() {
             </section>
           </div>
 
-          <aside className="patient-stack" aria-label="Chi tiết tài khoản và phiên đăng nhập">
-            <section className="ui-card patient-panel">
-              <div className="patient-panel__head">
-                <h2 className="patient-panel__title">Cấu hình tài khoản</h2>
-                {selectedUser ? (
-                  <StatusBadge label={selectedUser.roles.join(', ')} tone="info" />
-                ) : null}
-              </div>
+          <TabbedDetailModal
+            open={detailOpen}
+            onClose={() => setDetailOpen(false)}
+            title={`Chi tiết tài khoản${selectedUser ? ` · ${selectedUser.username}` : ''}`}
+            tabs={[
+              { id: 'role-scope', label: 'Vai trò & Data Scope' },
+              { id: 'permissions', label: 'Permission Preview' },
+              { id: 'sessions', label: 'Phiên hoạt động' },
+              { id: 'audit', label: 'IAM Audit Log' },
+            ]}
+            activeTabId={detailTab}
+            onTabChange={(id) => setDetailTab(id as typeof detailTab)}
+            tabListLabel="Chi tiết tài khoản IAM"
+            feedback={feedback}
+          >
+            {detailTab === 'role-scope' ? (
+              <>
 
               {!selectedUser ? (
                 <EmptyState
@@ -525,109 +874,521 @@ export function AdminUsersPage() {
                     chỉ ảnh hưởng quyền truy cập và phiên đăng nhập.
                   </Alert>
 
-                  <div className="patient-info-box">
-                    <h3 className="patient-info-box__title">Quy ước Data Scope</h3>
-                    <ul className="patient-info-box__list">
-                      <li>PATIENT: SELF</li>
-                      <li>DOCTOR: ASSIGNED</li>
-                      <li>RECEPTIONIST: BRANCH</li>
-                      <li>ADMIN: GLOBAL*</li>
-                    </ul>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="iam-detail-code">
+                      Mã tài khoản
+                    </label>
+                    <input id="iam-detail-code" className="ui-input" readOnly value={selectedUser.username} />
                   </div>
-
-                  <div>
-                    <div className="patient-panel__head">
-                      <h3 className="patient-info-box__title">Permission Preview (Chỉ đọc)</h3>
-                      <StatusBadge label="Deferred (F007/F008)" tone="warning" />
-                    </div>
-                    <ul className="patient-info-box__list">
-                      {selectedUser.permissions.map((perm) => (
-                        <li key={perm}>
-                          <code>{perm}</code>
-                        </li>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="iam-detail-role">
+                      Vai trò (Role)
+                    </label>
+                    <select
+                      id="iam-detail-role"
+                      className="ui-input"
+                      value={detailRoleCode}
+                      onChange={(e) => {
+                        setDetailRoleCode(e.target.value);
+                        setDetailScopeId('');
+                      }}
+                    >
+                      {roleOptions.map((r) => (
+                        <option key={r.roleCode} value={r.roleCode}>
+                          {r.roleCode}
+                        </option>
                       ))}
-                    </ul>
+                    </select>
+                    <p className="patient-panel__meta">
+                      Đổi vai trò sẽ thu hồi toàn bộ phiên đăng nhập của tài khoản.
+                    </p>
                   </div>
-
-                  <div>
-                    <div className="patient-panel__head">
-                      <h3 className="patient-info-box__title">Phiên hoạt động</h3>
-                      <span className="patient-panel__meta">
-                        {sessionsQuery.data?.length ?? 0} phiên
-                      </span>
-                    </div>
-
-                    {sessionsQuery.isPending ? (
-                      <Skeleton height="96px" />
-                    ) : sessionsQuery.isError ? (
-                      <ErrorState
-                        title="Không tải được danh sách phiên"
-                        onRetry={() => void sessionsQuery.refetch()}
-                      />
-                    ) : (sessionsQuery.data?.length ?? 0) === 0 ? (
-                      <EmptyState
-                        title="Không có phiên đang hoạt động"
-                        description="Tất cả phiên của tài khoản này đã đăng xuất hoặc bị thu hồi."
-                      />
-                    ) : (
-                      <ul className="doctor-audit-list">
-                        {sessionsQuery.data!.map((session) => (
-                          <li key={session.sessionId} className="doctor-audit-item">
-                            <div className="doctor-audit-item__head">
-                              <strong>{session.clientLabel}</strong>
-                              <StatusBadge label={session.sessionId} tone="neutral" />
-                            </div>
-                            <p className="doctor-audit-item__detail">
-                              IP: {session.ipMasked} · Hoạt động: {formatDateTimeVi(session.lastActiveAt)}
-                            </p>
-                            <div className="patient-actions-row">
-                              <Button
-                                size="sm"
-                                variant="danger"
-                                onClick={() => setSessionToRevoke(session)}
-                              >
-                                Thu hồi phiên đăng nhập
-                              </Button>
-                            </div>
-                          </li>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="iam-detail-scope">
+                      Data Scope
+                    </label>
+                    <select id="iam-detail-scope" className="ui-input" disabled value={detailScopeType}>
+                      <option value="GLOBAL">GLOBAL</option>
+                      <option value="BRANCH">BRANCH</option>
+                      <option value="ASSIGNED">ASSIGNED</option>
+                      <option value="SELF">SELF</option>
+                    </select>
+                    <p className="patient-panel__meta">
+                      Data Scope suy ra theo vai trò: PATIENT→SELF, DOCTOR→ASSIGNED,
+                      RECEPTIONIST→BRANCH, ADMIN→GLOBAL.
+                    </p>
+                  </div>
+                  {detailRoleCode === 'RECEPTIONIST' ? (
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="iam-detail-branch">
+                        Cơ sở áp dụng (Branch) *
+                      </label>
+                      <select
+                        id="iam-detail-branch"
+                        className="ui-input"
+                        value={detailScopeId}
+                        onChange={(e) => setDetailScopeId(e.target.value)}
+                      >
+                        <option value="">Chọn cơ sở...</option>
+                        {(branchesQuery.data ?? []).map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} ({b.code})
+                          </option>
                         ))}
-                      </ul>
-                    )}
+                      </select>
+                      {branchesQuery.isPending ? (
+                        <p className="patient-panel__meta">Đang tải danh sách cơ sở...</p>
+                      ) : branchesQuery.isError ? (
+                        <p className="patient-panel__meta">Không tải được danh sách cơ sở.</p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {detailRoleCode === 'DOCTOR' ? (
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="iam-detail-doctor">
+                        Hồ sơ bác sĩ được phân công *
+                      </label>
+                      <select
+                        id="iam-detail-doctor"
+                        className="ui-input"
+                        value={detailScopeId}
+                        onChange={(e) => setDetailScopeId(e.target.value)}
+                      >
+                        <option value="">Chọn hồ sơ bác sĩ...</option>
+                        {detailDoctorOptions.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.fullName}
+                          </option>
+                        ))}
+                      </select>
+                      {doctorsQuery.isPending ? (
+                        <p className="patient-panel__meta">Đang tải danh sách bác sĩ...</p>
+                      ) : doctorsQuery.isError ? (
+                        <p className="patient-panel__meta">Không tải được danh sách bác sĩ.</p>
+                      ) : detailScopeId &&
+                        detailDoctorOptions.some((d) => d.id === detailScopeId) ? (
+                        <p className="patient-panel__meta">
+                          Đang phân công:{' '}
+                          {
+                            detailDoctorOptions.find((d) => d.id === detailScopeId)
+                              ?.fullName
+                          }
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="iam-detail-status">
+                      Trạng thái tài khoản
+                    </label>
+                    <select
+                      id="iam-detail-status"
+                      className="ui-input"
+                      value={detailStatus}
+                      onChange={(e) => setDetailStatus(e.target.value as IamUserStatus)}
+                    >
+                      <option value="ACTIVE">Hoạt động</option>
+                      <option value="PENDING">Chờ xác nhận</option>
+                      <option value="LOCKED">Đã khóa</option>
+                      <option value="DISABLED">Đã vô hiệu hóa</option>
+                    </select>
                   </div>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="iam-detail-reason">
+                      Lý do thay đổi (Audit Reason) *
+                    </label>
+                    <input
+                      id="iam-detail-reason"
+                      className="ui-input"
+                      value={detailReason}
+                      onChange={(e) => setDetailReason(e.target.value)}
+                      placeholder="Nhập lý do thay đổi trạng thái tài khoản..."
+                    />
+                  </div>
+                  <div className="ui-field">
+                    <label className="ui-field__label" htmlFor="iam-detail-new-password">
+                      Mật khẩu mới (đặt lại bởi Admin)
+                    </label>
+                    <input
+                      id="iam-detail-new-password"
+                      className="ui-input"
+                      type="password"
+                      autoComplete="new-password"
+                      value={detailNewPassword}
+                      onChange={(e) => setDetailNewPassword(e.target.value)}
+                      placeholder="Nhập mật khẩu mới (tối thiểu 10 ký tự)..."
+                    />
+                    <p className="patient-panel__meta">
+                      Để trống nếu không đổi mật khẩu. Đặt lại mật khẩu sẽ thu hồi toàn bộ phiên
+                      đăng nhập của tài khoản.
+                    </p>
+                  </div>
+                  <div className="iam-detail-actions">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      loading={passwordMutation.isPending}
+                      disabled={detailNewPassword.length < 10}
+                      onClick={() =>
+                        selectedUser &&
+                        passwordMutation.mutate({
+                          userId: selectedUser.userId,
+                          password: detailNewPassword,
+                        })
+                      }
+                    >
+                      Đặt lại mật khẩu
+                    </Button>
+                  </div>
+                  <div className="iam-detail-actions">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setDetailStatus(selectedUser.status);
+                        setDetailRoleCode(selectedUser.roles[0] ?? 'PATIENT');
+                        setDetailScopeId(currentScopeId);
+                        setDetailReason('');
+                      }}
+                    >
+                      Đặt lại
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      loading={statusMutation.isPending || roleScopeMutation.isPending}
+                      disabled={
+                        (!roleChanged && !statusChanged && !scopeChanged) ||
+                        scopeIdMissing ||
+                        (statusChanged &&
+                          (detailStatus === 'LOCKED' || detailStatus === 'DISABLED') &&
+                          !detailReason.trim())
+                      }
+                      onClick={saveDetail}
+                    >
+                      Lưu thay đổi
+                    </Button>
+                  </div>
+
                 </div>
               )}
-            </section>
-          </aside>
+              </>
+            ) : null}
+
+            {detailTab === 'permissions' ? (
+              <section aria-label="Permission Preview">
+                <div className="patient-panel__head">
+                  <h3 className="patient-info-box__title">Permission Preview (Chỉ đọc)</h3>
+                  <StatusBadge label="Chỉ đọc" tone="info" />
+                </div>
+                {previewPermissions.length === 0 ? (
+                  <p className="patient-panel__meta">Tài khoản chưa có quyền trực tiếp.</p>
+                ) : (
+                  <ul className="patient-info-box__list">
+                    {previewPermissions.map((perm) => (
+                      <li key={perm}>
+                        <code>{perm}</code>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : null}
+
+            {detailTab === 'sessions' ? (
+              <section aria-label="Phiên hoạt động">
+                <div className="patient-panel__head">
+                  <h3 className="patient-info-box__title">Phiên hoạt động</h3>
+                  <span className="patient-panel__meta">
+                    {sessionsQuery.data?.length ?? 0} phiên
+                  </span>
+                </div>
+                {sessionsQuery.isPending ? (
+                  <Skeleton height="96px" />
+                ) : sessionsQuery.isError ? (
+                  <ErrorState
+                    title="Không tải được danh sách phiên"
+                    onRetry={() => void sessionsQuery.refetch()}
+                  />
+                ) : (sessionsQuery.data?.length ?? 0) === 0 ? (
+                  <EmptyState
+                    title="Không có phiên đang hoạt động"
+                    description="Tất cả phiên của tài khoản này đã đăng xuất hoặc bị thu hồi."
+                  />
+                ) : (
+                  <ul className="doctor-audit-list">
+                    {sessionsQuery.data!.map((session) => (
+                      <li key={session.sessionId} className="doctor-audit-item">
+                        <div className="doctor-audit-item__head">
+                          <strong>{session.clientLabel}</strong>
+                          <StatusBadge label={session.sessionId} tone="neutral" />
+                        </div>
+                        <p className="doctor-audit-item__detail">
+                          IP: {session.ipMasked} · Hoạt động: {formatDateTimeVi(session.lastActiveAt)}
+                        </p>
+                        <div className="patient-actions-row">
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => {
+                              setDetailOpen(false);
+                              setRevokeError(null);
+                              setSessionToRevoke(session);
+                            }}
+                          >
+                            Thu hồi phiên đăng nhập
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : null}
+
+            {detailTab === 'audit' ? (
+              <section aria-label="IAM Audit Log">
+                {auditLogsQuery.isPending ? (
+                  <Skeleton height="120px" />
+                ) : auditLogsQuery.isError ? (
+                  <ErrorState
+                    title="Không tải được nhật ký kiểm toán IAM"
+                    onRetry={() => void auditLogsQuery.refetch()}
+                  />
+                ) : userAuditLogs.length === 0 ? (
+                  <p className="patient-panel__meta">Chưa có bản ghi kiểm toán cho tài khoản này.</p>
+                ) : (
+                  <ul className="doctor-audit-list">
+                    {userAuditLogs.map((log) => (
+                      <li key={log.id} className="doctor-audit-item">
+                        <div className="doctor-audit-item__head">
+                          <StatusBadge label={log.action} tone="info" />
+                          <span>{formatDateTimeVi(log.occurredAt)}</span>
+                        </div>
+                        <p className="doctor-audit-item__detail">
+                          <strong>{log.actorEmail}</strong> → {log.targetEmail ?? log.targetUserId ?? '—'}:{' '}
+                          {log.detail}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : null}
+          </TabbedDetailModal>
         </div>
       </div>
 
       <Modal
-        open={Boolean(sessionToRevoke)}
-        onClose={() => setSessionToRevoke(null)}
-        title="Xác nhận thu hồi phiên đăng nhập"
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        className="ui-modal--wide"
+        title="Tạo tài khoản IAM mới"
         footer={
           <div className="patient-actions-row">
-            <Button variant="secondary" onClick={() => setSessionToRevoke(null)}>
+            <Button variant="secondary" onClick={() => setCreateOpen(false)}>
               Hủy
             </Button>
             <Button
-              variant="danger"
-              loading={revokeMutation.isPending}
-              onClick={() => {
-                if (sessionToRevoke) revokeMutation.mutate(sessionToRevoke);
-              }}
+              variant="primary"
+              loading={createMutation.isPending}
+              disabled={createInvalid}
+              onClick={() => createMutation.mutate()}
             >
-              Xác nhận thu hồi
+              Tạo tài khoản
             </Button>
           </div>
         }
+      >
+        <div className="patient-stack">
+          {createError ? <Alert tone="danger">{createError}</Alert> : null}
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-username">
+              Tên đăng nhập *
+            </label>
+            <input
+              id="iam-create-username"
+              className="ui-input"
+              value={createUsername}
+              onChange={(e) => setCreateUsername(e.target.value)}
+              placeholder="VD: reception02"
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-email">
+              Email (bắt buộc nếu không nhập số điện thoại)
+            </label>
+            <input
+              id="iam-create-email"
+              className="ui-input"
+              type="email"
+              value={createEmail}
+              onChange={(e) => setCreateEmail(e.target.value)}
+              placeholder="VD: reception02@medibook.local"
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-phone">
+              Số điện thoại
+            </label>
+            <input
+              id="iam-create-phone"
+              className="ui-input"
+              value={createPhone}
+              onChange={(e) => setCreatePhone(e.target.value)}
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-password">
+              Mật khẩu khởi tạo *
+            </label>
+            <input
+              id="iam-create-password"
+              className="ui-input"
+              type="password"
+              autoComplete="new-password"
+              value={createPassword}
+              onChange={(e) => setCreatePassword(e.target.value)}
+              placeholder="Tối thiểu 10 ký tự"
+            />
+          </div>
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-role">
+              Vai trò (Role)
+            </label>
+            <select
+              id="iam-create-role"
+              className="ui-input"
+              value={createRoleCode}
+              onChange={(e) => {
+                setCreateRoleCode(e.target.value);
+                setCreateScopeId('');
+              }}
+            >
+              {roleOptions.map((r) => (
+                <option key={r.roleCode} value={r.roleCode}>
+                  {r.roleCode}
+                </option>
+              ))}
+            </select>
+            <p className="patient-panel__meta">Data Scope sẽ được cấp theo vai trò: {createScopeType}.</p>
+          </div>
+          {createRoleCode === 'PATIENT' ? (
+            <>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="iam-create-patient-lastname">
+                  Họ bệnh nhân *
+                </label>
+                <input
+                  id="iam-create-patient-lastname"
+                  className="ui-input"
+                  value={createPatientLastName}
+                  onChange={(e) => setCreatePatientLastName(e.target.value)}
+                  placeholder="VD: Nguyễn"
+                />
+              </div>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="iam-create-patient-firstname">
+                  Tên bệnh nhân *
+                </label>
+                <input
+                  id="iam-create-patient-firstname"
+                  className="ui-input"
+                  value={createPatientFirstName}
+                  onChange={(e) => setCreatePatientFirstName(e.target.value)}
+                  placeholder="VD: Văn An"
+                />
+                <p className="patient-panel__meta">
+                  Hồ sơ bệnh nhân sẽ được tạo và liên kết với tài khoản này để mở quyền SELF.
+                </p>
+              </div>
+            </>
+          ) : null}
+          {createRoleCode === 'RECEPTIONIST' ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="iam-create-branch">
+                Cơ sở áp dụng (Branch) *
+              </label>
+              <select
+                id="iam-create-branch"
+                className="ui-input"
+                value={createScopeId}
+                onChange={(e) => setCreateScopeId(e.target.value)}
+              >
+                <option value="">Chọn cơ sở...</option>
+                {(branchesQuery.data ?? []).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({b.code})
+                  </option>
+                ))}
+              </select>
+              {branchesQuery.isPending ? (
+                <p className="patient-panel__meta">Đang tải danh sách cơ sở...</p>
+              ) : branchesQuery.isError ? (
+                <p className="patient-panel__meta">Không tải được danh sách cơ sở.</p>
+              ) : null}
+            </div>
+          ) : null}
+          {createRoleCode === 'DOCTOR' ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="iam-create-doctor">
+                Hồ sơ bác sĩ được phân công *
+              </label>
+              <select
+                id="iam-create-doctor"
+                className="ui-input"
+                value={createScopeId}
+                onChange={(e) => setCreateScopeId(e.target.value)}
+              >
+                <option value="">Chọn hồ sơ bác sĩ...</option>
+                {createDoctorOptions.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.fullName}
+                  </option>
+                ))}
+              </select>
+              {doctorsQuery.isPending ? (
+                <p className="patient-panel__meta">Đang tải danh sách bác sĩ...</p>
+              ) : doctorsQuery.isError ? (
+                <p className="patient-panel__meta">Không tải được danh sách bác sĩ.</p>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="ui-field">
+            <label className="ui-field__label" htmlFor="iam-create-status">
+              Trạng thái khởi tạo
+            </label>
+            <select
+              id="iam-create-status"
+              className="ui-input"
+              value={createStatus}
+              onChange={(e) => setCreateStatus(e.target.value as IamUserStatus)}
+            >
+              <option value="ACTIVE">Hoạt động</option>
+              <option value="PENDING">Chờ xác nhận</option>
+            </select>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmModal
+        open={Boolean(sessionToRevoke)}
+        onClose={() => setSessionToRevoke(null)}
+        title="Xác nhận thu hồi phiên đăng nhập"
+        confirmLabel="Xác nhận thu hồi"
+        confirmVariant="danger"
+        confirmLoading={revokeMutation.isPending}
+        onConfirm={() => {
+          if (sessionToRevoke) revokeMutation.mutate(sessionToRevoke);
+        }}
+        error={revokeError}
       >
         <p>
           Phiên <strong>{sessionToRevoke?.sessionId}</strong> ({sessionToRevoke?.clientLabel}) sẽ bị
           chấm dứt ngay lập tức và người dùng phải đăng nhập lại. Hành động này sẽ được ghi vào nhật
           ký kiểm toán IAM.
         </p>
-      </Modal>
+      </ConfirmModal>
     </StaffShell>
   );
 }

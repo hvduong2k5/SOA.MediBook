@@ -121,19 +121,21 @@ describe('Auth flow (#53)', () => {
     expect(await screen.findByText('Email này đã được đăng ký.')).toBeInTheDocument();
   });
 
-  it('guards protected routes and shows 403 ForbiddenState on role mismatch', async () => {
+  it('guards protected routes and redirects to role home on role mismatch', async () => {
     const user = userEvent.setup();
     renderAt('/admin/catalog');
 
     // Unauthenticated redirects to login
     expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
 
-    // Login as PATIENT -> redirected back to /admin/catalog -> 403 ForbiddenState
+    // Login as PATIENT -> redirected back to /admin/catalog -> bounced to patient home
     await user.type(screen.getByLabelText(/Email/i), 'patient.demo@medibook.local');
     await user.type(screen.getByLabelText(/Mật khẩu/i), 'demo-pass-123');
     await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
 
-    expect(await screen.findByText('Không có quyền truy cập')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Dashboard bệnh nhân' }),
+    ).toBeInTheDocument();
   });
 
   it('logs out and clears session tokens', async () => {

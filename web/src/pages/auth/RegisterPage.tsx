@@ -104,7 +104,7 @@ export function RegisterPage() {
               id="reg-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
-              placeholder="Tối thiểu 8 ký tự"
+              placeholder="Tối thiểu 10 ký tự"
               hasError={Boolean(errors.password)}
               {...register('password')}
             />

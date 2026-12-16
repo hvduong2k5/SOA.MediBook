@@ -30,6 +30,9 @@ export const mockIamUsersSeed: IamUserRecord[] = [
     phone: '0901234002',
     roles: ['DOCTOR'],
     dataScope: 'ASSIGNED',
+    dataScopes: [
+      { roleCode: 'DOCTOR', scopeType: 'ASSIGNED', scopeId: '40000000-0000-4000-8000-000000000001' },
+    ],
     permissions: [
       'appointment.read.assigned',
       'queue.read.assigned',
@@ -51,6 +54,9 @@ export const mockIamUsersSeed: IamUserRecord[] = [
     phone: '0901234003',
     roles: ['RECEPTIONIST'],
     dataScope: 'BRANCH',
+    dataScopes: [
+      { roleCode: 'RECEPTIONIST', scopeType: 'BRANCH', scopeId: '20000000-0000-4000-8000-000000000001' },
+    ],
     permissions: [
       'patient.read.all',
       'patient.create',

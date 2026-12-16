@@ -13,7 +13,6 @@ export const mockBookingPolicySeed: BookingPolicy = {
   allowOnlineReschedule: true,
   defaultSlotDurationMinutes: 30,
   defaultSlotCapacity: 1,
-  reservationHoldMinutes: 5,
   version: 1,
   updatedAt: '2026-12-01T08:00:00Z',
 };
@@ -25,7 +24,6 @@ export const mockQueuePolicySeed: QueuePolicy = {
   walkInPriorityScore: 100,
   gracePeriodMinutes: 15,
   averageConsultationMinutes: 15,
-  priorityStrategy: 'CHECKIN_THEN_APPOINTMENT',
   version: 1,
   updatedAt: '2026-12-01T08:00:00Z',
 };

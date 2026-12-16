@@ -17,7 +17,7 @@ const receptionist: CurrentUser = {
   fullName: 'Nguyễn Thu An',
   roles: ['RECEPTIONIST'],
   permissions: [],
-  branchId: 'b1',
+  branchId: '20000000-0000-4000-8000-000000000001',
 };
 
 function renderShell(user: CurrentUser, path = '/reception/patients', onLogout = vi.fn()) {
@@ -52,17 +52,22 @@ function StaffShellHarness() {
 }
 
 describe('StaffShell — mockup quầy tiếp đón', () => {
-  it('hiện brand, tiêu đề trang, pill cơ sở và 9 mục nav với 4 mục Sắp có', () => {
+  it('hiện brand, tiêu đề trang, pill cơ sở và 6 mục nav lễ tân với Audit đã bật link', async () => {
     renderShell(receptionist);
     expect(screen.getByText('MediBook')).toBeInTheDocument();
     expect(screen.getByText('Menu chính')).toBeInTheDocument();
     expect(screen.getByText('Tra cứu bệnh nhân')).toBeInTheDocument();
-    expect(screen.getByText(/Cơ sở:/)).toHaveTextContent('Đà Nẵng');
+    expect(await screen.findByText(/Cơ sở:/)).toHaveTextContent(
+      'Cơ sở 1 — Quận 1, TP. Hồ Chí Minh',
+    );
 
     const nav = screen.getByRole('navigation', { name: 'Menu chính' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(5);
-    expect(within(nav).getAllByText('Sắp có')).toHaveLength(4);
-    expect(within(nav).queryByRole('link', { name: /Cấu hình/ })).not.toBeInTheDocument();
+    expect(within(nav).getAllByRole('link')).toHaveLength(6);
+    expect(within(nav).queryByText('Sắp có')).not.toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Audit' })).toHaveAttribute(
+      'href',
+      '/reception/audit',
+    );
     expect(
       within(nav).getByRole('link', { name: 'Bệnh nhân' }).getAttribute('aria-current'),
     ).toBe('page');
@@ -88,14 +93,29 @@ describe('StaffShell — mockup quầy tiếp đón', () => {
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 
-  it('bác sĩ chỉ thấy mục Hàng đợi khám', () => {
+  it('bác sĩ thấy đủ 6 mục điều hướng chuyên môn', () => {
     renderShell(
       { ...receptionist, roles: ['DOCTOR'], fullName: 'BS Trần Văn Nam' },
       '/doctor/queue',
     );
     const nav = screen.getByRole('navigation', { name: 'Menu chính' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(1);
-    expect(within(nav).getByRole('link', { name: 'Hàng đợi khám' })).toBeInTheDocument();
+    expect(within(nav).getAllByRole('link')).toHaveLength(6);
+    for (const label of [
+      'Hàng đợi của tôi',
+      'Lịch làm việc',
+      'Workspace khám',
+      'Xét nghiệm',
+      'Đơn thuốc',
+      'Công bố hồ sơ',
+    ]) {
+      expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
+    }
+    expect(within(nav).getByRole('link', { name: 'Hàng đợi của tôi' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    // Chip cơ sở trên header chỉ dành cho Lễ tân — bác sĩ không hiện.
+    expect(screen.queryByText(/Cơ sở:/)).not.toBeInTheDocument();
   });
 
   it('tên dài chỉ lấy 2 chữ cái đầu/cuối, user rỗng thì ẩn avatar', () => {
@@ -164,7 +184,7 @@ describe('StaffShell — drawer di động', () => {
       <MemoryRouter initialEntries={['/reception/patients']}>
         <Routes>
           <Route path="/reception/patients" element={<StaffShellHarness />} />
-          <Route path="/reception/queue" element={<StaffShellHarness />} />
+          <Route path="/reception/queue-board" element={<StaffShellHarness />} />
         </Routes>
       </MemoryRouter>,
     );
@@ -175,7 +195,7 @@ describe('StaffShell — drawer di động', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'Đóng menu điều hướng' })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: 'Tổng quan' }));
+    await user.click(screen.getByRole('link', { name: 'Bảng hàng đợi' }));
     expect(screen.getByRole('button', { name: 'Mở menu điều hướng' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -188,14 +208,14 @@ describe('StaffShell — drawer di động', () => {
       <MemoryRouter initialEntries={['/reception/patients']}>
         <Routes>
           <Route path="/reception/patients" element={<StaffShellHarness />} />
-          <Route path="/reception/queue" element={<StaffShellHarness />} />
+          <Route path="/reception/queue-board" element={<StaffShellHarness />} />
         </Routes>
       </MemoryRouter>,
     );
 
     await user.click(screen.getByRole('button', { name: 'Tài khoản nhân viên' }));
     expect(screen.getByRole('menu')).toBeInTheDocument();
-    await user.click(screen.getByRole('link', { name: 'Tổng quan' }));
+    await user.click(screen.getByRole('link', { name: 'Bảng hàng đợi' }));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 });

@@ -37,7 +37,41 @@ export {
   QueueTicketCard,
   type QueueTicketCardProps,
 } from '@/components/ui/QueueTicketCard/QueueTicketCard';
+export { StatCard, type StatCardProps } from '@/components/ui/StatCard/StatCard';
 export { Modal, type ModalProps } from '@/components/ui/Modal/Modal';
+export { ConfirmModal, type ConfirmModalProps } from '@/components/ui/ConfirmModal/ConfirmModal';
+export {
+  PublishChecklist,
+  type PublishChecklistItem,
+  type PublishChecklistProps,
+} from '@/components/ui/PublishChecklist/PublishChecklist';
+export {
+  AttachmentField,
+  type AttachmentFieldItem,
+  type AttachmentFieldProps,
+} from '@/components/ui/AttachmentField/AttachmentField';
+export {
+  TabbedDetailModal,
+  type DetailTabItem,
+  type TabbedDetailModalProps,
+} from '@/components/ui/TabbedDetailModal/TabbedDetailModal';
+export {
+  DetailInfoGrid,
+  type DetailInfoGridProps,
+  type DetailInfoItem,
+} from '@/components/ui/DetailInfoGrid/DetailInfoGrid';
+export {
+  AffectedAppointmentsModal,
+  type AffectedAppointmentsModalProps,
+} from '@/components/schedule/AffectedAppointmentsModal';
+export {
+  WeekScheduleGrid,
+  type WeekScheduleBlock,
+  type WeekScheduleGridColumn,
+  type WeekScheduleGridProps,
+  type WeekScheduleGridRow,
+  type WeekScheduleLeaveChip,
+} from '@/components/schedule/WeekScheduleGrid/WeekScheduleGrid';
 export { Drawer, type DrawerProps } from '@/components/ui/Drawer/Drawer';
 export {
   RealtimeConnectionBadge,
@@ -62,3 +96,8 @@ export {
   OfflineBanner,
   Skeleton,
 } from '@/components/states/States/States';
+
+export {
+  EncounterSectionCard,
+  type EncounterSectionCardProps,
+} from '@/components/clinical/EncounterSectionCard/EncounterSectionCard';

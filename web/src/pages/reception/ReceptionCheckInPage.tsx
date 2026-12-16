@@ -3,19 +3,23 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { appointmentsApi } from '@/api/endpoints/appointments';
+import { catalogApi } from '@/api/endpoints/catalog';
 import { patientsApi } from '@/api/endpoints/patients';
 import { queueApi } from '@/api/endpoints/queue';
 import type { Appointment, AppointmentStatus, CheckIn, QueueTicket } from '@/api/types';
 import {
   Alert,
   Button,
+  ConfirmModal,
   EmptyState,
   ErrorState,
   FormField,
   Input,
-  Modal,
   PageHeader,
+  PublishChecklist,
+  type PublishChecklistItem,
   RealtimeConnectionBadge,
+  Select,
   Skeleton,
   StaffShell,
   StatusBadge,
@@ -28,6 +32,7 @@ import { ictDayRange } from '@/lib/booking';
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
+import './ReceptionCheckInPage.css';
 
 const GRACE_MINUTES = 15;
 
@@ -98,6 +103,12 @@ export function ReceptionCheckInPage() {
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [ticketError, setTicketError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [identityVerified, setIdentityVerified] = useState(false);
+  const [scheduleVerified, setScheduleVerified] = useState(false);
+  const [branchFilter, setBranchFilter] = useState('all');
+  const [doctorFilter, setDoctorFilter] = useState('all');
+  const [roomFilter, setRoomFilter] = useState('all');
   const inFlightRef = useRef(false);
 
   const appointmentsQuery = useQuery({
@@ -120,9 +131,74 @@ export function ReceptionCheckInPage() {
     [appointmentsQuery.data?.items],
   );
 
+  // Scheduling appointment DTOs carry doctorId only; resolve names from catalog.
+  const doctorsQuery = useQuery({
+    queryKey: ['catalog', 'doctors', 'reception-checkin'],
+    queryFn: () => catalogApi.listDoctors({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user?.branchId),
+  });
+  const doctorNameById = useMemo(
+    () => new Map((doctorsQuery.data?.items ?? []).map((d) => [d.id, d.fullName])),
+    [doctorsQuery.data?.items],
+  );
+
+  const branchOptions = useMemo(() => {
+    const byId = new Map<string, string>();
+    appointments.forEach((appointment) => {
+      if (!byId.has(appointment.branchId)) {
+        byId.set(appointment.branchId, appointment.branchName ?? appointment.branchId);
+      }
+    });
+    return [
+      { value: 'all', label: 'Tất cả cơ sở' },
+      ...[...byId.entries()].map(([value, label]) => ({ value, label })),
+    ];
+  }, [appointments]);
+
+  const doctorOptions = useMemo(() => {
+    const byId = new Map<string, string>();
+    appointments.forEach((appointment) => {
+      if (!byId.has(appointment.doctorId)) {
+        byId.set(
+          appointment.doctorId,
+          appointment.doctorName ?? doctorNameById.get(appointment.doctorId) ?? 'Bác sĩ',
+        );
+      }
+    });
+    return [
+      { value: 'all', label: 'Tất cả bác sĩ' },
+      ...[...byId.entries()].map(([value, label]) => ({ value, label })),
+    ];
+  }, [appointments, doctorNameById]);
+
+  const roomOptions = useMemo(() => {
+    const names = new Set(
+      appointments.map((appointment) => appointment.roomName ?? 'Chưa xếp phòng'),
+    );
+    return [
+      { value: 'all', label: 'Tất cả phòng' },
+      ...[...names].map((name) => ({ value: name, label: name })),
+    ];
+  }, [appointments]);
+
+  const filteredAppointments = useMemo(
+    () =>
+      appointments.filter((appointment) => {
+        if (branchFilter !== 'all' && appointment.branchId !== branchFilter) return false;
+        if (doctorFilter !== 'all' && appointment.doctorId !== doctorFilter) return false;
+        if (
+          roomFilter !== 'all' &&
+          (appointment.roomName ?? 'Chưa xếp phòng') !== roomFilter
+        )
+          return false;
+        return true;
+      }),
+    [appointments, branchFilter, doctorFilter, roomFilter],
+  );
+
   const directMatches = useMemo(
-    () => appointments.filter((appointment) => matchesSearch(appointment, search)),
-    [appointments, search],
+    () => filteredAppointments.filter((appointment) => matchesSearch(appointment, search)),
+    [filteredAppointments, search],
   );
 
   const needsPatientLookup = Boolean(search) && directMatches.length === 0;
@@ -145,10 +221,12 @@ export function ReceptionCheckInPage() {
   );
 
   const results = useMemo(() => {
-    if (!search) return appointments;
+    if (!search) return filteredAppointments;
     if (directMatches.length > 0) return directMatches;
-    return appointments.filter((appointment) => matchedPatientIds.has(appointment.patientId));
-  }, [appointments, directMatches, matchedPatientIds, search]);
+    return filteredAppointments.filter((appointment) =>
+      matchedPatientIds.has(appointment.patientId),
+    );
+  }, [directMatches, filteredAppointments, matchedPatientIds, search]);
 
   const isSearchPending =
     needsPatientLookup &&
@@ -175,6 +253,9 @@ export function ReceptionCheckInPage() {
     setReasonAction(null);
     setReason('');
     setReasonError(null);
+    setConfirmOpen(false);
+    setIdentityVerified(false);
+    setScheduleVerified(false);
     setIdempotencyKey(generateUuid());
   }, [selectedId]);
 
@@ -215,6 +296,7 @@ export function ReceptionCheckInPage() {
       setAlreadyCheckedIn(false);
       setCheckInError(null);
       setWalkInSuggested(false);
+      setConfirmOpen(false);
       void queryClient.invalidateQueries({
         queryKey: ['reception', 'checkin', 'appointments'],
       });
@@ -234,6 +316,7 @@ export function ReceptionCheckInPage() {
             setCheckInResult(previous);
             setAlreadyCheckedIn(true);
             setCheckInError(null);
+            setConfirmOpen(false);
             return;
           }
         } catch {
@@ -325,6 +408,7 @@ export function ReceptionCheckInPage() {
       return;
     }
     setReasonError(null);
+    setTicketError(null);
     if (reasonAction === 'late') {
       lateMutation.mutate({ ticketId: activeTicket.queueTicketId, reason: trimmed });
     } else {
@@ -353,6 +437,9 @@ export function ReceptionCheckInPage() {
   const handleResetSearch = () => {
     setSearchInput('');
     setSearch('');
+    setBranchFilter('all');
+    setDoctorFilter('all');
+    setRoomFilter('all');
   };
 
   const criteria = selectedAppointment
@@ -380,6 +467,58 @@ export function ReceptionCheckInPage() {
 
   const isVerified = criteria.length > 0 && criteria.every((item) => item.ok);
 
+  const checklistItems: PublishChecklistItem[] = selectedAppointment
+    ? criteria.map((item) => ({
+        key: item.key,
+        label: item.label,
+        description: item.detail,
+        passed: item.ok,
+      }))
+    : [
+        {
+          key: 'patient',
+          label: 'Đúng bệnh nhân',
+          description: 'Chưa chọn lịch hẹn',
+          passed: false,
+        },
+        {
+          key: 'schedule',
+          label: 'Đúng lịch hẹn',
+          description: 'Chưa chọn lịch hẹn',
+          passed: false,
+        },
+        {
+          key: 'branch',
+          label: 'Đúng cơ sở',
+          description: 'Chưa chọn lịch hẹn',
+          passed: false,
+        },
+      ];
+
+  const isManualVerified = identityVerified && scheduleVerified;
+
+  const canConfirmCheckIn =
+    Boolean(selectedAppointment) &&
+    isVerified &&
+    isManualVerified &&
+    !graceExceeded &&
+    !checkInMutation.isPending &&
+    !activeTicket;
+
+  const handleOpenConfirm = () => {
+    if (!canConfirmCheckIn) return;
+    setCheckInError(null);
+    setTicketError(null);
+    setConfirmOpen(true);
+  };
+
+  const openReasonModal = (action: 'late' | 'no-show') => {
+    setReason('');
+    setReasonError(null);
+    setTicketError(null);
+    setReasonAction(action);
+  };
+
   return (
     <StaffShell
       roleLabel={user ? getStaffRoleLabel(user) : 'Quầy tiếp đón'}
@@ -398,42 +537,73 @@ export function ReceptionCheckInPage() {
         ]}
       />
 
-      <section className="patient-panel reception-checkin-search" aria-label="Tìm lịch hẹn">
-        <form className="reception-checkin-search__form" onSubmit={handleSearchSubmit}>
-          <div className="reception-checkin-search__field">
-            <label className="reception-checkin-search__label" htmlFor="checkin-search">
-              Mã lịch / mã bệnh nhân / số điện thoại
-            </label>
-            <Input
-              id="checkin-search"
-              aria-label="Mã lịch / mã bệnh nhân / số điện thoại"
-              placeholder="VD: AP-00128, BN-2026-0001, 0901234567"
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-            />
-          </div>
-          <div className="reception-checkin-search__field reception-checkin-search__field--date">
-            <label className="reception-checkin-search__label" htmlFor="checkin-date">
-              Ngày khám
-            </label>
-            <Input
-              id="checkin-date"
-              aria-label="Ngày khám"
-              type="date"
-              value={date}
-              onChange={(event) => setDate(event.target.value || todayLocalIso())}
-            />
-          </div>
-          <div className="reception-checkin-search__actions">
-            <Button type="submit">Tìm lịch</Button>
-            {(search || searchInput) && (
-              <Button type="button" variant="ghost" onClick={handleResetSearch}>
-                Xóa lọc
-              </Button>
-            )}
-          </div>
-        </form>
-      </section>
+      <div className="reception-checkin-split">
+        <div className="reception-checkin-left">
+          <section className="patient-panel reception-checkin-search" aria-label="Tìm lịch hẹn">
+            <form className="reception-checkin-search__form" onSubmit={handleSearchSubmit}>
+              <div className="reception-checkin-search__row">
+                <FormField id="checkin-search" label="Mã lịch / mã bệnh nhân / số điện thoại">
+                  <Input
+                    id="checkin-search"
+                    aria-label="Mã lịch / mã bệnh nhân / số điện thoại"
+                    placeholder="VD: AP-00128, BN-2026-0001, 0901234567"
+                    value={searchInput}
+                    onChange={(event) => setSearchInput(event.target.value)}
+                  />
+                </FormField>
+                <FormField id="checkin-date" label="Ngày khám">
+                  <Input
+                    id="checkin-date"
+                    aria-label="Ngày khám"
+                    type="date"
+                    value={date}
+                    onChange={(event) => setDate(event.target.value || todayLocalIso())}
+                  />
+                </FormField>
+              </div>
+              <div className="reception-checkin-filters">
+                <FormField id="checkin-branch" label="Cơ sở">
+                  <Select
+                    id="checkin-branch"
+                    aria-label="Cơ sở"
+                    value={branchFilter}
+                    options={branchOptions}
+                    onChange={(event) => setBranchFilter(event.target.value)}
+                  />
+                </FormField>
+                <FormField id="checkin-doctor" label="Bác sĩ">
+                  <Select
+                    id="checkin-doctor"
+                    aria-label="Bác sĩ"
+                    value={doctorFilter}
+                    options={doctorOptions}
+                    onChange={(event) => setDoctorFilter(event.target.value)}
+                  />
+                </FormField>
+                <FormField id="checkin-room" label="Phòng">
+                  <Select
+                    id="checkin-room"
+                    aria-label="Phòng"
+                    value={roomFilter}
+                    options={roomOptions}
+                    onChange={(event) => setRoomFilter(event.target.value)}
+                  />
+                </FormField>
+              </div>
+              <div className="reception-checkin-search__actions">
+                <Button type="submit">Tìm lịch</Button>
+                {(search ||
+                  searchInput ||
+                  branchFilter !== 'all' ||
+                  doctorFilter !== 'all' ||
+                  roomFilter !== 'all') && (
+                  <Button type="button" variant="ghost" onClick={handleResetSearch}>
+                    Xóa lọc
+                  </Button>
+                )}
+              </div>
+            </form>
+          </section>
 
       {appointmentsQuery.isError && (
         <ErrorState
@@ -447,8 +617,7 @@ export function ReceptionCheckInPage() {
         />
       )}
 
-      <div className="appointments-split reception-checkin-layout">
-        <section className="patient-panel" aria-label="Kết quả lịch hẹn">
+          <section className="patient-panel" aria-label="Kết quả lịch hẹn">
           <div className="reception-checkin-results__head">
             <h2 className="patient-panel__title">Kết quả lịch hẹn</h2>
             <p className="reception-checkin-results__meta">
@@ -472,9 +641,9 @@ export function ReceptionCheckInPage() {
               <table className="history-table reception-checkin-table">
                 <thead>
                   <tr>
-                    <th scope="col">Lịch hẹn</th>
-                    <th scope="col">Bệnh nhân</th>
                     <th scope="col">Giờ hẹn</th>
+                    <th scope="col">Bệnh nhân</th>
+                    <th scope="col">Bác sĩ / Phòng</th>
                     <th scope="col">Trạng thái</th>
                   </tr>
                 </thead>
@@ -486,26 +655,40 @@ export function ReceptionCheckInPage() {
                       <tr
                         key={appointment.id}
                         className={isSelected ? 'reception-row--selected' : undefined}
+                        aria-selected={isSelected}
+                        onClick={() => setSelectedId(appointment.id)}
                       >
                         <td>
+                          <strong>
+                            {appointment.startTime}
+                            {appointment.endTime ? `–${appointment.endTime}` : ''}
+                          </strong>
                           <button
                             type="button"
                             className="reception-checkin-link"
                             aria-pressed={isSelected}
-                            onClick={() => setSelectedId(appointment.id)}
+                            aria-label={
+                              appointment.appointmentCode ?? appointment.id
+                            }
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setSelectedId(appointment.id);
+                            }}
                           >
                             {appointment.appointmentCode ?? appointment.id}
                           </button>
-                          <span className="reception-checkin-table__sub">
-                            {appointment.doctorName ?? 'Bác sĩ'}
-                          </span>
                         </td>
                         <td>
                           <strong>{appointment.patientName ?? 'Bệnh nhân'}</strong>
+                          <span className="reception-checkin-table__sub">
+                            {appointment.patientId}
+                          </span>
                         </td>
                         <td>
-                          {appointment.startTime}
-                          {appointment.endTime ? `–${appointment.endTime}` : ''}
+                          {appointment.doctorName ?? doctorNameById.get(appointment.doctorId) ?? 'Bác sĩ'}
+                          <span className="reception-checkin-table__sub">
+                            {appointment.roomName ?? 'Chưa xếp phòng'}
+                          </span>
                         </td>
                         <td>
                           <StatusBadge label={status.label} tone={status.tone} />
@@ -519,60 +702,96 @@ export function ReceptionCheckInPage() {
           )}
         </section>
 
+        </div>
+
         <section
           className="patient-panel reception-checkin-panel"
-          aria-label="Xác minh & check-in"
+          aria-label="Xác nhận và kết quả"
         >
-          <h2 className="patient-panel__title">Xác minh &amp; check-in</h2>
+          <h2 className="patient-panel__title">Xác nhận và kết quả</h2>
 
-          {!selectedAppointment ? (
-            <div className="reception-checkin-panel__locked">
-              <p className="reception-checkin-panel__hint">
-                Chọn một lịch hẹn để xác minh và check-in
-              </p>
-              <ul className="reception-checkin-criteria">
-                {['Đúng bệnh nhân', 'Đúng lịch hẹn', 'Đúng cơ sở'].map((label) => (
-                  <li key={label} className="reception-checkin-criteria__item">
-                    <span className="reception-checkin-criteria__icon" aria-hidden="true">
-                      ○
-                    </span>
-                    <span className="reception-checkin-criteria__label">{label}</span>
-                  </li>
-                ))}
-              </ul>
-              <Button type="button" disabled>
-                Xác nhận check-in
-              </Button>
-            </div>
-          ) : (
-            <div className="reception-checkin-panel__body">
-              <div className="reception-checkin-patient">
-                <strong>{selectedAppointment.patientName ?? 'Bệnh nhân'}</strong>
-                <span>{selectedAppointment.appointmentCode ?? selectedAppointment.id}</span>
-                <span>
-                  {selectedAppointment.doctorName ?? 'Bác sĩ'} ·{' '}
-                  {selectedAppointment.roomName ?? 'Chưa xếp phòng'}
-                </span>
-              </div>
+          <ol className="reception-checkin-steps">
+            <li className="reception-checkin-step">
+              <h3 className="reception-checkin-step__title">1. Tìm lịch</h3>
+              {selectedAppointment ? (
+                <p className="reception-checkin-step__text">
+                  <strong>
+                    {selectedAppointment.appointmentCode ?? selectedAppointment.id}
+                  </strong>{' '}
+                  · {selectedAppointment.patientName ?? 'Bệnh nhân'} ·{' '}
+                  {formatDateVi(selectedAppointment.scheduledDate)}{' '}
+                  {selectedAppointment.startTime}
+                  {selectedAppointment.endTime ? `–${selectedAppointment.endTime}` : ''}
+                </p>
+              ) : (
+                <p className="reception-checkin-panel__hint">
+                  Chọn một lịch hẹn để xác minh và check-in
+                </p>
+              )}
+            </li>
 
-              <ul className="reception-checkin-criteria">
-                {criteria.map((item) => (
-                  <li
-                    key={item.key}
-                    className={
-                      item.ok
-                        ? 'reception-checkin-criteria__item reception-checkin-criteria__item--ok'
-                        : 'reception-checkin-criteria__item reception-checkin-criteria__item--fail'
-                    }
-                  >
-                    <span className="reception-checkin-criteria__icon" aria-hidden="true">
-                      {item.ok ? '✓' : '!'}
-                    </span>
-                    <span className="reception-checkin-criteria__label">{item.label}</span>
-                    <span className="reception-checkin-criteria__detail">{item.detail}</span>
-                  </li>
-                ))}
-              </ul>
+            <li className="reception-checkin-step">
+              <h3 className="reception-checkin-step__title">2. Kết quả đã chọn</h3>
+              {selectedAppointment ? (
+                <div className="reception-checkin-selected-wrap">
+                  <table className="reception-checkin-selected-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Bệnh nhân</th>
+                        <th scope="col">Giờ hẹn</th>
+                        <th scope="col">Bác sĩ / Phòng</th>
+                        <th scope="col">Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>{selectedAppointment.patientName ?? 'Bệnh nhân'}</td>
+                        <td>
+                          {selectedAppointment.startTime}
+                          {selectedAppointment.endTime
+                            ? `–${selectedAppointment.endTime}`
+                            : ''}
+                        </td>
+                        <td>
+                          {selectedAppointment.doctorName ??
+                            doctorNameById.get(selectedAppointment.doctorId) ??
+                            'Bác sĩ'}
+                          <span className="reception-checkin-table__sub">
+                            {selectedAppointment.roomName ?? 'Chưa xếp phòng'}
+                          </span>
+                        </td>
+                        <td>
+                          <StatusBadge
+                            label={STATUS_META[selectedAppointment.status].label}
+                            tone={STATUS_META[selectedAppointment.status].tone}
+                          />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="reception-checkin-step__text">
+                  Chưa chọn lịch hẹn nào.
+                </p>
+              )}
+            </li>
+
+            <li className="reception-checkin-step">
+              <PublishChecklist
+                title="3. Xác minh danh tính và giờ hẹn"
+                subtitle={
+                  selectedAppointment
+                    ? `${selectedAppointment.patientName ?? 'Bệnh nhân'} · ${
+                        selectedAppointment.branchName ?? 'Cơ sở được phân công'
+                      }`
+                    : 'Chọn lịch hẹn để bắt đầu xác minh'
+                }
+                items={checklistItems}
+                className="reception-checkin-checklist-embed"
+              />
+              {selectedAppointment && (
+                <>
 
               <div className="reception-checkin-panel__status">
                 {graceExceeded ? (
@@ -600,7 +819,83 @@ export function ReceptionCheckInPage() {
                 </Alert>
               )}
 
-              {checkInError && (
+                  <div className="reception-checkin-verify-checks">
+                    <label
+                      className="reception-checkin-verify-check"
+                      htmlFor="checkin-verify-identity"
+                    >
+                      <input
+                        id="checkin-verify-identity"
+                        type="checkbox"
+                        checked={identityVerified}
+                        onChange={(event) => setIdentityVerified(event.target.checked)}
+                      />
+                      <span>Đã đối chiếu CCCD/BHYT của bệnh nhân</span>
+                    </label>
+                    <label
+                      className="reception-checkin-verify-check"
+                      htmlFor="checkin-verify-schedule"
+                    >
+                      <input
+                        id="checkin-verify-schedule"
+                        type="checkbox"
+                        checked={scheduleVerified}
+                        onChange={(event) => setScheduleVerified(event.target.checked)}
+                      />
+                      <span>Đúng lịch hẹn và cơ sở khám</span>
+                    </label>
+                  </div>
+
+                  <Alert tone="info" title="Lưu ý trạng thái lịch">
+                    Trạng thái CONFIRMED chỉ có nghĩa lịch đã được xác nhận, chưa đồng nghĩa
+                    WAITING trong hàng đợi. WAITING chỉ xuất hiện sau khi check-in phát hành
+                    số thứ tự.
+                  </Alert>
+                </>
+              )}
+            </li>
+
+            <li className="reception-checkin-step">
+              <h3 className="reception-checkin-step__title">4. Xử lý đến trễ/No-show</h3>
+              <div className="reception-checkin-ticket__queue-actions">
+                {!graceExceeded && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      !activeTicket ||
+                      (activeTicket.status !== 'WAITING' && activeTicket.status !== 'LATE')
+                    }
+                    onClick={() => openReasonModal('late')}
+                  >
+                    Đánh dấu đến trễ
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    !activeTicket ||
+                    !graceExceeded ||
+                    (activeTicket.status !== 'WAITING' && activeTicket.status !== 'LATE')
+                  }
+                  onClick={() => openReasonModal('no-show')}
+                >
+                  No-show
+                </Button>
+              </div>
+              {!activeTicket && (
+                <p className="reception-checkin-step__text">
+                  Check-in trước để phát hành số thứ tự, sau đó mới xử lý đến trễ hoặc
+                  No-show cho phiếu đó.
+                </p>
+              )}
+            </li>
+          </ol>
+
+              {checkInError && !confirmOpen && (
                 <Alert tone="danger" title="Không thể check-in">
                   {checkInError}
                   {walkInSuggested && (
@@ -612,7 +907,7 @@ export function ReceptionCheckInPage() {
                 </Alert>
               )}
 
-              {ticketError && (
+              {ticketError && !reasonAction && (
                 <Alert tone="danger" title="Không thể cập nhật số thứ tự">
                   {ticketError}
                 </Alert>
@@ -620,15 +915,11 @@ export function ReceptionCheckInPage() {
 
               <Button
                 type="button"
-                disabled={
-                  !isVerified ||
-                  graceExceeded ||
-                  checkInMutation.isPending ||
-                  Boolean(activeTicket)
-                }
-                onClick={handleCheckIn}
+                className="reception-checkin-main-action"
+                disabled={!canConfirmCheckIn}
+                onClick={handleOpenConfirm}
               >
-                {checkInMutation.isPending ? 'Đang check-in…' : 'Xác nhận check-in'}
+                {checkInMutation.isPending ? 'Đang check-in…' : 'Xác nhận thao tác'}
               </Button>
               <p className="reception-checkin-panel__note">
                 Yêu cầu gửi kèm <code>Idempotency-Key</code> để tránh tạo trùng số thứ tự khi
@@ -660,41 +951,8 @@ export function ReceptionCheckInPage() {
                     </Button>
                   </div>
 
-                  {(activeTicket.status === 'WAITING' || activeTicket.status === 'LATE') && (
-                    <div className="reception-checkin-ticket__queue-actions">
-                      {!graceExceeded && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setReason('');
-                            setReasonError(null);
-                            setReasonAction('late');
-                          }}
-                        >
-                          Đánh dấu đến trễ
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={!graceExceeded}
-                        onClick={() => {
-                          setReason('');
-                          setReasonError(null);
-                          setReasonAction('no-show');
-                        }}
-                      >
-                        Đánh dấu không đến
-                      </Button>
-                    </div>
-                  )}
                 </div>
               )}
-            </div>
-          )}
         </section>
       </div>
 
@@ -720,44 +978,140 @@ export function ReceptionCheckInPage() {
         </div>
       )}
 
-      <Modal
+      <ConfirmModal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="Xác nhận check-in"
+        confirmLabel="Xác nhận check-in"
+        confirmLoading={checkInMutation.isPending}
+        confirmDisabled={
+          !selectedAppointment ||
+          !isVerified ||
+          !isManualVerified ||
+          graceExceeded ||
+          Boolean(activeTicket)
+        }
+        onConfirm={handleCheckIn}
+        error={checkInError}
+      >
+        {selectedAppointment && (
+          <div className="reception-checkin-confirm">
+            <p className="reception-checkin-confirm__intro">
+              Xác nhận phát hành số thứ tự cho lịch{' '}
+              <strong>
+                {selectedAppointment.appointmentCode ?? selectedAppointment.id}
+              </strong>
+              ?
+            </p>
+            <div className="reception-checkin-selected-wrap">
+              <table className="reception-checkin-selected-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Bệnh nhân</th>
+                    <th scope="col">Giờ hẹn</th>
+                    <th scope="col">Bác sĩ / Phòng</th>
+                    <th scope="col">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>{selectedAppointment.patientName ?? 'Bệnh nhân'}</td>
+                    <td>
+                      {selectedAppointment.startTime}
+                      {selectedAppointment.endTime
+                        ? `–${selectedAppointment.endTime}`
+                        : ''}
+                    </td>
+                    <td>
+                      {selectedAppointment.doctorName ??
+                            doctorNameById.get(selectedAppointment.doctorId) ??
+                            'Bác sĩ'}
+                      <span className="reception-checkin-table__sub">
+                        {selectedAppointment.roomName ?? 'Chưa xếp phòng'}
+                      </span>
+                    </td>
+                    <td>
+                      <StatusBadge
+                        label={STATUS_META[selectedAppointment.status].label}
+                        tone={STATUS_META[selectedAppointment.status].tone}
+                      />
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <PublishChecklist
+              title="Xác minh danh tính và giờ hẹn"
+              items={checklistItems}
+              className="reception-checkin-checklist-embed"
+            />
+
+            <ul className="reception-checkin-confirm__checks">
+              <li>
+                ✓ Đã đối chiếu CCCD/BHYT của bệnh nhân
+              </li>
+              <li>✓ Đúng lịch hẹn và cơ sở khám</li>
+            </ul>
+
+            {isLateWithinGrace && (
+              <Alert tone="warning" title="Bệnh nhân đến trễ">
+                Đã qua giờ hẹn nhưng vẫn trong 15 phút grace. Hệ thống ghi nhận trạng thái
+                LATE_WITHIN_GRACE và ưu tiên sau bệnh nhân đúng giờ.
+              </Alert>
+            )}
+
+            <Alert tone="info" title="Lưu ý trạng thái lịch">
+              Trạng thái CONFIRMED chỉ có nghĩa lịch đã được xác nhận, chưa đồng nghĩa
+              WAITING trong hàng đợi. WAITING chỉ xuất hiện sau khi check-in phát hành số
+              thứ tự.
+            </Alert>
+
+            <p className="reception-checkin-panel__note">
+              Yêu cầu gửi kèm <code>Idempotency-Key</code> để tránh tạo trùng số thứ tự khi
+              bấm nhiều lần.
+            </p>
+          </div>
+        )}
+      </ConfirmModal>
+
+      <ConfirmModal
         open={reasonAction !== null}
+        onClose={closeReasonModal}
         title={
           reasonAction === 'late'
             ? 'Đánh dấu bệnh nhân đến trễ'
             : 'Đánh dấu bệnh nhân không đến'
         }
-        onClose={closeReasonModal}
-        footer={
-          <>
-            <Button type="button" variant="outline" onClick={closeReasonModal}>
-              Hủy
-            </Button>
-            <Button
-              type="button"
-              onClick={handleReasonSubmit}
-              disabled={lateMutation.isPending || noShowMutation.isPending}
-            >
-              Xác nhận
-            </Button>
-          </>
+        confirmLabel="Xác nhận"
+        confirmVariant={reasonAction === 'no-show' ? 'danger' : 'primary'}
+        confirmLoading={lateMutation.isPending || noShowMutation.isPending}
+        onConfirm={handleReasonSubmit}
+        error={reasonError ?? ticketError}
+        reasonLabel="Lý do"
+        reasonId="checkin-reason"
+        reasonValue={reason}
+        onReasonChange={(value) => {
+          setReason(value);
+          if (reasonError) setReasonError(null);
+        }}
+        reasonPlaceholder={
+          reasonAction === 'late'
+            ? 'VD: Bệnh nhân kẹt xe, đến muộn 10 phút'
+            : 'VD: Bệnh nhân không có mặt khi gọi số'
         }
       >
-        <FormField id="checkin-reason" label="Lý do" required error={reasonError ?? undefined}>
-          <Input
-            id="checkin-reason"
-            aria-label="Lý do"
-            value={reason}
-            maxLength={500}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder={
-              reasonAction === 'late'
-                ? 'VD: Bệnh nhân kẹt xe, đến muộn 10 phút'
-                : 'VD: Bệnh nhân không có mặt khi gọi số'
-            }
-          />
-        </FormField>
-      </Modal>
+        <p className="reception-checkin-confirm__intro">
+          Phiếu{' '}
+          <strong>{activeTicket?.ticketCode ?? ''}</strong>
+          {selectedAppointment
+            ? ` · ${selectedAppointment.patientName ?? 'Bệnh nhân'}`
+            : ''}{' '}
+          sẽ chuyển sang trạng thái{' '}
+          <strong>{reasonAction === 'late' ? 'LATE' : 'NO_SHOW'}</strong>. Lý do bắt buộc
+          nhập và được ghi nhận cùng thao tác này.
+        </p>
+      </ConfirmModal>
     </StaffShell>
   );
 }

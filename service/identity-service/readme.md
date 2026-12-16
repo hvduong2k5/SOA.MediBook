@@ -31,7 +31,7 @@
 
 ## 4. API ownership
 
-Các API xác thực công khai dùng `/api/v1/auth`; API quản trị dùng `/api/v1/admin`. Hợp đồng Identity gồm đăng ký, đăng nhập, làm mới token, đăng xuất, xem tài khoản hiện tại, đổi mật khẩu, quản trị tài khoản và vai trò, tra cứu quyền, quản trị phiên đăng nhập và tìm kiếm nhật ký Identity. Admin user, role, permission, session, data-scope, and audit APIs are implemented with GLOBAL-scope authorization. Forgot/reset password remains deferred.
+Các API xác thực công khai dùng `/api/v1/auth`; API quản trị dùng `/api/v1/admin`. Hợp đồng Identity gồm đăng ký, đăng nhập, làm mới token, đăng xuất, xem tài khoản hiện tại, đổi mật khẩu, quản trị tài khoản và vai trò, tra cứu quyền, quản trị phiên đăng nhập và tìm kiếm nhật ký Identity. Admin user, role, permission, session, data-scope, and audit APIs are implemented with GLOBAL-scope authorization. Forgot/reset password remains deferred. `listUsers`/`getUser` trả thêm `dataScopes[]` ({roleCode, scopeType, scopeId}) từ `user_role_scopes` để Admin UI hiển thị phạm vi hiện tại (doctorId với ASSIGNED, branchId với BRANCH).
 
 - JWKS: `GET /.well-known/jwks.json` (public; `kid`-based keys with cache and rotation support).
 - Internal Gateway session check: `POST /api/v1/internal/auth/introspect` (requires bearer access token and service credential; keep private to the service network).

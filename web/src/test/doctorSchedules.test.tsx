@@ -214,6 +214,7 @@ describe('DoctorSchedulesPage (#68)', () => {
       }),
     );
     renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByRole('button', { name: '+ Thêm ca làm việc' }));
     await screen.findByTestId('schedule-form');
     await userEvent.selectOptions(
       screen.getByLabelText('Ca làm việc'),
@@ -234,7 +235,7 @@ describe('DoctorSchedulesPage (#68)', () => {
     });
   });
 
-  it('lưu & phát hành gọi create rồi publish đúng scheduleId', async () => {
+  it('Publish (lưu & phát hành) gọi create rồi publish đúng scheduleId', async () => {
     const createdId = 'bbbbbbbb-0000-4000-8000-000000000002';
     const calls: string[] = [];
     server.use(
@@ -251,8 +252,9 @@ describe('DoctorSchedulesPage (#68)', () => {
       ),
     );
     renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByRole('button', { name: '+ Thêm ca làm việc' }));
     await screen.findByTestId('schedule-form');
-    await userEvent.click(screen.getByRole('button', { name: 'Lưu & phát hành' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
     await waitFor(() => expect(calls).toEqual(['create', `publish:${createdId}`]));
   });
 
@@ -345,6 +347,7 @@ describe('DoctorSchedulesPage (#68)', () => {
       ),
     );
     renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByRole('button', { name: '+ Thêm ca làm việc' }));
     await screen.findByTestId('schedule-form');
     await userEvent.selectOptions(
       screen.getByLabelText('Ca làm việc'),
@@ -391,5 +394,60 @@ describe('DoctorSchedulesPage (#68)', () => {
     renderPage('mock-access:doctor.demo@medibook.local');
     await userEvent.click(await screen.findByTestId(`schedule-block-${schedule.scheduleId}`));
     expect(screen.getByText(/DoctorScheduleChanged/)).toBeInTheDocument();
+  });
+
+  it('ô trống hiện + Thêm ca, bấm vào đặt Ngày áp dụng cho ngày đó', async () => {
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/provider/doctor-schedules`, () =>
+        HttpResponse.json({ items: [], page: 1, pageSize: 100, total: 0 }),
+      ),
+    );
+    renderPage('mock-access:doctor.demo@medibook.local');
+    const targetDay = addDaysIso(startOfWeekIso(ictToday()), 4);
+    const addButton = await screen.findByTestId(
+      `schedule-add-${PROVIDER_SCHEDULE_DOCTOR_AN_ID}-${targetDay}`,
+    );
+    expect(addButton).toHaveTextContent('+ Thêm ca');
+    await userEvent.click(addButton);
+    expect(screen.getByLabelText('Ngày áp dụng')).toHaveValue(targetDay);
+  });
+
+  it('thanh lọc có Cơ sở, Tuần này và Áp dụng giữ nhãn tuần', async () => {
+    renderPage('mock-access:doctor.demo@medibook.local');
+    expect(await screen.findByLabelText('Cơ sở')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Tuần sau' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tuần này' }));
+    expect(screen.getByTestId('week-label')).toHaveTextContent(
+      formatWeekRangeVi(startOfWeekIso(ictToday())),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Áp dụng' }));
+    expect(screen.getByTestId('week-label')).toHaveTextContent(
+      formatWeekRangeVi(startOfWeekIso(ictToday())),
+    );
+  });
+
+  it('biểu mẫu ca có Bắt đầu/Kết thúc và Lý do thay đổi/hủy không kèm AuditReasonField', async () => {
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByRole('button', { name: '+ Thêm ca làm việc' }));
+    await screen.findByTestId('schedule-form');
+    expect(screen.getByText('Thêm ca làm việc')).toBeInTheDocument();
+    expect(screen.getByLabelText('Bắt đầu')).toBeInTheDocument();
+    expect(screen.getByLabelText('Kết thúc')).toBeInTheDocument();
+    expect(screen.getByLabelText('Lý do thay đổi/hủy')).toBeInTheDocument();
+    expect(screen.queryByText(/AuditReasonField/)).not.toBeInTheDocument();
+    expect(screen.getByText('Nghỉ phép / xung đột')).toBeInTheDocument();
+    expect(screen.getByText('Đơn nghỉ phép hiện tại')).toBeInTheDocument();
+  });
+
+  it('nút Tạo đơn nghỉ phép mở popup, thiếu lý do báo lỗi trong popup và không tự đóng', async () => {
+    renderPage('mock-access:doctor.demo@medibook.local');
+    await userEvent.click(await screen.findByRole('button', { name: '+ Tạo đơn nghỉ phép' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Tạo đơn nghỉ phép')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Gửi đơn nghỉ phép' }));
+    expect(
+      await within(dialog).findByText('Vui lòng nhập lý do nghỉ phép.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });

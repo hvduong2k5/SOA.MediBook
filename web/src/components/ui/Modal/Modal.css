@@ -20,6 +20,10 @@
   padding: var(--space-6);
 }
 
+.ui-modal--wide {
+  max-width: 880px;
+}
+
 .ui-modal__header {
   display: flex;
   align-items: center;

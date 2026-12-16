@@ -107,7 +107,15 @@ export class AuthService {
     });
 
     if (reservation.replay) return this.envelope(reservation.replay, context);
-    await this.createPatientProfile(reservation.userId, body, idempotencyKey, context);
+    const patientId = await this.createPatientProfile(reservation.userId, body, idempotencyKey, context);
+    // Link synchronously from the Consumer response so the tokens issued below
+    // already carry SELF grants; the profile-created event arrives later and
+    // resolves to UNCHANGED in the patient-link repository.
+    await this.db.query(
+      `INSERT INTO user_patient_profiles(user_id, patient_id) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET patient_id = EXCLUDED.patient_id, linked_at = now()`,
+      [reservation.userId, patientId],
+    );
 
     const tokenPair = await this.transaction(async (client) => {
       const account = await this.findUserById(client, reservation.userId, true);
@@ -342,7 +350,7 @@ export class AuthService {
     return { roles: [...roles], permissions: [...permissions], dataScopes: [...dataScopes], branchIds: [...branchIds], scopedGrants: [...scopedGrants.values()] };
   }
 
-  private async createPatientProfile(userId: string, body: RegisterRequest, key: string, context: RequestContext): Promise<void> {
+  private async createPatientProfile(userId: string, body: RegisterRequest, key: string, context: RequestContext): Promise<string> {
     const baseUrl = this.config.get<string>('CONSUMER_SERVICE_URL');
     const serviceToken = this.config.get<string>('IDENTITY_CONSUMER_SERVICE_TOKEN');
     if (!baseUrl || !serviceToken) throw this.http(503, 'CONSUMER_UNAVAILABLE', 'Patient profile service is not configured.');
@@ -387,7 +395,7 @@ export class AuthService {
             throw this.http(503, 'PATIENT_PROFILE_RESPONSE_INVALID', 'Patient profile service returned an invalid profile ID.');
           }
           this.consumerRegistrationCircuit.recordSuccess();
-          return;
+          return result.data.patientId;
         }
         if (response.status < 500) {
           this.consumerRegistrationCircuit.recordSuccess();

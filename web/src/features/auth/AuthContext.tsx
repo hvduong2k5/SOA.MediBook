@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '@/api/endpoints/auth';
+import { ApiError } from '@/api/errors';
 import { tokenStore } from '@/api/tokenStore';
 import type { CurrentUser, LoginRequest, RegisterRequest } from '@/api/types';
 import { Alert, Button, FormField, Input, Modal } from '@/components';
@@ -114,9 +115,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       accessToken: res.data.accessToken,
       refreshToken: res.data.refreshToken,
     });
-    const me = await authApi.getMe();
-    setUser(me.data);
-    return getDefaultRouteForRole(me.data.roles);
+    // The account already exists at this point (201). A fresh PATIENT only gets
+    // SELF grants after the Consumer profile-created event updates Identity's
+    // user_patient_profiles mapping, so /auth/me can briefly 403 right after
+    // registering. Retry briefly instead of reporting a generic failure.
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        const me = await authApi.getMe();
+        setUser(me.data);
+        return getDefaultRouteForRole(me.data.roles);
+      } catch (err) {
+        lastError = err;
+        if (!(err instanceof ApiError) || err.status !== 403) throw err;
+        await new Promise((resolve) => setTimeout(resolve, 700));
+      }
+    }
+    throw lastError;
   }, []);
 
   const logout = useCallback(async (): Promise<void> => {

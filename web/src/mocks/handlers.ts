@@ -862,11 +862,29 @@ export const handlers = [
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const body = (await request.json()) as Omit<Doctor, 'id'>;
+    const body = (await request.json()) as Partial<Doctor> & {
+      displayName?: string;
+      firstName?: string;
+      lastName?: string;
+      academicTitle?: string;
+      biography?: string;
+      workStatus?: Doctor['status'];
+      doctorCode?: string;
+    };
     const created: Doctor = {
       ...body,
       id: `doc-${Date.now()}`,
-      status: body.status ?? 'ACTIVE',
+      userId: body.userId ?? null,
+      fullName:
+        body.fullName ??
+        body.displayName ??
+        [body.lastName, body.firstName].filter(Boolean).join(' ') ??
+        '',
+      title: body.title ?? body.academicTitle,
+      bio: body.bio ?? body.biography,
+      specialtyIds: body.specialtyIds ?? [],
+      branchIds: body.branchIds ?? [],
+      status: body.status ?? body.workStatus ?? 'ACTIVE',
       operationalStatus: body.operationalStatus ?? 'AVAILABLE',
     };
     mockDoctors.push(created);
@@ -881,7 +899,16 @@ export const handlers = [
     }
     const item = mockDoctors.find((d) => d.id === params.doctorId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<Doctor>;
+    const body = (await request.json()) as Partial<Doctor> & {
+      displayName?: string;
+      academicTitle?: string;
+      biography?: string;
+      workStatus?: Doctor['status'];
+    };
+    if (body.fullName === undefined && body.displayName !== undefined) item.fullName = body.displayName;
+    if (body.title === undefined && body.academicTitle !== undefined) item.title = body.academicTitle;
+    if (body.bio === undefined && body.biography !== undefined) item.bio = body.biography;
+    if (body.status === undefined && body.workStatus !== undefined) item.status = body.workStatus;
     Object.assign(item, body);
     return HttpResponse.json({ data: item, requestId: 'mock-req-doc-patch' });
   }),
@@ -988,6 +1015,50 @@ export const handlers = [
       updatedAt: new Date(Math.max(Date.now(), Date.parse(item.updatedAt ?? '2026-12-01T00:00:00.000Z') + 1)).toISOString(),
     });
     return HttpResponse.json({ data: toRoomDto(item) });
+  }),
+
+  http.get(`${base}/api/v1/admin/roles`, () => {
+    const roleCodes = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+    const roles = roleCodes.map((roleCode, i) => ({
+      roleId: `00000000-0000-4000-8000-00000000020${i + 1}`,
+      roleCode,
+      roleName: roleCode,
+      description: '',
+      isSystem: true,
+      permissions: [
+        ...new Set(
+          Object.values(mockUsersByEmail)
+            .filter((u) => u.roles.includes(roleCode))
+            .flatMap((u) => u.permissions),
+        ),
+      ],
+    }));
+    return HttpResponse.json({
+      data: roles,
+      meta: { page: 0, size: roles.length, totalElements: roles.length, totalPages: 1 },
+    });
+  }),
+
+  http.get(`${base}/api/v1/admin/roles`, () => {
+    const roleCodes = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+    const roles = roleCodes.map((roleCode, i) => ({
+      roleId: `00000000-0000-4000-8000-00000000020${i + 1}`,
+      roleCode,
+      roleName: roleCode,
+      description: '',
+      isSystem: true,
+      permissions: [
+        ...new Set(
+          Object.values(mockUsersByEmail)
+            .filter((u) => u.roles.includes(roleCode))
+            .flatMap((u) => u.permissions),
+        ),
+      ],
+    }));
+    return HttpResponse.json({
+      data: roles,
+      meta: { page: 0, size: roles.length, totalElements: roles.length, totalPages: 1 },
+    });
   }),
 
   http.get(`${base}/api/v1/provider/doctor-assignments`, ({ request }) => {
@@ -1362,14 +1433,15 @@ export const handlers = [
     const body = (await request.json()) as {
       branchId?: string | null;
       holidayDate: string;
-      name: string;
+      name?: string;
+      holidayName?: string;
       description?: string;
     };
     const created: Holiday = {
       holidayId: `hol-${Date.now()}`,
       branchId: body.branchId ?? null,
       holidayDate: body.holidayDate,
-      name: body.name.trim(),
+      name: (body.name ?? body.holidayName ?? '').trim(),
       description: body.description?.trim(),
       status: 'ACTIVE',
     };
@@ -1385,7 +1457,8 @@ export const handlers = [
     }
     const item = getMockHolidays().find((h) => h.holidayId === params.holidayId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<Holiday>;
+    const body = (await request.json()) as Partial<Holiday> & { holidayName?: string };
+    if (body.name === undefined && body.holidayName !== undefined) item.name = body.holidayName;
     Object.assign(item, body);
     return HttpResponse.json({ data: item, requestId: 'mock-req-holiday-patch' });
   }),
@@ -1427,8 +1500,22 @@ export const handlers = [
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const body = (await request.json()) as Omit<MedicalService, 'id'>;
-    const created: MedicalService = { ...body, id: `svc-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    const body = (await request.json()) as Partial<MedicalService> & {
+      serviceCode?: string;
+      serviceName?: string;
+      serviceType?: string;
+      defaultDurationMinutes?: number;
+    };
+    const created: MedicalService = {
+      ...body,
+      id: `svc-${Date.now()}`,
+      code: body.code ?? body.serviceCode ?? '',
+      name: body.name ?? body.serviceName ?? '',
+      specialtyId: body.specialtyId ?? '',
+      durationMinutes: body.durationMinutes ?? body.defaultDurationMinutes ?? 20,
+      priceVnd: body.priceVnd ?? 0,
+      status: body.status ?? 'ACTIVE',
+    };
     mockMedicalServices.push(created);
     return HttpResponse.json({ data: created, requestId: 'mock-req-svc-create' }, { status: 201 });
   }),
@@ -1441,7 +1528,17 @@ export const handlers = [
     }
     const item = mockMedicalServices.find((m) => m.id === params.medicalServiceId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<MedicalService>;
+    const body = (await request.json()) as Partial<MedicalService> & {
+      serviceCode?: string;
+      serviceName?: string;
+      serviceType?: string;
+      defaultDurationMinutes?: number;
+    };
+    if (body.code === undefined && body.serviceCode !== undefined) item.code = body.serviceCode;
+    if (body.name === undefined && body.serviceName !== undefined) item.name = body.serviceName;
+    if (body.durationMinutes === undefined && body.defaultDurationMinutes !== undefined) {
+      item.durationMinutes = body.defaultDurationMinutes;
+    }
     Object.assign(item, body);
     return HttpResponse.json({ data: item, requestId: 'mock-req-svc-patch' });
   }),
@@ -1463,7 +1560,8 @@ export const handlers = [
     }
     const body = (await request.json()) as {
       medicalServiceId: string;
-      priceVnd: number;
+      priceVnd?: number;
+      amount?: number;
       effectiveFrom: string;
     };
     const existing = mockServicePrices.filter((p) => p.medicalServiceId === body.medicalServiceId);
@@ -1478,7 +1576,7 @@ export const handlers = [
       id: `price-${Date.now()}`,
       medicalServiceId: body.medicalServiceId,
       version: nextVersion,
-      priceVnd: body.priceVnd,
+      priceVnd: body.priceVnd ?? body.amount ?? 0,
       effectiveFrom: body.effectiveFrom,
       effectiveTo: null,
       status: 'ACTIVE',
@@ -1486,7 +1584,7 @@ export const handlers = [
     };
     mockServicePrices.push(created);
     const svc = mockMedicalServices.find((m) => m.id === body.medicalServiceId);
-    if (svc) svc.priceVnd = body.priceVnd;
+    if (svc) svc.priceVnd = created.priceVnd;
     return HttpResponse.json({ data: created, requestId: 'mock-req-price-create' }, { status: 201 });
   }),
 
@@ -5114,6 +5212,132 @@ export const handlers = [
     });
   }),
 
+  http.post(`${base}/api/v1/admin/users`, async ({ request }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const body = (await request.json()) as {
+      username: string;
+      email?: string;
+      phone?: string;
+      status?: IamUserStatus;
+      password?: string;
+      roleIds?: string[];
+    };
+    if (!body.username?.trim() || (!body.email?.trim() && !body.phone?.trim())) {
+      return HttpResponse.json(
+        { status: 422, code: 'CONTACT_REQUIRED', detail: 'Provide an email address or phone number.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (body.status === 'ACTIVE' && (!body.password || body.password.length < 10)) {
+      return HttpResponse.json(
+        { status: 422, code: 'PASSWORD_REQUIRED', detail: 'An active account must have an initial password.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const roleCodes = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+    const scopeByRole: Record<string, IamUserRecord['dataScope']> = {
+      ADMIN: 'GLOBAL',
+      DOCTOR: 'ASSIGNED',
+      RECEPTIONIST: 'BRANCH',
+      PATIENT: 'SELF',
+    };
+    const roles = roleCodes.filter((_, i) =>
+      (body.roleIds ?? []).includes(`00000000-0000-4000-8000-00000000020${i + 1}`),
+    );
+    const created: IamUserRecord = {
+      userId: `USR-${String(Date.now()).slice(-6)}`,
+      username: body.username.trim().toLowerCase(),
+      email: body.email?.trim().toLowerCase() ?? '',
+      fullName: body.username.trim(),
+      phone: body.phone?.trim() ?? null,
+      roles: [...roles],
+      dataScope: scopeByRole[roles[0] ?? 'PATIENT'] ?? 'SELF',
+      permissions: [
+        ...new Set(
+          Object.values(mockUsersByEmail)
+            .filter((u) => roles.some((r) => u.roles.includes(r)))
+            .flatMap((u) => u.permissions),
+        ),
+      ],
+      status: body.status ?? 'PENDING',
+      lastLoginAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    mockIamUsers.unshift(created);
+    mockIdentityAuditLogs.unshift({
+      id: `AUD-IAM-${Date.now()}`,
+      occurredAt: created.createdAt,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: created.userId,
+      targetEmail: created.email,
+      action: 'ADMIN_USER_CREATED' as unknown as IdentityAuditLog['action'],
+      detail: `Tạo tài khoản IAM ${created.username} (${created.status})`,
+    });
+    return HttpResponse.json(
+      { data: created, requestId: 'mock-req-iam-create' },
+      { status: 201 },
+    );
+  }),
+
+  http.patch(`${base}/api/v1/admin/users/:userId`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const target = mockIamUsers.find((u) => u.userId === String(params.userId));
+    if (!target) {
+      return HttpResponse.json(
+        { status: 404, code: 'USER_NOT_FOUND', detail: 'Không tìm thấy tài khoản IAM.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as {
+      username?: string;
+      email?: string;
+      phone?: string;
+      password?: string;
+    };
+    if (body.password !== undefined && body.password.length < 10) {
+      return HttpResponse.json(
+        { status: 422, code: 'VALIDATION_ERROR', detail: 'Mật khẩu tối thiểu 10 ký tự.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    if (body.username !== undefined) target.username = body.username.trim().toLowerCase();
+    if (body.email !== undefined) target.email = body.email.trim().toLowerCase();
+    if (body.phone !== undefined) target.phone = body.phone;
+    target.updatedAt = new Date().toISOString();
+    if (body.password) {
+      mockIamSessions
+        .filter((s) => s.userId === target.userId)
+        .forEach((s) => {
+          s.status = 'REVOKED';
+        });
+      mockIdentityAuditLogs.unshift({
+        id: `AUD-IAM-${Date.now()}`,
+        occurredAt: target.updatedAt,
+        actorUserId: user.id,
+        actorEmail: user.email,
+        targetUserId: target.userId,
+        targetEmail: target.email,
+        action: 'ADMIN_USER_UPDATED' as unknown as IdentityAuditLog['action'],
+        detail: 'Đặt lại mật khẩu tài khoản (quản trị viên)',
+      });
+    }
+    return HttpResponse.json({ data: target, requestId: 'mock-req-iam-update' });
+  }),
+
   http.get(`${base}/api/v1/admin/users/:userId`, ({ request, params }) => {
     const user = resolveUserFromToken(request.headers.get('authorization'));
     if (!user) {
@@ -5161,6 +5385,105 @@ export const handlers = [
       detail: `Đổi trạng thái tài khoản sang ${body.status}${body.reason ? ` (${body.reason})` : ''}`,
     });
     return HttpResponse.json({ data: target, requestId: 'mock-req-iam-status' });
+  }),
+
+  http.put(`${base}/api/v1/admin/users/:userId/roles`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const target = mockIamUsers.find((u) => u.userId === String(params.userId));
+    if (!target) {
+      return HttpResponse.json(
+        { status: 404, code: 'USER_NOT_FOUND', detail: 'Không tìm thấy tài khoản IAM.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as { roleIds: string[] };
+    const roleCodes = ['ADMIN', 'DOCTOR', 'RECEPTIONIST', 'PATIENT'] as const;
+    const scopeByRole: Record<string, IamUserRecord['dataScope']> = {
+      ADMIN: 'GLOBAL',
+      DOCTOR: 'ASSIGNED',
+      RECEPTIONIST: 'BRANCH',
+      PATIENT: 'SELF',
+    };
+    const nextRoles = roleCodes.filter((_, i) =>
+      body.roleIds.includes(`00000000-0000-4000-8000-00000000020${i + 1}`),
+    );
+    target.roles = [...nextRoles];
+    target.dataScope = scopeByRole[nextRoles[0] ?? 'PATIENT'] ?? 'SELF';
+    target.permissions = [
+      ...new Set(
+        Object.values(mockUsersByEmail)
+          .filter((u) => nextRoles.some((r) => u.roles.includes(r)))
+          .flatMap((u) => u.permissions),
+      ),
+    ];
+    target.updatedAt = new Date().toISOString();
+    mockIamSessions
+      .filter((s) => s.userId === target.userId)
+      .forEach((s) => {
+        s.status = 'REVOKED';
+      });
+    mockIdentityAuditLogs.unshift({
+      id: `AUD-IAM-${Date.now()}`,
+      occurredAt: target.updatedAt,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: target.userId,
+      targetEmail: target.email,
+      action: 'ADMIN_USER_ROLES_REPLACED' as unknown as IdentityAuditLog['action'],
+      detail: `Thay vai trò tài khoản sang ${nextRoles.join(', ')}`,
+    });
+    return HttpResponse.json({ data: { updated: true }, requestId: 'mock-req-iam-roles' });
+  }),
+
+  http.put(`${base}/api/v1/admin/users/:userId/data-scopes`, async ({ request, params }) => {
+    const user = resolveUserFromToken(request.headers.get('authorization'));
+    if (!user) {
+      return HttpResponse.json({ status: 401, code: 'UNAUTHORIZED' }, { status: 401 });
+    }
+    if (!user.roles.includes('ADMIN') || (!user.permissions.includes('account.manage') && !user.permissions.includes('identity.admin'))) {
+      return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
+    }
+    const target = mockIamUsers.find((u) => u.userId === String(params.userId));
+    if (!target) {
+      return HttpResponse.json(
+        { status: 404, code: 'USER_NOT_FOUND', detail: 'Không tìm thấy tài khoản IAM.' },
+        { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    const body = (await request.json()) as {
+      assignments: { roleId: string; scopeType: IamUserRecord['dataScope']; scopeId?: string | null }[];
+    };
+    const first = body.assignments[0];
+    if (!first || ((first.scopeType === 'BRANCH' || first.scopeType === 'ASSIGNED') && !first.scopeId)) {
+      return HttpResponse.json(
+        { status: 422, code: 'SCOPE_ID_REQUIRED', detail: 'BRANCH/ASSIGNED scope requires a real scopeId.' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
+      );
+    }
+    target.dataScope = first.scopeType;
+    target.updatedAt = new Date().toISOString();
+    mockIamSessions
+      .filter((s) => s.userId === target.userId)
+      .forEach((s) => {
+        s.status = 'REVOKED';
+      });
+    mockIdentityAuditLogs.unshift({
+      id: `AUD-IAM-${Date.now()}`,
+      occurredAt: target.updatedAt,
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: target.userId,
+      targetEmail: target.email,
+      action: 'ADMIN_USER_SCOPES_REPLACED' as unknown as IdentityAuditLog['action'],
+      detail: `Thay data scope tài khoản sang ${first.scopeType}`,
+    });
+    return HttpResponse.json({ data: { updated: true }, requestId: 'mock-req-iam-scopes' });
   }),
 
   http.get(`${base}/api/v1/admin/users/:userId/sessions`, ({ request, params }) => {
@@ -5352,18 +5675,24 @@ export const handlers = [
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
     const body = (await request.json()) as {
-      channelType: NotificationChannelType;
-      name: string;
-      providerLabel: string;
+      channelCode?: string;
+      channelType?: NotificationChannelType;
+      displayName?: string;
+      name?: string;
+      providerName?: string | null;
+      providerLabel?: string;
+      isActive?: boolean;
       enabled?: boolean;
     };
+    const channelType = body.channelType ?? (body.channelCode as NotificationChannelType | undefined) ?? 'EMAIL';
+    const enabled = body.enabled ?? body.isActive ?? true;
     const created: NotificationChannelConfig = {
       notificationChannelId: `ch-${Date.now()}`,
-      channelType: body.channelType,
-      name: body.name,
-      providerLabel: body.providerLabel,
-      enabled: body.enabled ?? true,
-      status: body.enabled === false ? 'INACTIVE' : 'ACTIVE',
+      channelType,
+      name: body.name ?? body.displayName ?? channelType,
+      providerLabel: body.providerLabel ?? body.providerName ?? '',
+      enabled,
+      status: enabled ? 'ACTIVE' : 'INACTIVE',
     };
     mockNotificationChannels.push(created);
     return HttpResponse.json({ data: created, requestId: 'mock-req-ch-create' }, { status: 201 });

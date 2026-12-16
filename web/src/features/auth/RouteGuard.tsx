@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import type { UserRole } from '@/api/types';
-import { ForbiddenState, Skeleton } from '@/components';
+import { Skeleton } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
-import { hasRequiredAccess } from '@/features/auth/roles';
+import { getDefaultRouteForRole, hasRequiredAccess } from '@/features/auth/roles';
 import '@/pages/auth/AuthPages.css';
 
 interface RouteGuardProps {
@@ -33,11 +33,8 @@ export function RouteGuard({ roles, permissions, children }: RouteGuardProps) {
   }
 
   if (!hasRequiredAccess(user, { roles, permissions })) {
-    return (
-      <main className="auth-guard-loading">
-        <ForbiddenState />
-      </main>
-    );
+    // Đã đăng nhập nhưng không đủ quyền: đưa về trang chủ của role thay vì màn hình cấm.
+    return <Navigate to={getDefaultRouteForRole(user?.roles ?? [])} replace />;
   }
 
   return <>{children}</>;

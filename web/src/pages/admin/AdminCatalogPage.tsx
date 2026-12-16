@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminCatalogApi } from '@/api/endpoints/adminCatalog';
+import { adminIamApi } from '@/api/endpoints/adminIam';
 import { ApiError } from '@/api/errors';
 import {
   Alert,
@@ -14,6 +15,7 @@ import {
   Skeleton,
   StaffShell,
   StatusBadge,
+  TabbedDetailModal,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -38,6 +40,12 @@ function formatVnd(amount?: number): string {
   return `${amount.toLocaleString('vi-VN')} đ`;
 }
 
+function statusLabel(status?: string): string {
+  if (status === 'ACTIVE') return 'Hoạt động';
+  if (status === 'INACTIVE') return 'Tạm ngừng';
+  return status ?? '—';
+}
+
 export function AdminCatalogPage() {
   usePageMeta(
     'Quản lý cơ sở & danh mục',
@@ -51,6 +59,10 @@ export function AdminCatalogPage() {
 
   const [activeTab, setActiveTab] = useState<CatalogTab>('doctors');
   const [keyword, setKeyword] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const matchesStatus = (status?: string) => statusFilter === 'ALL' || status === statusFilter;
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailTab, setDetailTab] = useState<'info' | 'assignments' | 'prices'>('info');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
@@ -66,6 +78,7 @@ export function AdminCatalogPage() {
   const [createSpecialtyId, setCreateSpecialtyId] = useState('');
   const [createDuration, setCreateDuration] = useState('20');
   const [createPrice, setCreatePrice] = useState('250000');
+  const [createDoctorUserId, setCreateDoctorUserId] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
 
   // Detail edit fields
@@ -74,6 +87,7 @@ export function AdminCatalogPage() {
   const [editExtra, setEditExtra] = useState('');
   const [editSpecialtyId, setEditSpecialtyId] = useState('');
   const [editBranchId, setEditBranchId] = useState('');
+  const [editDoctorUserId, setEditDoctorUserId] = useState('');
   const [editSnapshot, setEditSnapshot] = useState<{ tab: CatalogTab; id: string; updatedAt?: string } | null>(null);
   const [statusTarget, setStatusTarget] = useState<StatusChange | null>(null);
   const [statusReason, setStatusReason] = useState('');
@@ -118,6 +132,17 @@ export function AdminCatalogPage() {
     enabled: Boolean(user),
   });
 
+  // Identity accounts for doctor-account linkage (Doctors.userId).
+  const iamUsersQuery = useQuery({
+    queryKey: ['admin', 'catalog', 'doctor-accounts'],
+    queryFn: async () => (await adminIamApi.listUsers({ status: 'ACTIVE', page: 0, size: 100 })).data.items,
+    enabled: Boolean(user) && activeTab === 'doctors',
+  });
+  const iamUserById = useMemo(
+    () => new Map((iamUsersQuery.data ?? []).map((u) => [u.userId, u])),
+    [iamUsersQuery.data],
+  );
+
   const servicesQuery = useQuery({
     queryKey: ['admin', 'catalog', 'services', keyword],
     queryFn: () => adminCatalogApi.listMedicalServices({ keyword: keyword || undefined }),
@@ -132,6 +157,57 @@ export function AdminCatalogPage() {
   );
   const rooms = useMemo(() => roomsQuery.data?.items ?? [], [roomsQuery.data?.items]);
   const doctors = useMemo(() => doctorsQuery.data?.items ?? [], [doctorsQuery.data?.items]);
+
+  // Một tài khoản Identity chỉ liên kết được với một hồ sơ bác sĩ (Provider ràng buộc userId unique).
+  const doctorProfileOwnerByUserId = useMemo(
+    () =>
+      new Map(
+        doctors
+          .filter((d) => d.userId)
+          .map((d) => [d.userId as string, d.id]),
+      ),
+    [doctors],
+  );
+  const doctorAccountOptions = (currentDoctorId?: string) =>
+    (iamUsersQuery.data ?? []).filter((u) => {
+      const owner = doctorProfileOwnerByUserId.get(u.userId);
+      return !owner || owner === currentDoctorId;
+    });
+  const doctorAccountLabel = (u: { username: string; email: string; roles: string[] }) =>
+    `${u.username} · ${u.email} (${u.roles.join(', ') || 'chưa có role'})`;
+  const createDoctorAccount = createDoctorUserId
+    ? iamUserById.get(createDoctorUserId)
+    : undefined;
+  const editDoctorAccount = editDoctorUserId ? iamUserById.get(editDoctorUserId) : undefined;
+
+  // Doctors DTO carries no linkage arrays (see catalogMappers.toDoctor); resolve
+  // specialties/branches per doctor for the linked-info column.
+  const doctorSpecialtiesQueries = useQueries({
+    queries: doctors.map((d) => ({
+      queryKey: ['admin', 'catalog', 'doctor-specialties', d.id],
+      queryFn: () => adminCatalogApi.listDoctorSpecialties(d.id),
+      enabled: activeTab === 'doctors',
+    })),
+  });
+  const doctorAssignmentsQueries = useQueries({
+    queries: doctors.map((d) => ({
+      queryKey: ['admin', 'catalog', 'doctor-assignments-all', d.id],
+      queryFn: () => adminCatalogApi.listDoctorAssignments({ doctorId: d.id }),
+      enabled: activeTab === 'doctors',
+    })),
+  });
+  const specialtyIdsByDoctor = new Map(
+    doctorSpecialtiesQueries.map((q, i) => [
+      doctors[i]?.id,
+      (q.data?.items ?? []).map((s) => s.specialtyId),
+    ]),
+  );
+  const branchIdsByDoctor = new Map(
+    doctorAssignmentsQueries.map((q, i) => [
+      doctors[i]?.id,
+      [...new Set((q.data?.items ?? []).map((a) => a.branchId))],
+    ]),
+  );
   const services = useMemo(() => servicesQuery.data?.items ?? [], [servicesQuery.data?.items]);
 
   const branchMap = useMemo(() => new Map(branches.map((b) => [b.id, b])), [branches]);
@@ -141,19 +217,20 @@ export function AdminCatalogPage() {
   const activeItemsIds = useMemo(() => {
     switch (activeTab) {
       case 'hospitals':
-        return hospitals.map((h) => h.id);
+        return hospitals.filter((h) => matchesStatus(h.status)).map((h) => h.id);
       case 'branches':
-        return branches.map((b) => b.id);
+        return branches.filter((b) => matchesStatus(b.status)).map((b) => b.id);
       case 'specialties':
-        return specialties.map((s) => s.id);
+        return specialties.filter((s) => matchesStatus(s.status)).map((s) => s.id);
       case 'rooms':
-        return rooms.map((r) => r.roomId);
+        return rooms.filter((r) => matchesStatus(r.status)).map((r) => r.roomId);
       case 'doctors':
-        return doctors.map((d) => d.id);
+        return doctors.filter((d) => matchesStatus(d.status)).map((d) => d.id);
       case 'services':
-        return services.map((s) => s.id);
+        return services.filter((s) => matchesStatus(s.status)).map((s) => s.id);
     }
-  }, [activeTab, hospitals, branches, specialties, rooms, doctors, services]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, hospitals, branches, specialties, rooms, doctors, services, statusFilter]);
 
   const effectiveSelectedId = useMemo(() => {
     if (selectedId && activeItemsIds.includes(selectedId)) return selectedId;
@@ -166,6 +243,14 @@ export function AdminCatalogPage() {
   const selectedRoom = rooms.find((r) => r.roomId === effectiveSelectedId) ?? null;
   const selectedDoctor = doctors.find((d) => d.id === effectiveSelectedId) ?? null;
   const selectedService = services.find((s) => s.id === effectiveSelectedId) ?? null;
+  const selectedCode =
+    selectedHospital?.code ??
+    selectedBranch?.code ??
+    selectedSpecialty?.code ??
+    selectedRoom?.roomCode ??
+    selectedDoctor?.fullName ??
+    selectedService?.code ??
+    null;
 
   const assignmentsQuery = useQuery({
     queryKey: ['admin', 'catalog', 'assignments', selectedDoctor?.id],
@@ -224,6 +309,7 @@ export function AdminCatalogPage() {
         setEditExtra(d.title ?? '');
         setEditSpecialtyId(d.specialtyIds[0] ?? '');
         setEditBranchId(d.branchIds[0] ?? '');
+        setEditDoctorUserId(d.userId ?? '');
       }
     } else if (tab === 'services') {
       const sv = services.find((x) => x.id === id);
@@ -235,6 +321,12 @@ export function AdminCatalogPage() {
       }
     }
   }, [hospitals, branches, specialties, rooms, doctors, services]);
+
+  const openDetail = useCallback((tab: CatalogTab, id: string) => {
+    selectItem(tab, id);
+    setDetailTab('info');
+    setDetailOpen(true);
+  }, [selectItem]);
 
   useEffect(() => {
     if (effectiveSelectedId && (editSnapshot?.tab !== activeTab || editSnapshot.id !== effectiveSelectedId)) {
@@ -329,9 +421,22 @@ export function AdminCatalogPage() {
       if (activeTab === 'doctors' && selectedDoctor) {
         const fullName = (editName || selectedDoctor.fullName).trim();
         if (!fullName) throw new Error('Họ tên bác sĩ không được để trống.');
-        const nextSpecIds = editSpecialtyId ? [editSpecialtyId] : selectedDoctor.specialtyIds;
-        const nextBranchIds = editBranchId ? [editBranchId] : selectedDoctor.branchIds;
+        // DoctorsDTO (list) carries no specialtyIds (always []); the doctor's real
+        // specialties come from listDoctorSpecialties (specialtyIdsByDoctor map).
+        // Falling back to selectedDoctor.specialtyIds sent [] and Provider rejected
+        // the replace with "/specialtyIds must NOT have fewer than 1 items" — after
+        // updateDoctor had already applied, leaving a half-saved record.
+        const currentSpecIds =
+          specialtyIdsByDoctor.get(selectedDoctor.id) ?? selectedDoctor.specialtyIds;
+        const nextSpecIds = editSpecialtyId ? [editSpecialtyId] : currentSpecIds.filter(Boolean);
+        if (nextSpecIds.length === 0) {
+          throw new Error('Bác sĩ chưa có chuyên khoa. Hãy chọn Chuyên khoa chính trước khi lưu.');
+        }
+        const nextBranchIds = editBranchId
+          ? [editBranchId]
+          : (branchIdsByDoctor.get(selectedDoctor.id) ?? selectedDoctor.branchIds);
         const updated = await adminCatalogApi.updateDoctor(selectedDoctor.id, {
+          ...(editDoctorUserId ? { userId: editDoctorUserId } : {}),
           fullName,
           title: editExtra || selectedDoctor.title,
           specialtyIds: nextSpecIds,
@@ -360,6 +465,7 @@ export function AdminCatalogPage() {
           ? { ...snapshot, updatedAt: updated.updatedAt } : snapshot);
       }
       setFeedback({ tone: 'success', text: 'Đã lưu thay đổi nguồn lực.' });
+      setDetailOpen(false);
       await invalidateCatalog();
     },
     onError: (err) => {
@@ -415,23 +521,36 @@ export function AdminCatalogPage() {
           const specId = createSpecialtyId || specialties[0]?.id;
           const branchId = createBranchId || branches[0]?.id;
           if (!specId || !branchId) throw new Error('Vui lòng chọn chuyên khoa và cơ sở.');
-          return adminCatalogApi.createDoctor({
+          const created = await adminCatalogApi.createDoctor({
+            ...(createDoctorUserId ? { userId: createDoctorUserId } : {}),
             fullName: name,
             title: createExtra.trim() || 'Bác sĩ',
             specialtyIds: [specId],
             branchIds: [branchId],
           });
+          // Chuyên khoa/cơ sở liên kết qua endpoint riêng (contract không nhận mảng trong body tạo bác sĩ).
+          await adminCatalogApi.replaceDoctorSpecialties(created.data.id, [specId]);
+          return created;
         }
         case 'services': {
           const specId = createSpecialtyId || specialties[0]?.id;
           if (!code || !specId) throw new Error('Vui lòng nhập mã dịch vụ và chọn chuyên khoa.');
-          return adminCatalogApi.createMedicalService({
+          const created = await adminCatalogApi.createMedicalService({
             code,
             name,
             specialtyId: specId,
             durationMinutes: Number(createDuration) || 20,
             priceVnd: Number(createPrice) || 250000,
           });
+          const initialPrice = Number(createPrice) || 250000;
+          if (initialPrice > 0) {
+            await adminCatalogApi.createServicePrice({
+              medicalServiceId: created.data.id,
+              priceVnd: initialPrice,
+              effectiveFrom: new Date().toISOString().slice(0, 10),
+            });
+          }
+          return created;
         }
       }
     },
@@ -440,6 +559,7 @@ export function AdminCatalogPage() {
       setCreateCode('');
       setCreateName('');
       setCreateExtra('');
+      setCreateDoctorUserId('');
       setCreateError(null);
       setFeedback({ tone: 'success', text: 'Đã tạo nguồn lực mới trong danh mục.' });
       await invalidateCatalog();
@@ -452,11 +572,20 @@ export function AdminCatalogPage() {
   const createAssignmentMutation = useMutation({
     mutationFn: async () => {
       if (!selectedDoctor) throw new Error('Chưa chọn bác sĩ.');
-      const branchId = assignBranchId || selectedDoctor.branchIds[0] || branches[0]?.id || '';
+      const branchId =
+        assignBranchId ||
+        branchIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+        selectedDoctor.branchIds[0] ||
+        branches[0]?.id ||
+        '';
       const branchRooms = rooms.filter((r) => r.branchId === branchId);
       const roomId = assignRoomId || branchRooms[0]?.roomId || '';
       const specialtyId =
-        assignSpecialtyId || selectedDoctor.specialtyIds[0] || specialties[0]?.id || '';
+        assignSpecialtyId ||
+        specialtyIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+        selectedDoctor.specialtyIds[0] ||
+        specialties[0]?.id ||
+        '';
       if (!branchId || !roomId || !specialtyId) {
         throw new Error('Vui lòng chọn đủ cơ sở, phòng cùng cơ sở và chuyên khoa.');
       }
@@ -566,9 +695,10 @@ export function AdminCatalogPage() {
           ]}
           title="Quản lý cơ sở và nguồn lực"
           subtitle="Hospital, branch, specialty, room, doctor, assignment, service & snapshot price (Admin GLOBAL)."
+          actions={<span className="catalog-feature-badge">AD01</span>}
         />
 
-        {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
+        {feedback && !detailOpen ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
 
         <section className="ui-card patient-panel" aria-label="Danh mục quản trị">
           <div className="patient-tabs" role="tablist" aria-label="Loại nguồn lực">
@@ -593,25 +723,16 @@ export function AdminCatalogPage() {
           </div>
         </section>
 
-        <div className="doctor-workspace-grid">
+        <div className="patient-stack">
           <section className="ui-card patient-panel" aria-label={`Danh sách ${activeTabMeta.label}`}>
             <div className="patient-panel__head">
               <h2 className="patient-panel__title">Danh sách {activeTabMeta.label.toLowerCase()}</h2>
-              <Button
-                variant="primary"
-                onClick={() => {
-                  setCreateError(null);
-                  setCreateOpen(true);
-                }}
-              >
-                {activeTabMeta.addLabel}
-              </Button>
             </div>
 
-            <div className="patient-filters">
+            <div className="catalog-filter-bar">
               <div className="ui-field">
                 <label className="ui-field__label" htmlFor="catalog-search-input">
-                  Tìm kiếm trong danh mục
+                  Tìm kiếm
                 </label>
                 <input
                   id="catalog-search-input"
@@ -619,8 +740,34 @@ export function AdminCatalogPage() {
                   type="search"
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
-                  placeholder="Tìm theo tên, mã hoặc chuyên khoa..."
+                  placeholder="Từ khóa / mã / tên / chuyên khoa..."
                 />
+              </div>
+              <div className="ui-field">
+                <label className="ui-field__label" htmlFor="catalog-status-filter">
+                  Bộ lọc
+                </label>
+                <select
+                  id="catalog-status-filter"
+                  className="ui-input"
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'INACTIVE')}
+                >
+                  <option value="ALL">Tất cả trạng thái / phạm vi</option>
+                  <option value="ACTIVE">Hoạt động</option>
+                  <option value="INACTIVE">Tạm ngừng</option>
+                </select>
+              </div>
+              <div className="catalog-filter-bar__action">
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setCreateError(null);
+                    setCreateOpen(true);
+                  }}
+                >
+                  {activeTabMeta.addLabel}
+                </Button>
               </div>
             </div>
 
@@ -634,7 +781,7 @@ export function AdminCatalogPage() {
             ) : activeItemsIds.length === 0 ? (
               <EmptyState
                 title="Chưa có dữ liệu phù hợp"
-                description="Thử thay đổi từ khóa tìm kiếm hoặc tạo mới bản ghi."
+                description="Thử thay đổi từ khóa, bộ lọc trạng thái hoặc tạo mới bản ghi."
               />
             ) : (
               <div className="patient-table-wrap">
@@ -649,7 +796,7 @@ export function AdminCatalogPage() {
                   </thead>
                   <tbody>
                     {activeTab === 'hospitals' &&
-                      hospitals.map((h) => {
+                      hospitals.filter((h) => matchesStatus(h.status)).map((h) => {
                         const isSel = h.id === effectiveSelectedId;
                         return (
                           <tr key={h.id} className={isSel ? 'patient-table__row--selected' : undefined}>
@@ -660,7 +807,7 @@ export function AdminCatalogPage() {
                             <td>Hệ thống bệnh viện</td>
                             <td>
                               <StatusBadge
-                                label={h.status}
+                                label={statusLabel(h.status)}
                                 tone={h.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -668,10 +815,10 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('hospitals', h.id)}
+                                  variant="secondary" className="admin-detail-button"
+                                  onClick={() => openDetail('hospitals', h.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -693,7 +840,7 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'branches' &&
-                      branches.map((b) => {
+                      branches.filter((b) => matchesStatus(b.status)).map((b) => {
                         const isSel = b.id === effectiveSelectedId;
                         return (
                           <tr key={b.id} className={isSel ? 'patient-table__row--selected' : undefined}>
@@ -704,7 +851,7 @@ export function AdminCatalogPage() {
                             <td>{b.address}</td>
                             <td>
                               <StatusBadge
-                                label={b.status}
+                                label={statusLabel(b.status)}
                                 tone={b.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -712,10 +859,10 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('branches', b.id)}
+                                  variant="secondary" className="admin-detail-button"
+                                  onClick={() => openDetail('branches', b.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -737,7 +884,7 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'specialties' &&
-                      specialties.map((s) => {
+                      specialties.filter((s) => matchesStatus(s.status)).map((s) => {
                         const isSel = s.id === effectiveSelectedId;
                         return (
                           <tr key={s.id} className={isSel ? 'patient-table__row--selected' : undefined}>
@@ -748,7 +895,7 @@ export function AdminCatalogPage() {
                             <td>{s.description ?? '—'}</td>
                             <td>
                               <StatusBadge
-                                label={s.status}
+                                label={statusLabel(s.status)}
                                 tone={s.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -756,10 +903,10 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('specialties', s.id)}
+                                  variant="secondary" className="admin-detail-button"
+                                  onClick={() => openDetail('specialties', s.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -781,7 +928,7 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'rooms' &&
-                      rooms.map((r) => {
+                      rooms.filter((r) => matchesStatus(r.status)).map((r) => {
                         const isSel = r.roomId === effectiveSelectedId;
                         return (
                           <tr
@@ -795,7 +942,7 @@ export function AdminCatalogPage() {
                             <td>{branchMap.get(r.branchId)?.name ?? r.branchId}</td>
                             <td>
                               <StatusBadge
-                                label={r.status}
+                                label={statusLabel(r.status)}
                                 tone={r.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -803,10 +950,10 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('rooms', r.roomId)}
+                                  variant="secondary" className="admin-detail-button"
+                                  onClick={() => openDetail('rooms', r.roomId)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -828,12 +975,12 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'doctors' &&
-                      doctors.map((d) => {
+                      doctors.filter((d) => matchesStatus(d.status)).map((d) => {
                         const isSel = d.id === effectiveSelectedId;
-                        const specNames = d.specialtyIds
+                        const specNames = (specialtyIdsByDoctor.get(d.id) ?? d.specialtyIds)
                           .map((id) => specialtyMap.get(id)?.name ?? id)
                           .join(', ');
-                        const branchNames = d.branchIds
+                        const branchNames = (branchIdsByDoctor.get(d.id) ?? d.branchIds)
                           .map((id) => branchMap.get(id)?.code ?? id)
                           .join(', ');
                         return (
@@ -845,10 +992,15 @@ export function AdminCatalogPage() {
                             <td>
                               <div>{specNames || '—'}</div>
                               <div className="patient-panel__meta">{branchNames || '—'}</div>
+                              <div className="patient-panel__meta">
+                                {d.userId
+                                  ? `TK: ${iamUserById.get(d.userId)?.email ?? d.userId}`
+                                  : 'Chưa liên kết tài khoản'}
+                              </div>
                             </td>
                             <td>
                               <StatusBadge
-                                label={d.status}
+                                label={statusLabel(d.status)}
                                 tone={d.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -856,10 +1008,10 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('doctors', d.id)}
+                                  variant="secondary" className="admin-detail-button"
+                                  onClick={() => openDetail('doctors', d.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -881,7 +1033,7 @@ export function AdminCatalogPage() {
                       })}
 
                     {activeTab === 'services' &&
-                      services.map((sv) => {
+                      services.filter((sv) => matchesStatus(sv.status)).map((sv) => {
                         const isSel = sv.id === effectiveSelectedId;
                         return (
                           <tr key={sv.id} className={isSel ? 'patient-table__row--selected' : undefined}>
@@ -897,7 +1049,7 @@ export function AdminCatalogPage() {
                             </td>
                             <td>
                               <StatusBadge
-                                label={sv.status}
+                                label={statusLabel(sv.status)}
                                 tone={sv.status === 'ACTIVE' ? 'success' : 'neutral'}
                               />
                             </td>
@@ -905,10 +1057,10 @@ export function AdminCatalogPage() {
                               <div className="patient-actions-row">
                                 <Button
                                   size="sm"
-                                  variant={isSel ? 'primary' : 'secondary'}
-                                  onClick={() => selectItem('services', sv.id)}
+                                  variant="secondary" className="admin-detail-button"
+                                  onClick={() => openDetail('services', sv.id)}
                                 >
-                                  {isSel ? 'Đang chọn' : 'Chi tiết'}
+                                  Chi tiết
                                 </Button>
                                 <Button
                                   size="sm"
@@ -934,12 +1086,26 @@ export function AdminCatalogPage() {
             )}
           </section>
 
-          <aside className="patient-stack" aria-label="Chi tiết nguồn lực">
-            <section className="ui-card patient-panel">
-              <div className="patient-panel__head">
-                <h2 className="patient-panel__title">Chi tiết nguồn lực</h2>
-                <StatusBadge label="Không xóa — dùng status" tone="info" />
-              </div>
+          <TabbedDetailModal
+            open={detailOpen}
+            onClose={() => setDetailOpen(false)}
+            title={`Chi tiết ${activeTabMeta.label.toLowerCase()}${selectedCode ? ` · ${selectedCode}` : ''}`}
+            tabs={[
+              { id: 'info', label: 'Thông tin' },
+              ...(activeTab === 'doctors'
+                ? [{ id: 'assignments', label: 'Phân công bác sĩ' }]
+                : []),
+              ...(activeTab === 'services'
+                ? [{ id: 'prices', label: 'Bảng giá dịch vụ' }]
+                : []),
+            ]}
+            activeTabId={detailTab}
+            onTabChange={(id) => setDetailTab(id as typeof detailTab)}
+            tabListLabel="Chi tiết nguồn lực"
+            feedback={feedback}
+          >
+            {detailTab === 'info' ? (
+              <>
 
               {!effectiveSelectedId ? (
                 <EmptyState
@@ -989,7 +1155,12 @@ export function AdminCatalogPage() {
                         <select
                           id="edit-doctor-specialty"
                           className="ui-input"
-                          value={editSpecialtyId || selectedDoctor.specialtyIds[0] || ''}
+                          value={
+                            editSpecialtyId ||
+                            specialtyIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+                            selectedDoctor.specialtyIds[0] ||
+                            ''
+                          }
                           onChange={(e) => setEditSpecialtyId(e.target.value)}
                         >
                           {specialties.map((s) => (
@@ -1006,7 +1177,12 @@ export function AdminCatalogPage() {
                         <select
                           id="edit-doctor-branch"
                           className="ui-input"
-                          value={editBranchId || selectedDoctor.branchIds[0] || ''}
+                          value={
+                            editBranchId ||
+                            branchIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+                            selectedDoctor.branchIds[0] ||
+                            ''
+                          }
                           onChange={(e) => setEditBranchId(e.target.value)}
                         >
                           {branches.map((b) => (
@@ -1015,6 +1191,31 @@ export function AdminCatalogPage() {
                             </option>
                           ))}
                         </select>
+                      </div>
+                      <div className="ui-field">
+                        <label className="ui-field__label" htmlFor="edit-doctor-account">
+                          Tài khoản bác sĩ (Identity)
+                        </label>
+                        <select
+                          id="edit-doctor-account"
+                          className="ui-input"
+                          value={editDoctorUserId}
+                          onChange={(e) => setEditDoctorUserId(e.target.value)}
+                        >
+                          <option value="">Chưa liên kết tài khoản</option>
+                          {doctorAccountOptions(selectedDoctor.id).map((u) => (
+                            <option key={u.userId} value={u.userId}>
+                              {doctorAccountLabel(u)}
+                            </option>
+                          ))}
+                        </select>
+                        <p className="patient-panel__meta">
+                          {editDoctorAccount && !editDoctorAccount.roles.includes('DOCTOR')
+                            ? `Đang liên kết: ${editDoctorAccount.email}. Tài khoản chưa có role DOCTOR — hãy gán role DOCTOR kèm Data Scope ASSIGNED (hồ sơ này) tại Người dùng & quyền để bác sĩ đăng nhập được.`
+                            : editDoctorUserId
+                              ? `Đang liên kết: ${editDoctorAccount?.email ?? editDoctorUserId}`
+                              : 'Bác sĩ chỉ đăng nhập được khi có tài khoản Identity liên kết tại đây.'}
+                        </p>
                       </div>
                     </>
                   ) : null}
@@ -1047,14 +1248,11 @@ export function AdminCatalogPage() {
                   </Button>
                 </form>
               )}
-            </section>
+              </>
+            ) : null}
 
-            {activeTab === 'doctors' && selectedDoctor ? (
-              <section className="ui-card patient-panel" aria-label="Phân công bác sĩ">
-                <div className="patient-panel__head">
-                  <h2 className="patient-panel__title">Phân công bác sĩ</h2>
-                  <span className="patient-panel__meta">Cơ sở · Phòng · Chuyên khoa</span>
-                </div>
+            {activeTab === 'doctors' && selectedDoctor && detailTab === 'assignments' ? (
+              <section aria-label="Phân công bác sĩ">
 
                 <div className="patient-stack">
                   {(assignmentsQuery.data?.items ?? []).length === 0 ? (
@@ -1065,7 +1263,7 @@ export function AdminCatalogPage() {
                         <li key={a.id} className="doctor-audit-item">
                           <div className="doctor-audit-item__head">
                             <strong>{branchMap.get(a.branchId)?.code ?? a.branchId}</strong>
-                            <StatusBadge label={a.status} tone="success" />
+                            <StatusBadge label={statusLabel(a.status)} tone="success" />
                           </div>
                           <p className="doctor-audit-item__detail">
                             {roomMap.get(a.roomId)?.roomName ?? a.roomId} ·{' '}
@@ -1128,7 +1326,12 @@ export function AdminCatalogPage() {
                     <select
                       id="assign-specialty-select"
                       className="ui-input"
-                      value={assignSpecialtyId || selectedDoctor.specialtyIds[0] || ''}
+                      value={
+                        assignSpecialtyId ||
+                        specialtyIdsByDoctor.get(selectedDoctor.id)?.[0] ||
+                        selectedDoctor.specialtyIds[0] ||
+                        ''
+                      }
                       onChange={(e) => setAssignSpecialtyId(e.target.value)}
                     >
                       {specialties.map((s) => (
@@ -1160,12 +1363,8 @@ export function AdminCatalogPage() {
               </section>
             ) : null}
 
-            {activeTab === 'services' && selectedService ? (
-              <section className="ui-card patient-panel" aria-label="Bảng giá dịch vụ snapshot">
-                <div className="patient-panel__head">
-                  <h2 className="patient-panel__title">Phiên bản giá dịch vụ</h2>
-                  <StatusBadge label="Snapshot bất biến" tone="info" />
-                </div>
+            {activeTab === 'services' && selectedService && detailTab === 'prices' ? (
+              <section aria-label="Bảng giá dịch vụ snapshot">
 
                 <Alert tone="info">
                   Không sửa hồi tố giá đã áp dụng; thay đổi giá sẽ phát hành phiên bản mới.
@@ -1179,7 +1378,7 @@ export function AdminCatalogPage() {
                           v{p.version} · {formatVnd(p.priceVnd)}
                         </strong>
                         <StatusBadge
-                          label={p.status}
+                          label={statusLabel(p.status)}
                           tone={p.status === 'ACTIVE' ? 'success' : 'neutral'}
                         />
                       </div>
@@ -1228,7 +1427,7 @@ export function AdminCatalogPage() {
                 </div>
               </section>
             ) : null}
-          </aside>
+          </TabbedDetailModal>
         </div>
       </div>
 
@@ -1334,6 +1533,32 @@ export function AdminCatalogPage() {
                   </option>
                 ))}
               </select>
+            </div>
+          ) : null}
+          {activeTab === 'doctors' ? (
+            <div className="ui-field">
+              <label className="ui-field__label" htmlFor="create-doctor-account">
+                Tài khoản bác sĩ (Identity)
+              </label>
+              <select
+                id="create-doctor-account"
+                className="ui-input"
+                value={createDoctorUserId}
+                onChange={(e) => setCreateDoctorUserId(e.target.value)}
+              >
+                <option value="">Chưa liên kết tài khoản</option>
+                {doctorAccountOptions().map((u) => (
+                  <option key={u.userId} value={u.userId}>
+                    {doctorAccountLabel(u)}
+                  </option>
+                ))}
+              </select>
+              <p className="patient-panel__meta">
+                {createDoctorAccount && !createDoctorAccount.roles.includes('DOCTOR')
+                  ? 'Tài khoản chưa có role DOCTOR — hãy gán role DOCTOR kèm Data Scope ASSIGNED (hồ sơ này) tại Người dùng & quyền để bác sĩ đăng nhập được.'
+                  : 'Tuỳ chọn: chọn tài khoản Identity ACTIVE để bác sĩ đăng nhập được ngay sau khi tạo.'}
+                {iamUsersQuery.isError ? ' Không tải được danh sách tài khoản.' : ''}
+              </p>
             </div>
           ) : null}
           {activeTab === 'services' ? (

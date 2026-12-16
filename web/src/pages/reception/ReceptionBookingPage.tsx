@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { appointmentsApi } from '@/api/endpoints/appointments';
 import { catalogApi } from '@/api/endpoints/catalog';
+import { patientsApi } from '@/api/endpoints/patients';
 import type {
   Appointment,
   PatientProfile,
@@ -12,16 +13,19 @@ import type {
 import {
   Alert,
   Button,
+  ConfirmModal,
   DatePicker,
   EmptyState,
   ErrorState,
   FormField,
+  Input,
   PageHeader,
   RealtimeConnectionBadge,
   Select,
   Skeleton,
   StaffShell,
   StatusBadge,
+  TimeSlotGrid,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -31,9 +35,23 @@ import { ictDayRange, isValidSlot, mapBookingError, timeRangesOverlap } from '@/
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
+import './ReceptionBookingPage.css';
 
 interface BookingLocationState {
   patient?: PatientProfile;
+}
+
+interface ConfirmSummary {
+  patientName: string;
+  patientCode: string;
+  specialtyName: string;
+  doctorName: string;
+  roomName?: string;
+  dateLabel: string;
+  slotLabel: string;
+  reason: string;
+  holdLabel?: string;
+  duplicates: string[];
 }
 
 const ACTIVE_STATUSES = new Set(['PENDING', 'CONFIRMED', 'CHECKED_IN', 'IN_PROGRESS']);
@@ -63,6 +81,94 @@ function formatCountdown(seconds: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+function formatDuplicate(appointment: Appointment): string {
+  return `${appointment.startTime}${appointment.endTime ? `–${appointment.endTime}` : ''} (${appointment.doctorName ?? 'bác sĩ'})`;
+}
+
+function SummarySteps({ summary }: { summary: ConfirmSummary }) {
+  return (
+    <ol className="rb-steps">
+      <li>
+        <h3 className="rb-step__title">
+          <span className="rb-step__num" aria-hidden="true">
+            1
+          </span>
+          Bệnh nhân
+        </h3>
+        <div className="rb-kv-list">
+          <div className="reception-kv">
+            <span>Bệnh nhân</span>
+            <strong>{summary.patientName}</strong>
+          </div>
+          <div className="reception-kv">
+            <span>Mã bệnh nhân</span>
+            <strong>{summary.patientCode}</strong>
+          </div>
+        </div>
+      </li>
+      <li>
+        <h3 className="rb-step__title">
+          <span className="rb-step__num" aria-hidden="true">
+            2
+          </span>
+          Chuyên khoa / Bác sĩ / Ngày / Khung giờ
+        </h3>
+        <div className="rb-kv-list">
+          <div className="reception-kv">
+            <span>Chuyên khoa</span>
+            <strong>{summary.specialtyName}</strong>
+          </div>
+          <div className="reception-kv">
+            <span>Bác sĩ</span>
+            <strong>{summary.doctorName}</strong>
+          </div>
+          {summary.roomName && (
+            <div className="reception-kv">
+              <span>Phòng</span>
+              <strong>{summary.roomName}</strong>
+            </div>
+          )}
+          <div className="reception-kv">
+            <span>Ngày khám</span>
+            <strong>{summary.dateLabel}</strong>
+          </div>
+          <div className="reception-kv">
+            <span>Khung giờ</span>
+            <strong>{summary.slotLabel}</strong>
+          </div>
+          {summary.reason && (
+            <div className="reception-kv">
+              <span>Lý do khám</span>
+              <strong>{summary.reason}</strong>
+            </div>
+          )}
+        </div>
+      </li>
+      <li>
+        <h3 className="rb-step__title">
+          <span className="rb-step__num" aria-hidden="true">
+            3
+          </span>
+          Xác nhận tạo lịch hẹn
+        </h3>
+        <p className="rb-step__text">
+          Tạo Appointment từ giữ chỗ đã chọn (createSlotReservation → createAppointment).
+          {summary.holdLabel ? ` ${summary.holdLabel}.` : ''}
+        </p>
+      </li>
+    </ol>
+  );
+}
+
+function DuplicateWarning({ duplicates }: { duplicates: string[] }) {
+  if (duplicates.length === 0) return null;
+  return (
+    <Alert tone="warning" title="Bệnh nhân đã có lịch trùng giờ">
+      {duplicates.join(', ')}. Kiểm tra lại trước khi tạo lịch.
+    </Alert>
+  );
+}
+
 export function ReceptionBookingPage() {
   usePageMeta('Đặt lịch tại quầy', 'Đặt lịch khám thay bệnh nhân đã xác minh tại quầy tiếp nhận.');
 
@@ -72,17 +178,22 @@ export function ReceptionBookingPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const patient = (location.state as BookingLocationState | null)?.patient;
+  const initialPatient = (location.state as BookingLocationState | null)?.patient;
   const branchId = user?.branchId ?? '';
 
+  const [patient, setPatient] = useState<PatientProfile | null>(initialPatient ?? null);
   const [specialtyId, setSpecialtyId] = useState('');
   const [doctorId, setDoctorId] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedSlotId, setSelectedSlotId] = useState('');
+  const [reason, setReason] = useState('');
   const [reservation, setReservation] = useState<SlotReservation | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [bookedAppointment, setBookedAppointment] = useState<Appointment | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmSummary, setConfirmSummary] = useState<ConfirmSummary | null>(null);
 
   const reserveIdemKeyRef = useRef<string>(generateUuid());
   const createIdemKeyRef = useRef<string>(generateUuid());
@@ -91,6 +202,18 @@ export function ReceptionBookingPage() {
   const branchesQuery = useQuery({
     queryKey: ['catalog', 'branches', 'reception-booking'],
     queryFn: () => catalogApi.listBranches({ page: 1, pageSize: 50 }),
+  });
+
+  const patientsQuery = useQuery({
+    queryKey: ['reception', 'booking-patients', branchId],
+    queryFn: () => patientsApi.listPatients({ branchId: branchId || undefined, page: 1, pageSize: 50 }),
+    enabled: Boolean(branchId),
+  });
+
+  const roomsQuery = useQuery({
+    queryKey: ['catalog', 'rooms', 'reception-booking', branchId],
+    queryFn: () => catalogApi.listRooms({ branchId: branchId || undefined }),
+    enabled: Boolean(branchId),
   });
 
   const specialtiesQuery = useQuery({
@@ -152,8 +275,10 @@ export function ReceptionBookingPage() {
       );
       setSecondsLeft(diff);
       if (diff === 0) {
+        const message = 'Thời gian giữ chỗ đã hết hạn. Vui lòng chọn lại khung giờ.';
         setReservation(null);
-        setErrorText('Thời gian giữ chỗ đã hết hạn. Vui lòng chọn lại khung giờ.');
+        setErrorText(message);
+        setConfirmError(message);
         void slotsQuery.refetch();
       }
     };
@@ -172,6 +297,7 @@ export function ReceptionBookingPage() {
     onSuccess: (res) => {
       reserveBusyRef.current = false;
       setErrorText(null);
+      setConfirmError(null);
       setReservation(res.data);
       createIdemKeyRef.current = generateUuid();
     },
@@ -199,13 +325,17 @@ export function ReceptionBookingPage() {
     onSuccess: (res) => {
       reserveBusyRef.current = false;
       setErrorText(null);
+      setConfirmError(null);
       setBookedAppointment(res.data);
       setReservation(null);
+      setConfirmOpen(false);
+      setConfirmSummary(null);
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
     },
     onError: (err) => {
       reserveBusyRef.current = false;
-      setErrorText(mapBookingError(err));
+      // Lỗi hiển thị trong popup; popup giữ nguyên cho tới khi người dùng đóng.
+      setConfirmError(mapBookingError(err));
       setReservation(null);
       setSelectedSlotId('');
       createIdemKeyRef.current = generateUuid();
@@ -216,6 +346,16 @@ export function ReceptionBookingPage() {
   const branchName =
     branchesQuery.data?.items.find((branch) => branch.id === branchId)?.name ??
     'Cơ sở được phân công';
+
+  const patientOptions = useMemo(() => {
+    const items = patientsQuery.data?.items ?? [];
+    const merged =
+      patient && !items.some((item) => item.id === patient.id) ? [patient, ...items] : items;
+    return merged.map((item) => ({
+      value: item.id,
+      label: `${item.fullName} · ${item.patientCode}`,
+    }));
+  }, [patientsQuery.data, patient]);
 
   const specialties = useMemo(
     () => (specialtiesQuery.data?.items ?? []).filter((item) => item.status === 'ACTIVE'),
@@ -229,6 +369,9 @@ export function ReceptionBookingPage() {
   const selectedSpecialty = specialties.find((item) => item.id === specialtyId);
   const selectedDoctor = doctors.find((item) => item.id === doctorId);
   const selectedSlot = slots.find((slot) => slot.slotId === selectedSlotId);
+  const selectedRoomName = selectedSlot?.roomId
+    ? (roomsQuery.data?.items ?? []).find((room) => room.roomId === selectedSlot.roomId)?.roomName
+    : undefined;
   const remainingInDay = slots.reduce(
     (total, slot) => total + (slot.status === 'AVAILABLE' ? slot.remaining : 0),
     0,
@@ -253,6 +396,7 @@ export function ReceptionBookingPage() {
     }
     return true;
   });
+  const duplicateLabels = duplicateAppointments.map(formatDuplicate);
 
   const canConfirm =
     Boolean(patient) &&
@@ -263,6 +407,18 @@ export function ReceptionBookingPage() {
     !createMutation.isPending &&
     !bookedAppointment;
 
+  const liveSummary: ConfirmSummary = {
+    patientName: patient?.fullName ?? 'Chưa chọn bệnh nhân',
+    patientCode: patient?.patientCode ?? '—',
+    specialtyName: selectedSpecialty?.name ?? 'Chưa chọn',
+    doctorName: selectedDoctor?.fullName ?? 'Chưa chọn',
+    roomName: selectedRoomName,
+    dateLabel: selectedDate ? formatDate(selectedDate) : 'Chưa chọn',
+    slotLabel: selectedSlot ? `${selectedSlot.startTime} – ${selectedSlot.endTime}` : 'Chưa chọn',
+    reason: reason.trim(),
+    duplicates: duplicateLabels,
+  };
+
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, '/reception/patients');
@@ -272,6 +428,32 @@ export function ReceptionBookingPage() {
     navigate('/login', { replace: true });
   };
 
+  const resetBookingSelection = () => {
+    setSpecialtyId('');
+    setDoctorId('');
+    setSelectedDate('');
+    setSelectedSlotId('');
+    setReservation(null);
+    setErrorText(null);
+    setConfirmError(null);
+    setConfirmOpen(false);
+    setConfirmSummary(null);
+  };
+
+  const handleSelectPatient = (patientId: string) => {
+    const items = patientsQuery.data?.items ?? [];
+    const next =
+      items.find((item) => item.id === patientId) ??
+      (patient?.id === patientId ? patient : null);
+    setPatient(next);
+    setReason('');
+    setBookedAppointment(null);
+    resetBookingSelection();
+    reserveBusyRef.current = false;
+    reserveIdemKeyRef.current = generateUuid();
+    createIdemKeyRef.current = generateUuid();
+  };
+
   const handleSelectSlot = (slot: SlotAvailabilityItem) => {
     if (reserveBusyRef.current || !isValidSlot(slot)) return;
     if (selectedSlotId === slot.slotId && reservation) return;
@@ -279,12 +461,30 @@ export function ReceptionBookingPage() {
     setSelectedSlotId(slot.slotId);
     setReservation(null);
     setErrorText(null);
+    setConfirmError(null);
     reserveBusyRef.current = true;
     reserveIdemKeyRef.current = generateUuid();
     reserveMutation.mutate(slot);
   };
 
-  const handleConfirm = () => {
+  const handleOpenConfirm = () => {
+    if (!canConfirm || reserveBusyRef.current) return;
+    setConfirmSummary({
+      ...liveSummary,
+      holdLabel: `Giữ chỗ còn ${formatCountdown(secondsLeft ?? 0)}`,
+    });
+    setConfirmError(null);
+    setConfirmOpen(true);
+  };
+
+  const handleCloseConfirm = () => {
+    if (createMutation.isPending) return;
+    setConfirmOpen(false);
+    setConfirmError(null);
+    setConfirmSummary(null);
+  };
+
+  const handlePopupConfirm = () => {
     if (!canConfirm || reserveBusyRef.current) return;
     reserveBusyRef.current = true;
     createMutation.mutate();
@@ -296,12 +496,8 @@ export function ReceptionBookingPage() {
 
   const handleReset = () => {
     setBookedAppointment(null);
-    setReservation(null);
-    setSelectedSlotId('');
-    setSelectedDate('');
-    setSpecialtyId('');
-    setDoctorId('');
-    setErrorText(null);
+    setReason('');
+    resetBookingSelection();
     reserveBusyRef.current = false;
     createIdemKeyRef.current = generateUuid();
     reserveIdemKeyRef.current = generateUuid();
@@ -334,11 +530,6 @@ export function ReceptionBookingPage() {
           { label: 'Tiếp nhận', href: '/reception/queue' },
           { label: 'Đặt lịch tại quầy' },
         ]}
-        actions={
-          <Button type="button" variant="outline" onClick={handleConfirm} disabled={!canConfirm}>
-            + Tạo lịch
-          </Button>
-        }
       />
 
       {errorText && (
@@ -347,13 +538,32 @@ export function ReceptionBookingPage() {
         </div>
       )}
 
-      <div className="reception-booking-grid">
-        <section className="patient-panel reception-booking-card" aria-label="1. Bệnh nhân">
-          <h2 className="reception-booking-card__title">1. Bệnh nhân</h2>
+      <div className="rb-grid">
+        <section className="patient-panel rb-card" aria-label="Thông tin tiếp nhận">
+          <h2 className="rb-card__title">Thông tin tiếp nhận</h2>
+
+          <FormField id="booking-patient" label="Bệnh nhân">
+            <Select
+              id="booking-patient"
+              aria-label="Bệnh nhân"
+              placeholder={patientsQuery.isLoading ? 'Đang tải bệnh nhân…' : 'Chọn bệnh nhân'}
+              value={patient?.id ?? ''}
+              disabled={patientsQuery.isLoading && patientOptions.length === 0}
+              options={patientOptions}
+              onChange={(event) => handleSelectPatient(event.target.value)}
+            />
+          </FormField>
+
+          {patientsQuery.isError && (
+            <Alert tone="warning" title="Không tải được danh sách bệnh nhân">
+              Vẫn có thể tiếp tục nếu bệnh nhân đã được chọn từ màn tra cứu.
+            </Alert>
+          )}
+
           {!patient ? (
             <div className="reception-booking-locked">
               <Alert tone="warning" title="Chưa thể tra cứu">
-                Cần patientId từ màn tra cứu bệnh nhân để bắt đầu đặt lịch.
+                Cần chọn bệnh nhân đã xác minh để bắt đầu đặt lịch.
               </Alert>
               <Button type="button" onClick={() => navigate('/reception/patients')}>
                 Quay lại danh sách bệnh nhân
@@ -370,7 +580,7 @@ export function ReceptionBookingPage() {
                   <StatusBadge label="Đã xác minh" tone="success" />
                 </div>
               </div>
-              <div className="reception-kv-list">
+              <div className="rb-kv-list">
                 <div className="reception-kv">
                   <span>Mã bệnh nhân</span>
                   <strong>{patient.patientCode}</strong>
@@ -399,31 +609,35 @@ export function ReceptionBookingPage() {
                   <span>Địa chỉ</span>
                   <strong>{patient.address ?? '—'}</strong>
                 </div>
-                <div className="reception-kv">
-                  <span>Cơ sở xử lý</span>
-                  <strong>{branchName}</strong>
-                </div>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => navigate('/reception/patients')}
-              >
-                Thay đổi bệnh nhân
-              </Button>
             </div>
           )}
-        </section>
 
-        <section className="patient-panel reception-booking-card" aria-label="2. Chọn dịch vụ và thời gian">
-          <h2 className="reception-booking-card__title">2. Chọn dịch vụ và thời gian</h2>
+          <div className="rb-field-row">
+            <FormField id="booking-date" label="Ngày khám">
+              <DatePicker
+                id="booking-date"
+                aria-label="Ngày khám"
+                min={todayIso()}
+                value={selectedDate}
+                disabled={!patient}
+                onChange={(event) => {
+                  setSelectedDate(event.target.value);
+                  setSelectedSlotId('');
+                  setReservation(null);
+                  setErrorText(null);
+                  setConfirmError(null);
+                }}
+              />
+            </FormField>
 
-          <FormField id="booking-branch" label="Cơ sở">
-            <div className="reception-booking-readonly" id="booking-branch">
-              <span>🔒 {branchName}</span>
-              <StatusBadge label="SCOPED" tone="info" />
-            </div>
-          </FormField>
+            <FormField id="booking-branch" label="Cơ sở">
+              <div className="reception-booking-readonly" id="booking-branch-value">
+                <span>🔒 {branchName}</span>
+                <StatusBadge label="SCOPED" tone="info" />
+              </div>
+            </FormField>
+          </div>
 
           <FormField id="booking-specialty" label="Chuyên khoa">
             <Select
@@ -436,10 +650,10 @@ export function ReceptionBookingPage() {
               onChange={(event) => {
                 setSpecialtyId(event.target.value);
                 setDoctorId('');
-                setSelectedDate('');
                 setSelectedSlotId('');
                 setReservation(null);
                 setErrorText(null);
+                setConfirmError(null);
               }}
             />
           </FormField>
@@ -454,33 +668,17 @@ export function ReceptionBookingPage() {
               options={doctors.map((item) => ({ value: item.id, label: item.fullName }))}
               onChange={(event) => {
                 setDoctorId(event.target.value);
-                setSelectedDate('');
                 setSelectedSlotId('');
                 setReservation(null);
                 setErrorText(null);
-              }}
-            />
-          </FormField>
-
-          <FormField id="booking-date" label="Ngày khám">
-            <DatePicker
-              id="booking-date"
-              aria-label="Ngày khám"
-              min={todayIso()}
-              value={selectedDate}
-              disabled={!doctorId}
-              onChange={(event) => {
-                setSelectedDate(event.target.value);
-                setSelectedSlotId('');
-                setReservation(null);
-                setErrorText(null);
+                setConfirmError(null);
               }}
             />
           </FormField>
 
           <div className="reception-booking-slots">
             <div className="reception-booking-slots__head">
-              <span>Khung giờ còn chỗ</span>
+              <span>Khung giờ khả dụng (24h)</span>
               {selectedSlot ? (
                 <span className="reception-booking-capacity">
                   Còn {selectedSlot.remaining} chỗ trong khung giờ đã chọn
@@ -514,31 +712,37 @@ export function ReceptionBookingPage() {
                 description="Bác sĩ chưa có khung giờ trống trong ngày đã chọn."
               />
             ) : (
-              <div className="reception-booking-slot-grid">
-                {slots.map((slot) => {
-                  const available = isValidSlot(slot);
-                  const active = slot.slotId === selectedSlotId;
-                  return (
-                    <button
-                      key={slot.slotId}
-                      type="button"
-                      className={`reception-slot-chip ${active ? 'reception-slot-chip--active' : ''}`.trim()}
-                      disabled={!available || createMutation.isPending}
-                      aria-pressed={active}
-                      onClick={() => handleSelectSlot(slot)}
-                    >
-                      <strong>{slot.startTime}</strong>
-                      <span>{available ? `Còn ${slot.remaining} chỗ` : 'Đã kín'}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <TimeSlotGrid
+                ariaLabel="Khung giờ khả dụng (24h)"
+                selectedId={selectedSlotId}
+                onSelect={(slotId) => {
+                  const slot = slots.find((item) => item.slotId === slotId);
+                  if (slot) handleSelectSlot(slot);
+                }}
+                slots={slots.map((slot) => ({
+                  id: slot.slotId,
+                  label: slot.startTime,
+                  remaining: slot.remaining,
+                  disabled: !isValidSlot(slot) || createMutation.isPending,
+                }))}
+              />
             )}
           </div>
+
+          <FormField id="booking-reason" label="Lý do khám">
+            <Input
+              id="booking-reason"
+              aria-label="Lý do khám"
+              placeholder="Nhập lý do khám (không bắt buộc)"
+              value={reason}
+              disabled={!patient}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          </FormField>
         </section>
 
-        <section className="patient-panel reception-booking-card" aria-label="3. Xác nhận">
-          <h2 className="reception-booking-card__title">3. Xác nhận</h2>
+        <section className="patient-panel rb-card" aria-label="Xác nhận và kết quả">
+          <h2 className="rb-card__title">Xác nhận và kết quả</h2>
 
           {bookedAppointment ? (
             <div className="reception-booking-success">
@@ -546,14 +750,18 @@ export function ReceptionBookingPage() {
               <p className="reception-booking-code">
                 Mã lịch: <strong>{bookedAppointment.appointmentCode ?? bookedAppointment.id}</strong>
               </p>
-              <div className="reception-kv-list">
+              <div className="rb-kv-list">
                 <div className="reception-kv">
                   <span>Bệnh nhân</span>
                   <strong>{bookedAppointment.patientName ?? patient?.fullName ?? '—'}</strong>
                 </div>
                 <div className="reception-kv">
                   <span>Bác sĩ</span>
-                  <strong>{bookedAppointment.doctorName ?? '—'}</strong>
+                  <strong>
+                    {bookedAppointment.doctorName ??
+                      selectedDoctor?.fullName ??
+                      liveSummary.doctorName}
+                  </strong>
                 </div>
                 <div className="reception-kv">
                   <span>Thời gian</span>
@@ -586,53 +794,21 @@ export function ReceptionBookingPage() {
             </div>
           ) : (
             <>
-              <div className="reception-kv-list">
-                <div className="reception-kv">
-                  <span>Bệnh nhân</span>
-                  <strong>{patient?.fullName ?? 'Chưa có patientId'}</strong>
-                </div>
-                <div className="reception-kv">
-                  <span>Cơ sở</span>
-                  <strong>{branchName}</strong>
-                </div>
-                <div className="reception-kv">
-                  <span>Chuyên khoa</span>
-                  <strong>{selectedSpecialty?.name ?? 'Chưa chọn'}</strong>
-                </div>
-                <div className="reception-kv">
-                  <span>Bác sĩ</span>
-                  <strong>{selectedDoctor?.fullName ?? 'Chưa chọn'}</strong>
-                </div>
-                <div className="reception-kv">
-                  <span>Ngày khám</span>
-                  <strong>{selectedDate ? formatDate(selectedDate) : 'Chưa chọn'}</strong>
-                </div>
-                <div className="reception-kv">
-                  <span>Khung giờ</span>
-                  <strong>
-                    {selectedSlot ? `${selectedSlot.startTime} – ${selectedSlot.endTime}` : 'Chưa chọn'}
-                  </strong>
-                </div>
-              </div>
+              <SummarySteps summary={liveSummary} />
 
-              {duplicateAppointments.length > 0 && (
-                <Alert tone="warning" title="Bệnh nhân đã có lịch trùng giờ">
-                  {duplicateAppointments
-                    .map(
-                      (appointment) =>
-                        `${appointment.startTime}${appointment.endTime ? `–${appointment.endTime}` : ''} (${appointment.doctorName ?? 'bác sĩ'})`,
-                    )
-                    .join(', ')}
-                  . Kiểm tra lại trước khi tạo lịch.
-                </Alert>
-              )}
+              <DuplicateWarning duplicates={duplicateLabels} />
 
               <p className="reception-booking-note" role="status">
                 ⓘ {summaryNote}
               </p>
 
-              <Button type="button" onClick={handleConfirm} disabled={!canConfirm}>
-                Xác nhận lịch
+              <Button
+                type="button"
+                className="rb-confirm-btn"
+                onClick={handleOpenConfirm}
+                disabled={!canConfirm}
+              >
+                Xác nhận thao tác
               </Button>
             </>
           )}
@@ -648,6 +824,27 @@ export function ReceptionBookingPage() {
         />
       ) : null}
 
+      <ConfirmModal
+        open={confirmOpen}
+        onClose={handleCloseConfirm}
+        title="Xác nhận đặt lịch tại quầy"
+        confirmLabel="Xác nhận lịch"
+        confirmLoading={createMutation.isPending}
+        confirmDisabled={!canConfirm}
+        error={confirmError}
+        onConfirm={handlePopupConfirm}
+        reasonLabel="Khung giờ / lý do"
+        reasonReadOnly
+        reasonValue={
+          confirmSummary
+            ? `${confirmSummary.dateLabel} · ${confirmSummary.slotLabel}${confirmSummary.reason ? ` · ${confirmSummary.reason}` : ''}`
+            : ''
+        }
+      >
+        {confirmSummary && <SummarySteps summary={confirmSummary} />}
+        {confirmSummary && <DuplicateWarning duplicates={confirmSummary.duplicates} />}
+      </ConfirmModal>
+
       {bookedAppointment && (
         <div className="reception-print-sheet" aria-hidden="true">
           <h2>Phiếu đặt lịch — MediBook</h2>
@@ -657,7 +854,12 @@ export function ReceptionBookingPage() {
             Thời gian: {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}
             {bookedAppointment.endTime ? `–${bookedAppointment.endTime}` : ''}
           </p>
-          <p>Bác sĩ: {bookedAppointment.doctorName}</p>
+          <p>
+            Bác sĩ:{' '}
+            {bookedAppointment.doctorName ??
+              selectedDoctor?.fullName ??
+              liveSummary.doctorName}
+          </p>
           <p>Cơ sở: {bookedAppointment.branchName ?? branchName}</p>
         </div>
       )}

@@ -43,6 +43,20 @@ function renderPage() {
   );
 }
 
+async function selectAppointmentAndVerify(
+  user: ReturnType<typeof userEvent.setup>,
+  code: string,
+) {
+  await user.click(screen.getByRole('button', { name: code }));
+  await user.click(screen.getByLabelText(/Đã đối chiếu CCCD\/BHYT/));
+  await user.click(screen.getByLabelText(/Đúng lịch hẹn và cơ sở khám/));
+}
+
+async function openCheckInConfirm(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Xác nhận thao tác' }));
+  return screen.findByRole('dialog');
+}
+
 describe('ReceptionCheckInPage (#65) — tra cứu & xác minh', () => {
   it('tải lịch hẹn hôm nay trong cơ sở và không lộ lịch cơ sở khác', async () => {
     renderPage();
@@ -91,11 +105,11 @@ describe('ReceptionCheckInPage (#65) — tra cứu & xác minh', () => {
     renderPage();
     await screen.findByText('AP-00128');
 
-    const panel = screen.getByRole('region', { name: 'Xác minh & check-in' });
+    const panel = screen.getByRole('region', { name: 'Xác nhận và kết quả' });
     expect(
       within(panel).getByText('Chọn một lịch hẹn để xác minh và check-in'),
     ).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Xác nhận check-in' })).toBeDisabled();
+    expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeDisabled();
   });
 
   it('chọn lịch hẹn hiển thị 3 tiêu chí xác minh và trạng thái sẵn sàng', async () => {
@@ -105,13 +119,17 @@ describe('ReceptionCheckInPage (#65) — tra cứu & xác minh', () => {
 
     await user.click(screen.getByRole('button', { name: 'AP-00128' }));
 
-    const panel = screen.getByRole('region', { name: 'Xác minh & check-in' });
+    const panel = screen.getByRole('region', { name: 'Xác nhận và kết quả' });
     expect(within(panel).getByText('Nguyễn Văn Demo')).toBeInTheDocument();
     expect(within(panel).getByText('Đúng bệnh nhân')).toBeInTheDocument();
     expect(within(panel).getByText('Đúng lịch hẹn')).toBeInTheDocument();
     expect(within(panel).getByText('Đúng cơ sở')).toBeInTheDocument();
     expect(within(panel).getByText('Sẵn sàng check-in')).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Xác nhận check-in' })).toBeEnabled();
+    expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeDisabled();
+
+    await user.click(screen.getByLabelText(/Đã đối chiếu CCCD\/BHYT/));
+    await user.click(screen.getByLabelText(/Đúng lịch hẹn và cơ sở khám/));
+    expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeEnabled();
   });
 
   it('hiển thị lỗi tải danh sách lịch hẹn kèm nút thử lại', async () => {
@@ -187,13 +205,16 @@ describe('ReceptionCheckInPage (#65) — check-in & phiếu số thứ tự', ()
 
     renderPage();
     await screen.findByText('AP-00128');
-    await user.click(screen.getByRole('button', { name: 'AP-00128' }));
+    await selectAppointmentAndVerify(user, 'AP-00128');
 
-    await user.dblClick(screen.getByRole('button', { name: 'Xác nhận check-in' }));
+    const dialog = await openCheckInConfirm(user);
+    await user.dblClick(within(dialog).getByRole('button', { name: 'Xác nhận check-in' }));
 
     expect(await screen.findByText(/Phiếu A100/)).toBeInTheDocument();
     expect(screen.getByText(/Vị trí 03/)).toBeInTheDocument();
-    expect(screen.getByText('Phòng 101 - Tầng 1')).toBeInTheDocument();
+    expect(
+      within(screen.getByLabelText('Sau check-in')).getByText('Phòng 101 - Tầng 1'),
+    ).toBeInTheDocument();
     await waitFor(() => expect(calls).toBe(1));
     expect(body).toEqual({ appointmentId: APPOINTMENT_ID, checkInMethod: 'RECEPTION' });
     expect(idempotencyKey).toBeTruthy();
@@ -237,8 +258,9 @@ describe('ReceptionCheckInPage (#65) — check-in & phiếu số thứ tự', ()
 
     renderPage();
     await screen.findByText('AP-00128');
-    await user.click(screen.getByRole('button', { name: 'AP-00128' }));
-    await user.click(screen.getByRole('button', { name: 'Xác nhận check-in' }));
+    await selectAppointmentAndVerify(user, 'AP-00128');
+    const dialog = await openCheckInConfirm(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận check-in' }));
 
     expect(await screen.findByText(/đã được check-in trước đó/)).toBeInTheDocument();
     expect(screen.getByText(/Phiếu A012/)).toBeInTheDocument();
@@ -253,9 +275,9 @@ describe('ReceptionCheckInPage (#65) — grace, trễ & không đến', () => {
 
     await user.click(screen.getByRole('button', { name: 'AP-PAST' }));
 
-    const panel = screen.getByRole('region', { name: 'Xác minh & check-in' });
+    const panel = screen.getByRole('region', { name: 'Xác nhận và kết quả' });
     expect(within(panel).getByText(/quá 15 phút/)).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Xác nhận check-in' })).toBeDisabled();
+    expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeDisabled();
     expect(within(panel).getByRole('link', { name: 'Tiếp nhận walk-in' })).toHaveAttribute(
       'href',
       '/reception/queue',
@@ -269,12 +291,16 @@ describe('ReceptionCheckInPage (#65) — grace, trễ & không đến', () => {
 
     await user.click(screen.getByRole('button', { name: 'AP-LATE' }));
 
-    const panel = screen.getByRole('region', { name: 'Xác minh & check-in' });
-    expect(within(panel).getByText(/đến trễ/)).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Xác nhận check-in' })).toBeEnabled();
+    const panel = screen.getByRole('region', { name: 'Xác nhận và kết quả' });
+    expect(within(panel).getByText('Bệnh nhân đến trễ')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeDisabled();
+
+    await user.click(screen.getByLabelText(/Đã đối chiếu CCCD\/BHYT/));
+    await user.click(screen.getByLabelText(/Đúng lịch hẹn và cơ sở khám/));
+    expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeEnabled();
   });
 
-  it('map lỗi 422 GRACE_PERIOD_EXCEEDED từ server sang hướng dẫn walk-in', async () => {
+  it('lỗi 422 GRACE_PERIOD_EXCEEDED hiện trong popup, giữ popup mở và hướng dẫn walk-in ở panel sau khi đóng', async () => {
     const user = userEvent.setup();
     server.use(
       http.post(`${env.VITE_API_BASE_URL}/api/v1/check-ins`, () =>
@@ -291,12 +317,17 @@ describe('ReceptionCheckInPage (#65) — grace, trễ & không đến', () => {
 
     renderPage();
     await screen.findByText('AP-00128');
-    await user.click(screen.getByRole('button', { name: 'AP-00128' }));
-    await user.click(screen.getByRole('button', { name: 'Xác nhận check-in' }));
+    await selectAppointmentAndVerify(user, 'AP-00128');
+    const dialog = await openCheckInConfirm(user);
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận check-in' }));
 
-    expect(await screen.findByText(/quá 15 phút/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Tiếp nhận walk-in' })).toBeInTheDocument();
+    expect(await within(dialog).findByText(/quá 15 phút/)).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.queryByText(/Phiếu /)).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Hủy' }));
+    expect(screen.getByRole('link', { name: 'Tiếp nhận walk-in' })).toBeInTheDocument();
   });
 
   it('đánh dấu đến trễ bắt buộc nhập lý do và gửi đúng payload', async () => {
@@ -334,8 +365,11 @@ describe('ReceptionCheckInPage (#65) — grace, trễ & không đến', () => {
 
     renderPage();
     await screen.findByText('AP-00128');
-    await user.click(screen.getByRole('button', { name: 'AP-00128' }));
-    await user.click(screen.getByRole('button', { name: 'Xác nhận check-in' }));
+    await selectAppointmentAndVerify(user, 'AP-00128');
+    const checkInDialog = await openCheckInConfirm(user);
+    await user.click(
+      within(checkInDialog).getByRole('button', { name: 'Xác nhận check-in' }),
+    );
     await screen.findByText(/Phiếu A100/);
 
     await user.click(screen.getByRole('button', { name: 'Đánh dấu đến trễ' }));
@@ -419,7 +453,7 @@ describe('ReceptionCheckInPage (#65) — grace, trễ & không đến', () => {
     expect(await screen.findByText(/Phiếu C050/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Đánh dấu đến trễ' })).not.toBeInTheDocument();
 
-    const noShowButton = screen.getByRole('button', { name: 'Đánh dấu không đến' });
+    const noShowButton = screen.getByRole('button', { name: 'No-show' });
     expect(noShowButton).toBeEnabled();
     await user.click(noShowButton);
 

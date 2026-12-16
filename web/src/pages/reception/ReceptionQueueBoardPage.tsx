@@ -16,17 +16,22 @@ import {
   Alert,
   AuditReasonField,
   Button,
+  ConfirmModal,
+  DatePicker,
   EmptyState,
   ErrorState,
   FormField,
   Input,
   Modal,
   PageHeader,
+  QueueTicketCard,
   RealtimeConnectionBadge,
   Select,
   Skeleton,
   StaffShell,
+  StatCard,
   StatusBadge,
+  type BadgeTone,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -41,7 +46,6 @@ import {
   formatCheckInTime,
   mergeQueueOrdered,
   priorityLabel,
-  splitQueueLanes,
   todayYmd,
 } from '@/pages/reception/queueBoardModel';
 import './ReceptionQueueBoardPage.css';
@@ -78,7 +82,7 @@ const QUEUE_STATUS_LABEL: Record<string, string> = {
 };
 
 interface LaneConfig {
-  key: 'unassigned' | 'assigned' | 'inRoom';
+  key: 'waiting' | 'called' | 'inProgress';
   title: string;
   subtitle: string;
   emptyTitle: string;
@@ -86,32 +90,38 @@ interface LaneConfig {
 
 const LANES: LaneConfig[] = [
   {
-    key: 'unassigned',
-    title: 'Chờ phân công',
-    subtitle: 'Chưa có phòng',
-    emptyTitle: 'Không có phiếu chờ phân công',
+    key: 'waiting',
+    title: 'Đang chờ',
+    subtitle: 'WAITING • Chưa gọi khám',
+    emptyTitle: 'Không có phiếu đang chờ',
   },
   {
-    key: 'assigned',
-    title: 'Đã phân công',
-    subtitle: 'Chờ trước phòng',
-    emptyTitle: 'Không có phiếu đã phân công',
+    key: 'called',
+    title: 'Đã gọi',
+    subtitle: 'CALLED • Đã phân công',
+    emptyTitle: 'Không có phiếu đã gọi',
   },
   {
-    key: 'inRoom',
+    key: 'inProgress',
     title: 'Đang khám',
-    subtitle: 'Trong phòng khám',
+    subtitle: 'IN_PROGRESS • Trong phòng khám',
     emptyTitle: 'Không có bệnh nhân đang khám',
   },
 ];
 
-type ActionMode = 'detail' | 'dispatch' | 'transfer' | 'reprioritize';
+const QUEUE_STATUS_TONE: Record<string, BadgeTone> = {
+  WAITING: 'warning',
+  LATE: 'warning',
+  CALLED: 'info',
+  IN_PROGRESS: 'success',
+};
+
+type ActionMode = 'detail' | 'dispatch' | 'transfer';
 
 const ACTION_TITLE: Record<ActionMode, string> = {
   detail: 'Chi tiết lượt khám',
   dispatch: 'Điều phối bệnh nhân',
-  transfer: 'Chuyển phòng khám',
-  reprioritize: 'Đổi ưu tiên',
+  transfer: 'Chuyển bác sĩ',
 };
 
 function isWaitingStatus(ticket: QueueTicket): boolean {
@@ -138,20 +148,28 @@ export function ReceptionQueueBoardPage() {
   const [targetRoomId, setTargetRoomId] = useState('');
   const [reason, setReason] = useState('');
   const [priorityScore, setPriorityScore] = useState('300');
+  const [visitDate, setVisitDate] = useState(todayYmd());
+  const [doctorFilterId, setDoctorFilterId] = useState('');
+  const [roomFilterId, setRoomFilterId] = useState('');
+  const [priorityTicketId, setPriorityTicketId] = useState<string | null>(null);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
+  const [priorityFieldErrors, setPriorityFieldErrors] = useState<Record<string, string>>({});
 
   const canDispatch = user?.permissions.includes('queue.dispatch') ?? false;
   const canTransfer = user?.permissions.includes('queue.transfer') ?? false;
   const canReprioritize = user?.permissions.includes('queue.reprioritize') ?? false;
 
   const branchId = user?.branchId ?? null;
-  const date = todayYmd();
+  const date = visitDate;
 
   const laneQueries = useQueries({
     queries: LANE_STATUSES.map((status) => ({
-      queryKey: ['queue-tickets', 'lane', status, branchId, date],
+      queryKey: ['queue-tickets', 'lane', status, branchId, date, doctorFilterId, roomFilterId],
       queryFn: () =>
         queueApi.listQueueTickets({
           branchId: branchId ?? undefined,
+          doctorId: doctorFilterId || undefined,
+          roomId: roomFilterId || undefined,
           date,
           status,
           page: 1,
@@ -163,10 +181,12 @@ export function ReceptionQueueBoardPage() {
   });
 
   const completedQuery = useQuery({
-    queryKey: ['queue-tickets', 'count', 'COMPLETED', branchId, date],
+    queryKey: ['queue-tickets', 'count', 'COMPLETED', branchId, date, doctorFilterId, roomFilterId],
     queryFn: () =>
       queueApi.listQueueTickets({
         branchId: branchId ?? undefined,
+        doctorId: doctorFilterId || undefined,
+        roomId: roomFilterId || undefined,
         date,
         status: 'COMPLETED',
         page: 1,
@@ -250,13 +270,13 @@ export function ReceptionQueueBoardPage() {
     [waitingQuery?.data, lateQuery?.data],
   );
 
+  // Ba cột theo trạng thái server trả về; giữ nguyên thứ tự đó, không sắp xếp lại.
   const lanes = useMemo(
-    () =>
-      splitQueueLanes(
-        mergedWaiting,
-        calledQuery?.data?.items ?? [],
-        inProgressQuery?.data?.items ?? [],
-      ),
+    () => ({
+      waiting: mergedWaiting,
+      called: calledQuery?.data?.items ?? [],
+      inProgress: inProgressQuery?.data?.items ?? [],
+    }),
     [mergedWaiting, calledQuery?.data, inProgressQuery?.data],
   );
 
@@ -274,10 +294,14 @@ export function ReceptionQueueBoardPage() {
     (doctor) => doctorStatusById.get(doctor.id) === 'AVAILABLE',
   ).length;
 
+  const boardTickets = [...lanes.waiting, ...lanes.called, ...lanes.inProgress];
+
   const selectedTicket = selectedTicketId
-    ? [...lanes.unassigned, ...lanes.assigned, ...lanes.inRoom].find(
-        (ticket) => ticket.queueTicketId === selectedTicketId,
-      ) ?? null
+    ? boardTickets.find((ticket) => ticket.queueTicketId === selectedTicketId) ?? null
+    : null;
+
+  const priorityTicket = priorityTicketId
+    ? boardTickets.find((ticket) => ticket.queueTicketId === priorityTicketId) ?? null
     : null;
 
   const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
@@ -303,7 +327,7 @@ export function ReceptionQueueBoardPage() {
 
   const lookupWarning = patientsQuery.isError || doctorsQuery.isError || roomsQuery.isError;
 
-  const boardItems = [...lanes.unassigned, ...lanes.assigned, ...lanes.inRoom];
+  const boardItems = boardTickets;
 
   const doctorOptions = doctors.map((doctor) => ({
     value: doctor.id,
@@ -360,6 +384,26 @@ export function ReceptionQueueBoardPage() {
     setPriorityScore(String(ticket.priorityScore ?? 300));
   };
 
+  const closePriorityPopup = () => {
+    setPriorityTicketId(null);
+    setPriorityError(null);
+    setPriorityFieldErrors({});
+    setReason('');
+  };
+
+  const openPriority = (ticket: QueueTicket) => {
+    // Đóng modal chi tiết (nếu đang mở) để chỉ một popup hiển thị tại một thời điểm.
+    setSelectedTicketId(null);
+    setActionMode('detail');
+    setFormError(null);
+    setFieldErrors({});
+    setPriorityTicketId(ticket.queueTicketId);
+    setPriorityError(null);
+    setPriorityFieldErrors({});
+    setReason('');
+    setPriorityScore(String(ticket.priorityScore ?? 300));
+  };
+
   const invalidateBoard = () => {
     void queryClient.invalidateQueries({ queryKey: ['queue-tickets'] });
   };
@@ -386,6 +430,31 @@ export function ReceptionQueueBoardPage() {
       );
     }
     setFormError(error.message || 'Không thực hiện được thao tác.');
+  };
+
+  // Lỗi của popup Ưu tiên hiện trong chính ConfirmModal; popup chỉ đóng khi thành công.
+  const handlePriorityError = (error: unknown) => {
+    setPriorityFieldErrors({});
+    if (!(error instanceof ApiError)) {
+      setPriorityError('Không thể kết nối tới máy chủ. Vui lòng thử lại.');
+      return;
+    }
+    if (error.code === 'QUEUE_ORDER_CONFLICT' || error.code === 'INVALID_STATE_TRANSITION') {
+      setPriorityError(error.message || 'Hàng đợi vừa thay đổi. Vui lòng kiểm tra lại.');
+      invalidateBoard();
+      return;
+    }
+    if (error.status === 403) {
+      setPriorityError('Bạn không có quyền thao tác với cơ sở này.');
+      invalidateBoard();
+      return;
+    }
+    if (error.code === 'VALIDATION_ERROR' && error.fieldErrors?.length) {
+      setPriorityFieldErrors(
+        Object.fromEntries(error.fieldErrors.map((field) => [field.field, field.message])),
+      );
+    }
+    setPriorityError(error.message || 'Không thực hiện được thao tác.');
   };
 
   const dispatchMutation = useMutation({
@@ -427,10 +496,10 @@ export function ReceptionQueueBoardPage() {
         reason: vars.reason,
       }),
     onSuccess: () => {
-      closeModal();
+      closePriorityPopup();
       invalidateBoard();
     },
-    onError: handleMutationError,
+    onError: handlePriorityError,
   });
 
   const submitDispatch = () => {
@@ -466,92 +535,104 @@ export function ReceptionQueueBoardPage() {
   };
 
   const submitReprioritize = () => {
-    if (!selectedTicket) return;
-    setFormError(null);
+    if (!priorityTicket) return;
+    setPriorityError(null);
     const score = Number(priorityScore);
     const errors: Record<string, string> = {};
     if (!Number.isInteger(score) || score < 0 || score > 1000) {
       errors.priorityScore = 'Điểm ưu tiên phải là số nguyên từ 0 đến 1000.';
     }
-    if (!reason.trim()) errors.reason = 'Vui lòng nhập lý do đổi ưu tiên.';
-    setFieldErrors(errors);
+    setPriorityFieldErrors(errors);
+    if (!reason.trim()) {
+      setPriorityError('Vui lòng nhập lý do đổi ưu tiên.');
+      return;
+    }
     if (Object.keys(errors).length > 0) return;
     reprioritizeMutation.mutate({
-      id: selectedTicket.queueTicketId,
+      id: priorityTicket.queueTicketId,
       priorityScore: score,
       reason: reason.trim(),
     });
   };
 
   const renderTicketCard = (ticket: QueueTicket, laneKey: LaneConfig['key']) => {
-    const room = roomLabel(ticket.roomId);
-    const assignment = ticket.doctorId
-      ? [doctorLabel(ticket.doctorId), room].filter(Boolean).join(' • ')
-      : room;
-
-    const action =
-      laneKey === 'unassigned' && canDispatch ? (
-        <button
-          type="button"
-          className="queue-board__action"
-          aria-label={`Điều phối lượt ${ticket.ticketCode}`}
-          onClick={() => openAction(ticket, 'dispatch')}
-        >
-          Điều phối
-        </button>
-      ) : laneKey === 'assigned' && canTransfer ? (
-        <button
-          type="button"
-          className="queue-board__action"
-          aria-label={`Chuyển phòng lượt ${ticket.ticketCode}`}
-          onClick={() => openAction(ticket, 'transfer')}
-        >
-          Chuyển phòng
-        </button>
-      ) : null;
+    const isWaiting = laneKey === 'waiting';
+    const showDispatch = isWaiting && canDispatch && !ticket.roomId;
+    const showTransfer = isWaiting && canTransfer && Boolean(ticket.doctorId);
+    const showPriority = isWaiting && canReprioritize;
+    const hasActions = showDispatch || showTransfer || showPriority;
 
     return (
-      <article key={ticket.queueTicketId} className="queue-board__card">
+      <article
+        key={ticket.queueTicketId}
+        className="queue-board__ticket"
+        data-testid="queue-board-ticket-code"
+      >
         <button
           type="button"
-          className="queue-board__card-main"
+          className="queue-board__ticket-main"
           onClick={() => openAction(ticket, 'detail')}
           aria-label={`Xem chi tiết lượt ${ticket.ticketCode} của ${patientName(ticket.patientId)}`}
         >
-          <span className="queue-board__card-head">
-            <span className="queue-board__code" data-testid="queue-board-ticket-code">
-              {ticket.ticketCode}
-            </span>
-            <span
-              className={`queue-board__priority queue-board__priority--${
-                ticket.priorityScore === 300
-                  ? 'on-time'
-                  : ticket.priorityScore === 200
-                    ? 'late'
-                    : ticket.priorityScore === 100
-                      ? 'walk-in'
-                      : 'custom'
-              }`}
-            >
-              {priorityLabel(ticket.priorityScore ?? 0, ticket.source)}
-            </span>
-          </span>
-          <span className="queue-board__patient">{patientName(ticket.patientId)}</span>
-          <span className="queue-board__card-foot">
-            <span className="queue-board__time">
-              {formatCheckInTime(ticket.checkedInAt)} • Lượt khám
-            </span>
-            {assignment && <span className="queue-board__assignment">{assignment}</span>}
-          </span>
+          <QueueTicketCard
+            ticketNumber={ticket.ticketCode}
+            statusLabel={QUEUE_STATUS_LABEL[ticket.status] ?? ticket.status}
+            statusTone={QUEUE_STATUS_TONE[ticket.status] ?? 'neutral'}
+            position={ticket.position ?? null}
+            estimatedWaitMinutes={ticket.estimatedWaitMinutes ?? null}
+            roomName={roomLabel(ticket.roomId) ?? undefined}
+            doctorName={ticket.doctorId ? doctorLabel(ticket.doctorId) : undefined}
+            priorityLabel={priorityLabel(ticket.priorityScore ?? 0, ticket.source)}
+            patientName={patientName(ticket.patientId)}
+            patientCode={patientsById.get(ticket.patientId)?.patientCode}
+            checkedInAtLabel={formatCheckInTime(ticket.checkedInAt)}
+          />
         </button>
-        {action && <div className="queue-board__card-actions">{action}</div>}
+        {hasActions && (
+          <div className="queue-board__card-actions">
+            {showDispatch && (
+              <button
+                type="button"
+                className="queue-board__action"
+                aria-label={`Điều phối lượt ${ticket.ticketCode}`}
+                onClick={() => openAction(ticket, 'dispatch')}
+              >
+                Điều phối
+              </button>
+            )}
+            {showTransfer && (
+              <button
+                type="button"
+                className="queue-board__action"
+                aria-label={`Chuyển BS lượt ${ticket.ticketCode}`}
+                onClick={() => openAction(ticket, 'transfer')}
+              >
+                Chuyển BS
+              </button>
+            )}
+            {showPriority && (
+              <button
+                type="button"
+                className="queue-board__action"
+                aria-label={`Ưu tiên lượt ${ticket.ticketCode}`}
+                onClick={() => openPriority(ticket)}
+              >
+                Ưu tiên
+              </button>
+            )}
+          </div>
+        )}
       </article>
     );
   };
 
-  const renderLane = (lane: LaneConfig, items: QueueTicket[], query: typeof waitingQuery) => {
-    const loading = query?.isLoading ?? false;
-    const error = query?.isError ?? false;
+  const renderLane = (
+    lane: LaneConfig,
+    items: QueueTicket[],
+    loading: boolean,
+    error: boolean,
+    onRetry: () => void,
+  ) => {
 
     return (
       <section key={lane.key} className="queue-board__lane" aria-label={lane.title}>
@@ -574,7 +655,7 @@ export function ReceptionQueueBoardPage() {
             <ErrorState
               title="Không tải được lane"
               description="Không thể tải danh sách lượt khám. Vui lòng thử lại."
-              onRetry={() => void query?.refetch()}
+              onRetry={onRetry}
             />
           )}
           {!loading && !error && items.length === 0 && <EmptyState title={lane.emptyTitle} />}
@@ -638,103 +719,52 @@ export function ReceptionQueueBoardPage() {
 
       {branchId && (
         <>
-          <section className="queue-board__metrics" aria-label="Số liệu hàng đợi">
-            <article className="queue-board__metric">
-              <span className="queue-board__metric-label">Đang chờ</span>
-              <div className="queue-board__metric-row">
-                <span className="queue-board__metric-value" data-testid="metric-waiting">
-                  {metricValue(
-                    isBoardLoading,
-                    Boolean(boardErrorQuery),
-                    totalByStatus.WAITING + totalByStatus.LATE,
-                  )}
-                </span>
-                <span className="queue-board__metric-tag queue-board__metric-tag--warning">
-                  Toàn cơ sở
-                </span>
-              </div>
-            </article>
-            <article className="queue-board__metric">
-              <span className="queue-board__metric-label">Đang khám</span>
-              <div className="queue-board__metric-row">
-                <span className="queue-board__metric-value" data-testid="metric-in-progress">
-                  {metricValue(
-                    isBoardLoading,
-                    Boolean(boardErrorQuery),
-                    totalByStatus.CALLED + totalByStatus.IN_PROGRESS,
-                  )}
-                </span>
-                <span className="queue-board__metric-tag queue-board__metric-tag--info">
-                  Được phân công
-                </span>
-              </div>
-            </article>
-            <article className="queue-board__metric">
-              <span className="queue-board__metric-label">Đã hoàn tất</span>
-              <div className="queue-board__metric-row">
-                <span className="queue-board__metric-value" data-testid="metric-completed">
-                  {metricValue(
-                    completedQuery.isLoading,
-                    completedQuery.isError,
-                    completedQuery.data?.total ?? 0,
-                  )}
-                </span>
-                <span className="queue-board__metric-tag queue-board__metric-tag--success">
-                  Hôm nay
-                </span>
-              </div>
-            </article>
-            <article className="queue-board__metric">
-              <span className="queue-board__metric-label">Bác sĩ sẵn sàng</span>
-              <div className="queue-board__metric-row">
-                <span className="queue-board__metric-value" data-testid="metric-doctors-ready">
+          <section className="queue-board__filters" aria-label="Bộ lọc hàng đợi">
+            <FormField id="queue-filter-date" label="Ngày khám">
+              <DatePicker
+                id="queue-filter-date"
+                value={visitDate}
+                max={todayYmd()}
+                onChange={(event) => setVisitDate(event.target.value || todayYmd())}
+              />
+            </FormField>
+            <FormField id="queue-filter-doctor" label="Bác sĩ">
+              <Select
+                id="queue-filter-doctor"
+                placeholder="Tất cả bác sĩ"
+                value={doctorFilterId}
+                options={doctorOptions}
+                disabled={doctorsQuery.isLoading}
+                onChange={(event) => setDoctorFilterId(event.target.value)}
+              />
+            </FormField>
+            <FormField id="queue-filter-room" label="Phòng khám">
+              <Select
+                id="queue-filter-room"
+                placeholder="Tất cả phòng khám"
+                value={roomFilterId}
+                options={roomOptions}
+                disabled={roomsQuery.isLoading}
+                onChange={(event) => setRoomFilterId(event.target.value)}
+              />
+            </FormField>
+          </section>
+
+          <section className="queue-board__doctors queue-board__doctors--chips" aria-label="Trạng thái bác sĩ">
+            <header className="queue-board__doctors-head">
+              <h2>Trạng thái bác sĩ</h2>
+              <span>
+                Trong ca hiện tại • chỉ đọc •{' '}
+                <span data-testid="metric-doctors-ready">
                   {metricValue(
                     doctorsQuery.isLoading ||
                       doctorStatusQueries.some((query) => query.isLoading),
                     doctorsQuery.isError,
                     doctorsReady,
                   )}
-                </span>
-                <span className="queue-board__metric-tag queue-board__metric-tag--teal">
-                  Trong ca hiện tại
-                </span>
-              </div>
-            </article>
-          </section>
-
-          {boardErrorQuery && (
-            <ErrorState
-              title="Không tải được bảng hàng đợi"
-              description="Danh sách lượt khám chưa sẵn sàng. Vui lòng thử lại."
-              onRetry={() => {
-                for (const query of laneQueries) void query.refetch();
-              }}
-            />
-          )}
-
-          {!boardErrorQuery && (
-            <section className="queue-board__lanes" aria-label="Bảng hàng đợi theo trạng thái">
-              {renderLane(LANES[0]!, lanes.unassigned, waitingQuery)}
-              {renderLane(LANES[1]!, lanes.assigned, waitingQuery)}
-              {renderLane(LANES[2]!, lanes.inRoom, calledQuery)}
-            </section>
-          )}
-
-          {LANE_STATUSES.some(
-            (_status, index) =>
-              (laneQueries[index]?.data?.total ?? 0) >
-              (laneQueries[index]?.data?.items.length ?? 0),
-          ) && (
-            <p className="queue-board__truncated">
-              Một số lane đang hiển thị tối đa {PAGE_SIZE} phiếu/trạng thái. Dùng bộ lọc trạng thái
-              để xem phần còn lại.
-            </p>
-          )}
-
-          <section className="queue-board__doctors" aria-label="Trạng thái bác sĩ">
-            <header className="queue-board__doctors-head">
-              <h2>Trạng thái bác sĩ</h2>
-              <span>Trong ca hiện tại • chỉ đọc</span>
+                </span>{' '}
+                bác sĩ sẵn sàng
+              </span>
             </header>
             {doctorsQuery.isLoading ? (
               <div className="queue-board__doctor-empty">
@@ -771,6 +801,106 @@ export function ReceptionQueueBoardPage() {
             )}
           </section>
 
+          <section className="queue-board__metrics" aria-label="Số liệu hàng đợi">
+            <StatCard
+              label="Đang chờ"
+              value={metricValue(
+                isBoardLoading,
+                Boolean(boardErrorQuery),
+                totalByStatus.WAITING + totalByStatus.LATE,
+              )}
+              detail="WAITING + đến trễ"
+              testId="metric-waiting"
+            />
+            <StatCard
+              label="Đã gọi"
+              value={metricValue(
+                isBoardLoading,
+                Boolean(boardErrorQuery),
+                totalByStatus.CALLED,
+              )}
+              detail="Đã phân công"
+              testId="metric-called"
+            />
+            <StatCard
+              label="Đang khám"
+              value={metricValue(
+                isBoardLoading,
+                Boolean(boardErrorQuery),
+                totalByStatus.IN_PROGRESS,
+              )}
+              detail="Trong phòng khám"
+              testId="metric-in-progress"
+            />
+            <StatCard
+              label="Đã hoàn tất"
+              value={metricValue(
+                completedQuery.isLoading,
+                completedQuery.isError,
+                completedQuery.data?.total ?? 0,
+              )}
+              detail="Trong ngày đã chọn"
+              testId="metric-completed"
+            />
+          </section>
+
+          <div className="queue-board__banner">
+            <Alert tone="info" title="Thứ tự hàng đợi do Queue Service quyết định">
+              Giao diện hiển thị đúng thứ tự từ Queue Service và không tự sắp xếp lại lượt khám.
+              Phạm vi dữ liệu: BRANCH — cơ sở của tài khoản hiện tại.
+            </Alert>
+          </div>
+
+          {boardErrorQuery && (
+            <ErrorState
+              title="Không tải được bảng hàng đợi"
+              description="Danh sách lượt khám chưa sẵn sàng. Vui lòng thử lại."
+              onRetry={() => {
+                for (const query of laneQueries) void query.refetch();
+              }}
+            />
+          )}
+
+          {!boardErrorQuery && (
+            <section className="queue-board__lanes" aria-label="Bảng hàng đợi theo trạng thái">
+              {renderLane(
+                LANES[0]!,
+                lanes.waiting,
+                Boolean(waitingQuery?.isLoading || lateQuery?.isLoading),
+                Boolean(waitingQuery?.isError || lateQuery?.isError),
+                () => {
+                  void waitingQuery?.refetch();
+                  void lateQuery?.refetch();
+                },
+              )}
+              {renderLane(
+                LANES[1]!,
+                lanes.called,
+                Boolean(calledQuery?.isLoading),
+                Boolean(calledQuery?.isError),
+                () => void calledQuery?.refetch(),
+              )}
+              {renderLane(
+                LANES[2]!,
+                lanes.inProgress,
+                Boolean(inProgressQuery?.isLoading),
+                Boolean(inProgressQuery?.isError),
+                () => void inProgressQuery?.refetch(),
+              )}
+            </section>
+          )}
+
+          {LANE_STATUSES.some(
+            (_status, index) =>
+              (laneQueries[index]?.data?.total ?? 0) >
+              (laneQueries[index]?.data?.items.length ?? 0),
+          ) && (
+            <p className="queue-board__truncated">
+              Một số lane đang hiển thị tối đa {PAGE_SIZE} phiếu/trạng thái. Dùng bộ lọc
+              ngày/bác sĩ/phòng khám để thu hẹp danh sách.
+            </p>
+          )}
+
           <footer className="queue-board__footer">
             <div className="queue-board__footer-info">
               <strong>Realtime</strong>
@@ -798,11 +928,8 @@ export function ReceptionQueueBoardPage() {
                     Đóng
                   </Button>
                   {selectedTicket && isWaitingStatus(selectedTicket) && canReprioritize && (
-                    <Button
-                      variant="outline"
-                      onClick={() => openAction(selectedTicket, 'reprioritize')}
-                    >
-                      Đổi ưu tiên
+                    <Button variant="outline" onClick={() => openPriority(selectedTicket)}>
+                      Ưu tiên
                     </Button>
                   )}
                   {selectedTicket &&
@@ -816,9 +943,9 @@ export function ReceptionQueueBoardPage() {
                   {selectedTicket &&
                     isWaitingStatus(selectedTicket) &&
                     canTransfer &&
-                    selectedTicket.roomId && (
+                    selectedTicket.doctorId && (
                       <Button onClick={() => openAction(selectedTicket, 'transfer')}>
-                        Chuyển phòng
+                        Chuyển BS
                       </Button>
                     )}
                 </div>
@@ -843,14 +970,6 @@ export function ReceptionQueueBoardPage() {
                   {actionMode === 'transfer' && (
                     <Button onClick={submitTransfer} loading={transferMutation.isPending}>
                       Xác nhận chuyển
-                    </Button>
-                  )}
-                  {actionMode === 'reprioritize' && (
-                    <Button
-                      onClick={submitReprioritize}
-                      loading={reprioritizeMutation.isPending}
-                    >
-                      Lưu ưu tiên
                     </Button>
                   )}
                 </div>
@@ -966,38 +1085,52 @@ export function ReceptionQueueBoardPage() {
                   </>
                 )}
 
-                {actionMode === 'reprioritize' && (
-                  <>
-                    <FormField
-                      id="reprioritize-score"
-                      label="Điểm ưu tiên"
-                      required
-                      hint="Số nguyên 0–1000. Policy mặc định: 300 đúng giờ, 200 đến trễ, 100 walk-in."
-                      error={fieldErrors.priorityScore}
-                    >
-                      <Input
-                        id="reprioritize-score"
-                        type="number"
-                        min={0}
-                        max={1000}
-                        step={1}
-                        value={priorityScore}
-                        hasError={Boolean(fieldErrors.priorityScore)}
-                        onChange={(event) => setPriorityScore(event.target.value)}
-                      />
-                    </FormField>
-                    <AuditReasonField
-                      id="reprioritize-reason"
-                      label="Lý do đổi ưu tiên"
-                      value={reason}
-                      onChange={setReason}
-                      error={fieldErrors.reason}
-                    />
-                  </>
-                )}
               </div>
             )}
           </Modal>
+
+          <ConfirmModal
+            open={Boolean(priorityTicket)}
+            title={priorityTicket ? `Đổi ưu tiên • ${priorityTicket.ticketCode}` : 'Đổi ưu tiên'}
+            confirmLabel="Lưu ưu tiên"
+            confirmLoading={reprioritizeMutation.isPending}
+            onConfirm={submitReprioritize}
+            onClose={closePriorityPopup}
+            error={priorityError}
+            reasonLabel="Lý do đổi ưu tiên"
+            reasonId="priority-reason"
+            reasonValue={reason}
+            onReasonChange={setReason}
+            reasonPlaceholder="Ví dụ: bệnh nhân có chỉ định ưu tiên"
+          >
+            {priorityTicket && (
+              <>
+                <p className="queue-board__priority-note">
+                  Đặt lại điểm ưu tiên cho lượt {priorityTicket.ticketCode} của{' '}
+                  {patientName(priorityTicket.patientId)}. Hiện tại:{' '}
+                  {priorityLabel(priorityTicket.priorityScore ?? 0, priorityTicket.source)}.
+                </p>
+                <FormField
+                  id="reprioritize-score"
+                  label="Điểm ưu tiên"
+                  required
+                  hint="Số nguyên 0–1000. Policy mặc định: 300 đúng giờ, 200 đến trễ, 100 walk-in."
+                  error={priorityFieldErrors.priorityScore}
+                >
+                  <Input
+                    id="reprioritize-score"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step={1}
+                    value={priorityScore}
+                    hasError={Boolean(priorityFieldErrors.priorityScore)}
+                    onChange={(event) => setPriorityScore(event.target.value)}
+                  />
+                </FormField>
+              </>
+            )}
+          </ConfirmModal>
         </>
       )}
     </StaffShell>

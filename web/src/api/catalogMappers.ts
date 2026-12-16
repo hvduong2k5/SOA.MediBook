@@ -77,6 +77,7 @@ export function toDoctor(dto: DoctorDto): Doctor {
 
   return {
     id: dto.doctorId ?? dto.doctorCode,
+    userId: dto.userId ?? null,
     fullName: displayName,
     title: dto.academicTitle || dto.qualification,
     bio: dto.biography,

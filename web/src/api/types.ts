@@ -80,6 +80,7 @@ export interface Specialty {
 
 export interface Doctor {
   id: string;
+  userId?: string | null;
   fullName: string;
   title?: string;
   bio?: string;
@@ -345,6 +346,7 @@ export interface PatientProfile {
 
 export interface CreatePatientRequest {
   fullName: string;
+  userId?: string;
   dateOfBirth: string;
   gender?: 'MALE' | 'FEMALE' | 'OTHER';
   phone: string;
@@ -1143,6 +1145,12 @@ export interface CreateAppointmentRequest {
 export type IamUserStatus = 'PENDING' | 'ACTIVE' | 'LOCKED' | 'DISABLED';
 export type IamDataScope = 'SELF' | 'ASSIGNED' | 'BRANCH' | 'GLOBAL';
 
+export interface IamDataScopeAssignment {
+  roleCode?: string;
+  scopeType: IamDataScope;
+  scopeId?: string | null;
+}
+
 export interface IamUserRecord {
   userId: string;
   username: string;
@@ -1151,6 +1159,7 @@ export interface IamUserRecord {
   phone?: string | null;
   roles: UserRole[];
   dataScope: IamDataScope;
+  dataScopes?: IamDataScopeAssignment[];
   permissions: string[];
   status: IamUserStatus;
   lastLoginAt?: string | null;
@@ -1213,7 +1222,6 @@ export interface BookingPolicy {
   allowOnlineReschedule: boolean;
   defaultSlotDurationMinutes: number;
   defaultSlotCapacity: number;
-  reservationHoldMinutes?: number;
   version?: number;
   updatedAt?: string;
 }
@@ -1228,7 +1236,6 @@ export interface UpdateBookingPolicyRequest {
   allowOnlineReschedule: boolean;
   defaultSlotDurationMinutes: number;
   defaultSlotCapacity: number;
-  reservationHoldMinutes?: number;
 }
 
 export interface QueuePolicy {
@@ -1238,7 +1245,6 @@ export interface QueuePolicy {
   walkInPriorityScore: number;
   gracePeriodMinutes: number;
   averageConsultationMinutes: number;
-  priorityStrategy?: string;
   version?: number;
   updatedAt?: string;
 }
@@ -1249,7 +1255,6 @@ export interface UpdateQueuePolicyRequest {
   walkInPriorityScore: number;
   gracePeriodMinutes: number;
   averageConsultationMinutes: number;
-  priorityStrategy?: string;
 }
 
 export type NotificationChannelType = 'EMAIL' | 'SMS' | 'IN_APP';
@@ -1265,6 +1270,9 @@ export interface NotificationChannelConfig {
 
 export interface NotificationTemplateConfig {
   notificationTemplateId: string;
+  notificationChannelId?: string;
+  locale?: string;
+  version?: number;
   code: string;
   name: string;
   channelType: NotificationChannelType;
@@ -1317,13 +1325,13 @@ export interface NotificationAuditLog {
 export interface ServiceAuditLogEntry {
   id: string;
   occurredAt: string;
-  service: 'PROVIDER' | 'PATIENT' | 'SCHEDULING';
+  service: string;
   actorUserId: string;
   actorLabel: string;
   action: string;
   branchId?: string | null;
   resourceId?: string;
-  result: 'SUCCESS' | 'DENIED';
+  result: string;
   detail: string;
 }
 

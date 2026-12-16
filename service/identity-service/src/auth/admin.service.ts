@@ -35,7 +35,9 @@ export class AdminService {
     const order = userSort(query.sort);
     const rows = await this.db.query(`SELECT u.user_id,u.username,u.email,u.phone,u.status,u.email_verified_at,u.phone_verified_at,
         u.last_login_at,u.password_changed_at,u.created_at,u.updated_at,
-        COALESCE(array_agg(DISTINCT r.role_code) FILTER (WHERE r.role_code IS NOT NULL), ARRAY[]::text[]) AS roles
+        COALESCE(array_agg(DISTINCT r.role_code) FILTER (WHERE r.role_code IS NOT NULL), ARRAY[]::text[]) AS roles,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('roleCode', rs.role_code, 'scopeType', urs.scope_type, 'scopeId', urs.scope_id))
+          FROM user_role_scopes urs LEFT JOIN roles rs ON rs.role_id = urs.role_id WHERE urs.user_id = u.user_id), '[]'::jsonb) AS data_scopes
       FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.user_id LEFT JOIN roles r ON r.role_id=ur.role_id ${where}
       GROUP BY u.user_id ORDER BY ${order} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
     [...values, query.size ?? 20, (query.page ?? 0) * (query.size ?? 20)]);
@@ -64,7 +66,9 @@ export class AdminService {
   async getUser(userId: string, context: Context): Promise<Envelope<unknown>> {
     const rows = await this.db.query(`SELECT u.user_id,u.username,u.email,u.phone,u.status,u.email_verified_at,u.phone_verified_at,
         u.last_login_at,u.password_changed_at,u.created_at,u.updated_at,
-        COALESCE(array_agg(DISTINCT r.role_code) FILTER (WHERE r.role_code IS NOT NULL), ARRAY[]::text[]) AS roles
+        COALESCE(array_agg(DISTINCT r.role_code) FILTER (WHERE r.role_code IS NOT NULL), ARRAY[]::text[]) AS roles,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('roleCode', rs.role_code, 'scopeType', urs.scope_type, 'scopeId', urs.scope_id))
+          FROM user_role_scopes urs LEFT JOIN roles rs ON rs.role_id = urs.role_id WHERE urs.user_id = u.user_id), '[]'::jsonb) AS data_scopes
       FROM users u LEFT JOIN user_roles ur ON ur.user_id=u.user_id LEFT JOIN roles r ON r.role_id=ur.role_id
       WHERE u.user_id=$1 GROUP BY u.user_id`, [userId]);
     if (!rows.rows[0]) throw this.userNotFound();
@@ -438,7 +442,8 @@ function mapUser(row: DbRow): Record<string, unknown> {
     phoneVerifiedAt: row.phone_verified_at ? iso(row.phone_verified_at) : null,
     lastLoginAt: row.last_login_at ? iso(row.last_login_at) : null,
     passwordChangedAt: row.password_changed_at ? iso(row.password_changed_at) : null,
-    createdAt: iso(row.created_at), updatedAt: iso(row.updated_at), roles: row.roles ?? [] };
+    createdAt: iso(row.created_at), updatedAt: iso(row.updated_at), roles: row.roles ?? [],
+    dataScopes: row.data_scopes ?? [] };
 }
 
 function mapRole(row: DbRow): Record<string, unknown> {

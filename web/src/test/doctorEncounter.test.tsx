@@ -58,12 +58,27 @@ describe('DoctorEncounterPage (#70)', () => {
     expect(screen.getByText('Ngữ cảnh bệnh nhân')).toBeInTheDocument();
     expect(await screen.findByText('BN-2026-0001')).toBeInTheDocument();
 
-    const tablist = screen.getByRole('tablist', { name: 'Tabs thông tin chuyên môn' });
-    expect(within(tablist).getByRole('tab', { name: 'Tóm tắt' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'Triệu chứng' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'Khám lâm sàng' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'Chẩn đoán' })).toBeInTheDocument();
-    expect(within(tablist).getByRole('tab', { name: 'Ghi chú' })).toBeInTheDocument();
+    const chipGroup = screen.getByRole('group', { name: 'Lọc phần thông tin chuyên môn' });
+    expect(within(chipGroup).getByRole('button', { name: 'Tất cả' })).toBeInTheDocument();
+    expect(within(chipGroup).getByRole('button', { name: 'Lý do đến khám' })).toBeInTheDocument();
+    expect(within(chipGroup).getByRole('button', { name: 'Triệu chứng' })).toBeInTheDocument();
+    expect(
+      within(chipGroup).getByRole('button', { name: 'Khám lâm sàng (Findings)' }),
+    ).toBeInTheDocument();
+    expect(
+      within(chipGroup).getByRole('button', { name: 'Chẩn đoán (Diagnosis)' }),
+    ).toBeInTheDocument();
+    expect(within(chipGroup).getByRole('button', { name: 'Ghi chú (Notes)' })).toBeInTheDocument();
+
+    // Mặc định "Tất cả": mọi section chuyên môn hiển thị cùng lúc.
+    expect(screen.getByRole('heading', { name: 'Lý do đến khám' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Triệu chứng (Symptoms)' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Khám lâm sàng (Findings)' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Chẩn đoán và ghi chú' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lưu nháp' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Lưu thông tin khám' })).toBeInTheDocument();
   });
 
   it('chặn bác sĩ truy cập encounter không được phân công (403 ASSIGNED)', async () => {
@@ -85,8 +100,8 @@ describe('DoctorEncounterPage (#70)', () => {
     expect(await screen.findByText('Tên triệu chứng là bắt buộc.')).toBeInTheDocument();
 
     // Thêm triệu chứng mới
-    await user.type(screen.getByLabelText('Triệu chứng'), 'Ho khan kéo dài');
-    await user.type(screen.getByLabelText('Thời gian xuất hiện'), '3 ngày');
+    await user.type(screen.getByLabelText('Tên triệu chứng'), 'Ho khan kéo dài');
+    await user.type(screen.getByLabelText('Thời gian'), '3 ngày');
     await user.click(screen.getByRole('button', { name: 'Lưu nội dung' }));
 
     expect(await screen.findByText('Ho khan kéo dài')).toBeInTheDocument();
@@ -97,7 +112,7 @@ describe('DoctorEncounterPage (#70)', () => {
     const editButtons = within(list).getAllByRole('button', { name: 'Sửa' });
     await user.click(editButtons[editButtons.length - 1]!);
 
-    const symptomInput = screen.getByLabelText('Triệu chứng');
+    const symptomInput = screen.getByLabelText('Tên triệu chứng');
     await user.clear(symptomInput);
     await user.type(symptomInput, 'Ho khan về đêm');
     await user.click(screen.getByRole('button', { name: 'Cập nhật triệu chứng' }));
@@ -105,28 +120,31 @@ describe('DoctorEncounterPage (#70)', () => {
     expect(await screen.findByText('Ho khan về đêm')).toBeInTheDocument();
   });
 
-  it('thêm khám lâm sàng, chẩn đoán và ghi chú theo từng tab', async () => {
+  it('thêm khám lâm sàng, chẩn đoán và ghi chú theo từng chip lọc', async () => {
     const user = userEvent.setup();
     renderEncounterPage();
     await screen.findByText(/Encounter ENC-1028/);
 
-    // Tab Khám lâm sàng
-    await user.click(screen.getByRole('tab', { name: 'Khám lâm sàng' }));
+    // Chip Khám lâm sàng
+    await user.click(screen.getByRole('button', { name: 'Khám lâm sàng (Findings)' }));
     await user.type(screen.getByLabelText('Cơ quan / Vùng khám'), 'Hô hấp');
-    await user.type(screen.getByLabelText('Kết quả khám lâm sàng'), 'Phổi trong, không ran');
+    await user.type(screen.getByLabelText('Kết quả khám thực thể'), 'Phổi trong, không ran');
     await user.click(screen.getByRole('button', { name: 'Lưu khám lâm sàng' }));
     expect(await screen.findByText('Phổi trong, không ran')).toBeInTheDocument();
 
-    // Tab Chẩn đoán
-    await user.click(screen.getByRole('tab', { name: 'Chẩn đoán' }));
+    // Chip Chẩn đoán
+    await user.click(screen.getByRole('button', { name: 'Chẩn đoán (Diagnosis)' }));
     await user.type(screen.getByLabelText('Mã ICD-10'), 'J02');
     await user.type(screen.getByLabelText('Tên chẩn đoán'), 'Viêm họng cấp tính');
     await user.click(screen.getByRole('button', { name: 'Lưu chẩn đoán' }));
     expect(await screen.findByText(/\[J02\] Viêm họng cấp tính/)).toBeInTheDocument();
 
-    // Tab Ghi chú
-    await user.click(screen.getByRole('tab', { name: 'Ghi chú' }));
-    await user.type(screen.getByLabelText('Nội dung ghi chú'), 'Uống nhiều nước ấm');
+    // Chip Ghi chú
+    await user.click(screen.getByRole('button', { name: 'Ghi chú (Notes)' }));
+    await user.type(
+      screen.getByLabelText('Nhận xét chuyên môn & Ghi chú (Notes)'),
+      'Uống nhiều nước ấm',
+    );
     await user.click(screen.getByRole('button', { name: 'Lưu ghi chú' }));
     expect(await screen.findByText('Uống nhiều nước ấm')).toBeInTheDocument();
   });
@@ -136,10 +154,10 @@ describe('DoctorEncounterPage (#70)', () => {
     renderEncounterPage();
     await screen.findByText(/Encounter ENC-1028/);
 
-    await user.type(screen.getByLabelText('Triệu chứng'), 'Chóng mặt nhẹ');
+    await user.type(screen.getByLabelText('Tên triệu chứng'), 'Chóng mặt nhẹ');
     expect(screen.getByText('Chưa lưu thay đổi')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: /Hàng đợi khám/ }));
+    await user.click(screen.getByRole('link', { name: /Hàng đợi của tôi/ }));
     expect(await screen.findByText('Bạn có thay đổi chưa lưu')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Ở lại trang' }));

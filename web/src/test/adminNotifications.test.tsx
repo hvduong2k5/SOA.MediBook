@@ -25,6 +25,7 @@ function renderAdminNotificationsPage(email = 'admin.demo@medibook.local') {
         ),
       },
       { path: '/login', element: <div>Login</div> },
+      { path: '/reception/queue-board', element: <h1>Bảng hàng đợi & điều phối</h1> },
     ],
     { initialEntries: ['/admin/notifications'] },
   );
@@ -39,19 +40,20 @@ function renderAdminNotificationsPage(email = 'admin.demo@medibook.local') {
 }
 
 describe('AdminNotificationsPage (#88)', () => {
-  it('hiển thị trạng thái kênh gửi, reminder jobs và preview template', async () => {
+  it('hiển thị trạng thái kênh gửi, job nhắc nhở và preview template', async () => {
     const user = userEvent.setup();
     renderAdminNotificationsPage();
 
     expect(
-      await screen.findByRole('heading', { name: 'Cấu hình thông báo và reminder' }),
+      await screen.findByRole('heading', { name: 'Thông báo và nhắc nhở' }),
     ).toBeInTheDocument();
+    expect(screen.getByText('AD05')).toBeInTheDocument();
 
     const strip = screen.getByLabelText('Trạng thái kênh gửi');
     expect(await within(strip).findByText('Email')).toBeInTheDocument();
     expect(within(strip).getByText('SMS')).toBeInTheDocument();
 
-    const jobsSection = screen.getByLabelText('Danh sách reminder jobs');
+    const jobsSection = screen.getByLabelText('Danh sách job nhắc nhở');
     expect(await within(jobsSection).findByText('RM-001')).toBeInTheDocument();
     expect(within(jobsSection).getByText('RM-003')).toBeInTheDocument();
 
@@ -64,6 +66,16 @@ describe('AdminNotificationsPage (#88)', () => {
     await user.click(within(rm3Row).getByRole('button', { name: 'Log gửi' }));
     const deliverySection = await screen.findByLabelText('Nhật ký gửi thông báo');
     expect(await within(deliverySection).findByText('SMS_GATEWAY_TIMEOUT')).toBeInTheDocument();
+
+    // Xem attempts của RM-003 trong drawer/modal
+    await user.click(screen.getByRole('tab', { name: /Nhắc nhở/ }));
+    const jobsSection2 = screen.getByLabelText('Danh sách job nhắc nhở');
+    const rm3Row2 = within(jobsSection2).getByText('RM-003').closest('tr')!;
+    await user.click(within(rm3Row2).getByRole('button', { name: 'Xem attempts' }));
+    const attemptsDialog = await screen.findByRole('dialog');
+    expect(within(attemptsDialog).getByText(/Lịch sử attempts/)).toBeInTheDocument();
+    expect(await within(attemptsDialog).findByText(/Attempt #1/)).toBeInTheDocument();
+    expect(within(attemptsDialog).getByText(/SMS_GATEWAY_TIMEOUT/)).toBeInTheDocument();
   });
 
   it('bật/tắt kênh gửi, chỉnh template và lọc audit log', async () => {
@@ -88,6 +100,8 @@ describe('AdminNotificationsPage (#88)', () => {
 
   it('chặn role không phải ADMIN truy cập /admin/notifications', async () => {
     renderAdminNotificationsPage('reception.demo@medibook.local');
-    expect(await screen.findByText(/Không có quyền truy cập/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Bảng hàng đợi & điều phối' }),
+    ).toBeInTheDocument();
   });
 });

@@ -1,0 +1,201 @@
+/* ReceptionCheckInPage — bố cục 2 cột (danh sách | Xác nhận và kết quả) */
+
+.reception-checkin-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.reception-checkin-left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.reception-checkin-split .reception-checkin-search {
+  margin-bottom: 0;
+}
+
+.reception-checkin-search__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.reception-checkin-search__row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 200px;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.reception-checkin-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.reception-checkin-table tbody tr {
+  cursor: pointer;
+}
+
+.reception-checkin-table tbody tr:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+/* Panel phải: 4 bước */
+.reception-checkin-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reception-checkin-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.reception-checkin-step:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.reception-checkin-step__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.reception-checkin-step__text {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+/* PublishChecklist nhúng trong panel/popup: bỏ khung thẻ trùng lặp */
+.reception-checkin-checklist-embed {
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
+}
+
+/* Bảng kết quả đã chọn (bước 2 + popup) */
+.reception-checkin-selected-wrap {
+  overflow-x: auto;
+}
+
+.reception-checkin-selected-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.reception-checkin-selected-table th,
+.reception-checkin-selected-table td {
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.reception-checkin-selected-table th {
+  background: var(--color-surface-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+/* Checkbox xác minh thủ công (bước 3) */
+.reception-checkin-verify-checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.reception-checkin-verify-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reception-checkin-verify-check input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.reception-checkin-verify-check:focus-within {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.reception-checkin-main-action {
+  width: 100%;
+}
+
+/* Nội dung popup xác nhận */
+.reception-checkin-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.reception-checkin-confirm__intro {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.reception-checkin-confirm__checks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-success);
+}
+
+@media (max-width: 1024px) {
+  .reception-checkin-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reception-checkin-panel {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .reception-checkin-search__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reception-checkin-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media print {
+  .reception-checkin-split {
+    display: none;
+  }
+}

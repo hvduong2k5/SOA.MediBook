@@ -1,0 +1,94 @@
+.week-schedule-grid-wrap {
+  overflow-x: auto;
+}
+
+.week-schedule-grid {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 760px;
+}
+
+.week-schedule-grid th,
+.week-schedule-grid td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-2);
+  vertical-align: top;
+  text-align: left;
+}
+
+.week-schedule-grid__day {
+  display: block;
+  font-weight: 700;
+  color: var(--color-navy);
+}
+
+.week-schedule-grid__date {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.week-schedule-grid__cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 118px;
+}
+
+.week-schedule-grid__block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.week-schedule-grid__block:hover {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.week-schedule-grid__block--cancelled .week-schedule-grid__time {
+  text-decoration: line-through;
+}
+
+.week-schedule-grid__time {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-navy);
+}
+
+.week-schedule-grid__line {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.week-schedule-grid__leave {
+  display: flex;
+}
+
+.week-schedule-grid__add {
+  width: 100%;
+  padding: var(--space-2);
+  border: 1.5px dashed var(--color-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+.week-schedule-grid__add:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}

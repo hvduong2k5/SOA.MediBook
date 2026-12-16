@@ -325,7 +325,12 @@ export function BookAppointmentPage() {
           <div className="wizard-summary">
             <div className="wizard-summary__row">
               <span>Bác sĩ</span>
-              <strong>{bookedAppointment.doctorName}</strong>
+              <strong>
+                {bookedAppointment.doctorName ??
+                  selectedDoctor?.fullName ??
+                  doctors.find((d) => d.id === bookedAppointment.doctorId)?.fullName ??
+                  bookedAppointment.doctorId}
+              </strong>
             </div>
             <div className="wizard-summary__row">
               <span>Thời gian</span>

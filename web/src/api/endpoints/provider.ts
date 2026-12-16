@@ -28,6 +28,72 @@ function toQuery(params?: Record<string, string | number | undefined>): string {
   return qs ? `?${qs}` : '';
 }
 
+type RawRecord = Record<string, unknown>;
+
+/** Provider lists return `{ data: [...], meta }` (real) or flat `{ items }` (MSW). */
+function normalizeList<T>(res: unknown, mapItem: (raw: RawRecord) => T): PaginatedResponse<T> {
+  const envelope = (res ?? {}) as RawRecord;
+  const rawData = envelope.data;
+  const rawItems: unknown[] = Array.isArray(rawData)
+    ? rawData
+    : Array.isArray((rawData as { items?: unknown })?.items)
+      ? ((rawData as { items: unknown[] }).items)
+      : Array.isArray(envelope.items)
+        ? (envelope.items as unknown[])
+        : [];
+  const pageObj = (!Array.isArray(rawData) && rawData && typeof rawData === 'object'
+    ? (rawData as RawRecord)
+    : {}) as { page?: number; pageSize?: number; total?: number };
+  const meta = (envelope.meta ?? {}) as { page?: number; size?: number; totalElements?: number };
+  const flat = envelope as unknown as PaginatedResponse<unknown>;
+  return {
+    items: rawItems.map((item) => mapItem(item as RawRecord)),
+    page: meta.page ?? pageObj.page ?? flat.page ?? 0,
+    pageSize: meta.size ?? pageObj.pageSize ?? flat.pageSize ?? rawItems.length,
+    total: meta.totalElements ?? pageObj.total ?? flat.total ?? rawItems.length,
+  };
+}
+
+function mapWorkShift(raw: RawRecord): WorkShift {
+  return {
+    shiftId: String(raw.shiftId ?? raw.id ?? ''),
+    branchId: String(raw.branchId ?? ''),
+    shiftCode: String(raw.shiftCode ?? ''),
+    shiftName: String(raw.shiftName ?? ''),
+    startsAtTime: String(raw.startsAtTime ?? ''),
+    endsAtTime: String(raw.endsAtTime ?? ''),
+    slotDurationMinutes:
+      typeof raw.slotDurationMinutes === 'number' ? raw.slotDurationMinutes : undefined,
+    status: raw.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : undefined,
+  };
+}
+
+function mapHoliday(raw: RawRecord): Holiday {
+  return {
+    holidayId: String(raw.holidayId ?? raw.id ?? ''),
+    branchId: typeof raw.branchId === 'string' ? raw.branchId : null,
+    holidayDate: String(raw.holidayDate ?? ''),
+    name: String(raw.name ?? raw.holidayName ?? ''),
+    description: typeof raw.description === 'string' ? raw.description : undefined,
+    status: raw.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+  };
+}
+
+function mapLeave(raw: RawRecord): DoctorLeave {
+  return {
+    leaveId: String(raw.leaveId ?? raw.id ?? ''),
+    doctorId: String(raw.doctorId ?? ''),
+    startsAt: String(raw.startsAt ?? ''),
+    endsAt: String(raw.endsAt ?? ''),
+    reason: typeof raw.reason === 'string' ? raw.reason : undefined,
+    status: (raw.status as DoctorLeaveStatus) ?? 'PENDING',
+    requestedByUserId: typeof raw.requestedByUserId === 'string' ? raw.requestedByUserId : undefined,
+    reviewedByUserId: typeof raw.reviewedByUserId === 'string' ? raw.reviewedByUserId : undefined,
+    reviewedAt: typeof raw.reviewedAt === 'string' ? raw.reviewedAt : undefined,
+  };
+}
+
 export const providerApi = {
   async listSchedules(params?: {
     doctorId?: string;
@@ -97,7 +163,7 @@ export const providerApi = {
     );
   },
 
-  listLeaves(params?: {
+  async listLeaves(params?: {
     doctorId?: string;
     status?: DoctorLeaveStatus;
     from?: string;
@@ -105,7 +171,7 @@ export const providerApi = {
     page?: number;
     size?: number;
   }): Promise<PaginatedResponse<DoctorLeave>> {
-    return apiClient.get<PaginatedResponse<DoctorLeave>>(
+    const res = await apiClient.get<unknown>(
       `/api/v1/provider/doctor-leaves${toQuery({
         doctorId: params?.doctorId,
         status: params?.status,
@@ -115,6 +181,7 @@ export const providerApi = {
         size: params?.size ?? 100,
       })}`,
     );
+    return normalizeList(res, mapLeave);
   },
 
   createLeave(
@@ -140,13 +207,13 @@ export const providerApi = {
     );
   },
 
-  listWorkShifts(params?: {
+  async listWorkShifts(params?: {
     branchId?: string;
     status?: 'ACTIVE' | 'INACTIVE';
     page?: number;
     size?: number;
   }): Promise<PaginatedResponse<WorkShift>> {
-    return apiClient.get<PaginatedResponse<WorkShift>>(
+    const res = await apiClient.get<unknown>(
       `/api/v1/provider/work-shifts${toQuery({
         branchId: params?.branchId,
         status: params?.status,
@@ -154,6 +221,7 @@ export const providerApi = {
         size: params?.size ?? 100,
       })}`,
     );
+    return normalizeList(res, mapWorkShift);
   },
 
   createWorkShift(
@@ -167,7 +235,15 @@ export const providerApi = {
     },
     idempotencyKey?: string,
   ): Promise<DataEnvelope<WorkShift>> {
-    return apiClient.post<DataEnvelope<WorkShift>>('/api/v1/provider/work-shifts', body, {
+    // Contract CreateWorkShiftsRequest has no slotDurationMinutes (additionalProperties: false).
+    const wire = {
+      branchId: body.branchId,
+      shiftCode: body.shiftCode,
+      shiftName: body.shiftName,
+      startsAtTime: body.startsAtTime,
+      endsAtTime: body.endsAtTime,
+    };
+    return apiClient.post<DataEnvelope<WorkShift>>('/api/v1/provider/work-shifts', wire, {
       idempotencyKey,
     });
   },
@@ -182,19 +258,30 @@ export const providerApi = {
       status: 'ACTIVE' | 'INACTIVE';
     }>,
   ): Promise<DataEnvelope<WorkShift>> {
+    const wire: {
+      shiftName?: string;
+      startsAtTime?: string;
+      endsAtTime?: string;
+      status?: 'ACTIVE' | 'INACTIVE';
+    } = {};
+    if (body.shiftName !== undefined) wire.shiftName = body.shiftName;
+    if (body.startsAtTime !== undefined) wire.startsAtTime = body.startsAtTime;
+    if (body.endsAtTime !== undefined) wire.endsAtTime = body.endsAtTime;
+    if (body.status !== undefined) wire.status = body.status;
     return apiClient.patch<DataEnvelope<WorkShift>>(
       `/api/v1/provider/work-shifts/${encodeURIComponent(workShiftId)}`,
-      body,
+      wire,
     );
   },
 
-  listHolidays(params?: { branchId?: string }): Promise<PaginatedResponse<Holiday>> {
-    return apiClient.get<PaginatedResponse<Holiday>>(
+  async listHolidays(params?: { branchId?: string }): Promise<PaginatedResponse<Holiday>> {
+    const res = await apiClient.get<unknown>(
       `/api/v1/provider/holidays${toQuery({
         branchId: params?.branchId,
         size: 100,
       })}`,
     );
+    return normalizeList(res, mapHoliday);
   },
 
   createHoliday(
@@ -206,7 +293,12 @@ export const providerApi = {
     },
     idempotencyKey?: string,
   ): Promise<DataEnvelope<Holiday>> {
-    return apiClient.post<DataEnvelope<Holiday>>('/api/v1/provider/holidays', body, {
+    return apiClient.post<DataEnvelope<Holiday>>('/api/v1/provider/holidays', {
+      branchId: body.branchId ?? null,
+      holidayDate: body.holidayDate,
+      holidayName: body.name,
+      description: body.description,
+    }, {
       idempotencyKey,
     });
   },
@@ -220,9 +312,13 @@ export const providerApi = {
       status: 'ACTIVE' | 'INACTIVE';
     }>,
   ): Promise<DataEnvelope<Holiday>> {
+    const wire: Record<string, unknown> = {};
+    if (body.holidayDate !== undefined) wire.holidayDate = body.holidayDate;
+    if (body.name !== undefined) wire.holidayName = body.name;
+    if (body.description !== undefined) wire.description = body.description;
     return apiClient.patch<DataEnvelope<Holiday>>(
       `/api/v1/provider/holidays/${encodeURIComponent(holidayId)}`,
-      body,
+      wire,
     );
   },
 

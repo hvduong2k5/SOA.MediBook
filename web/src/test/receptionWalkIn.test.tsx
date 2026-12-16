@@ -12,6 +12,13 @@ import { RouteGuard } from '@/features/auth/RouteGuard';
 import { ReceptionWalkInPage } from '@/pages/reception/ReceptionWalkInPage';
 import { mockAppointments } from '@/mocks/fixtures/patientDashboard';
 
+async function openConfirmAndConfirm(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: 'Xác nhận thao tác' }));
+  const dialog = await screen.findByRole('dialog');
+  await user.click(within(dialog).getByRole('button', { name: 'Xác nhận tạo phiếu' }));
+  return dialog;
+}
+
 function renderPage(initialEntry = '/reception/walk-in') {
   tokenStore.setTokens({
     accessToken: 'mock-access:reception.demo@medibook.local',
@@ -55,6 +62,11 @@ describe('ReceptionWalkInPage (#66)', () => {
 
     const availBox = screen.getByLabelText('Năng lực tiếp nhận');
     expect(availBox).toBeInTheDocument();
+
+    expect(screen.getByRole('heading', { name: 'Xác nhận và kết quả' })).toBeInTheDocument();
+    expect(await screen.findByTestId('walkin-stat-waiting')).toBeInTheDocument();
+    expect(screen.getByTestId('walkin-stat-ready')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xác nhận thao tác' })).toBeInTheDocument();
   });
 
   it('tạo hồ sơ bệnh nhân walk-in mới không có userId và tự động chọn', async () => {
@@ -62,7 +74,7 @@ describe('ReceptionWalkInPage (#66)', () => {
     renderPage();
     await screen.findByText('PAT-000104');
 
-    await user.click(screen.getByRole('button', { name: '+ Tạo hồ sơ walk-in' }));
+    await user.click(screen.getByRole('button', { name: '+ Tạo hồ sơ tối thiểu' }));
     const dialog = await screen.findByRole('dialog');
 
     await user.type(within(dialog).getByLabelText(/Họ và tên/i), 'Lê Thị Walk-In');
@@ -82,8 +94,8 @@ describe('ReceptionWalkInPage (#66)', () => {
     renderPage();
     await screen.findByText('PAT-000104');
 
-    await user.type(screen.getByLabelText(/Lý do khám/i), 'Sốt cao, cần khám gấp');
-    await user.click(screen.getByRole('button', { name: 'Tạo phiếu walk-in' }));
+    await user.type(screen.getByLabelText(/Lý do tiếp nhận/i), 'Sốt cao, cần khám gấp');
+    await openConfirmAndConfirm(user);
 
     const slip = await screen.findByLabelText('Phiếu số thứ tự walk-in');
     expect(within(slip).getByText('Nguồn: WALK_IN')).toBeInTheDocument();
@@ -131,10 +143,10 @@ describe('ReceptionWalkInPage (#66)', () => {
       await screen.findByText(/Năng lực tiếp nhận cơ sở sắp đầy|Chính sách cho phép tiếp nhận WALK_IN/i),
     ).toBeInTheDocument();
 
-    const submitBtn = screen.getByRole('button', { name: 'Tạo phiếu walk-in' });
+    const submitBtn = screen.getByRole('button', { name: 'Xác nhận thao tác' });
     expect(submitBtn).toBeEnabled();
 
-    await user.click(submitBtn);
+    await openConfirmAndConfirm(user);
     expect(await screen.findByLabelText('Phiếu số thứ tự walk-in')).toBeInTheDocument();
   });
 
@@ -182,8 +194,9 @@ describe('ReceptionWalkInPage (#66)', () => {
     renderPage();
     await screen.findByText('PAT-000104');
 
-    const submitBtn = screen.getByRole('button', { name: 'Tạo phiếu walk-in' });
-    await user.dblClick(submitBtn);
+    await user.click(screen.getByRole('button', { name: 'Xác nhận thao tác' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.dblClick(within(dialog).getByRole('button', { name: 'Xác nhận tạo phiếu' }));
 
     await waitFor(() => {
       expect(seenKeys).toHaveLength(1);
@@ -212,9 +225,11 @@ describe('ReceptionWalkInPage (#66)', () => {
     renderPage();
     await screen.findByText('PAT-000104');
 
-    await user.click(screen.getByRole('button', { name: 'Tạo phiếu walk-in' }));
+    const dialog = await openConfirmAndConfirm(user);
     expect(
-      await screen.findByText('Không có bác sĩ đang làm việc phù hợp tại cơ sở hôm nay.'),
+      await within(dialog).findByText('Không có bác sĩ đang làm việc phù hợp tại cơ sở hôm nay.'),
     ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Phiếu số thứ tự walk-in')).not.toBeInTheDocument();
   });
 });

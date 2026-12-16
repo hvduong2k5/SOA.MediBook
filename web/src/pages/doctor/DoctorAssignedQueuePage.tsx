@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { catalogApi } from '@/api/endpoints/catalog';
+import { clinicalApi } from '@/api/endpoints/clinical';
 import { patientsApi } from '@/api/endpoints/patients';
 import { queueApi } from '@/api/endpoints/queue';
 import { ApiError } from '@/api/errors';
@@ -11,11 +13,14 @@ import {
   EmptyState,
   ErrorState,
   PageHeader,
+  QueueTicketCard,
   RealtimeConnectionBadge,
   Skeleton,
   StaffShell,
+  StatCard,
   StatusBadge,
 } from '@/components';
+import { generateUuid } from '@/lib/correlation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
@@ -76,6 +81,7 @@ function mapQueueActionError(error: unknown): string {
 
 export function DoctorAssignedQueuePage(): JSX.Element {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -132,12 +138,35 @@ export function DoctorAssignedQueuePage(): JSX.Element {
   });
 
   const startMutation = useMutation({
-    mutationFn: (queueTicketId: string) => queueApi.startQueueTicket(queueTicketId),
-    onSuccess: () => {
+    // Starting an exam moves the ticket to IN_PROGRESS, then creates the clinical
+    // encounter from that ticket (Clinical requires the verified queueTicketId)
+    // and opens the encounter workspace. An already IN_PROGRESS ticket skips the
+    // start call so a failed encounter creation can be retried from the row.
+    mutationFn: async (ticket: QueueTicket) => {
+      if (ticket.status !== 'IN_PROGRESS') {
+        await queueApi.startQueueTicket(ticket.queueTicketId);
+      }
+      return clinicalApi.createEncounter(
+        {
+          patientId: ticket.patientId,
+          doctorId: ticket.doctorId ?? doctorId ?? undefined,
+          branchId: ticket.branchId ?? branchId ?? undefined,
+          appointmentId: ticket.appointmentId ?? undefined,
+          queueTicketId: ticket.queueTicketId,
+          chiefComplaint: 'Khám trực tiếp tại phòng khám',
+        },
+        generateUuid(),
+      );
+    },
+    onSuccess: (created) => {
       setActionError(null);
       invalidateSnapshot();
+      navigate(`/doctor/encounters/${created.id}`);
     },
-    onError: (error: unknown) => setActionError(mapQueueActionError(error)),
+    onError: (error: unknown) => {
+      setActionError(mapQueueActionError(error));
+      invalidateSnapshot();
+    },
   });
 
   const completeMutation = useMutation({
@@ -175,7 +204,10 @@ export function DoctorAssignedQueuePage(): JSX.Element {
   }
 
   const allTickets = ticketsQuery.data?.items ?? [];
-  const { next } = splitDoctorQueue(allTickets);
+  const { waiting, active, completed, next } = splitDoctorQueue(allTickets);
+  const calledTicket = allTickets.find((ticket) => ticket.status === 'CALLED') ?? null;
+  const calledCount = allTickets.filter((ticket) => ticket.status === 'CALLED').length;
+  const inProgressCount = allTickets.filter((ticket) => ticket.status === 'IN_PROGRESS').length;
   const patients = patientsQuery.data?.items ?? [];
   const rooms = roomsQuery.data?.items ?? [];
   const doctorStatus = statusQuery.data?.data;
@@ -190,13 +222,25 @@ export function DoctorAssignedQueuePage(): JSX.Element {
     return found ? maskPatientName(found.fullName) : fallbackPatientName(patientId);
   };
 
+  const patientCode = (patientId: string) => {
+    const found = patients.find((p) => p.id === patientId);
+    return found ? found.patientCode : `BN • ${patientId.slice(0, 6)}`;
+  };
+
+  const ticketRoomName = (ticket: QueueTicket) =>
+    rooms.find((room) => room.roomId === ticket.roomId)?.roomCode ?? ticket.roomName ?? roomName;
+
   const onCallNext = () => {
     if (!window.confirm('Gọi lượt tiếp theo?')) return;
     callNextMutation.mutate();
   };
   const onStart = (ticket: QueueTicket) => {
-    if (!window.confirm(`Bắt đầu khám lượt ${ticket.ticketCode}?`)) return;
-    startMutation.mutate(ticket.queueTicketId);
+    const prompt =
+      ticket.status === 'IN_PROGRESS'
+        ? `Tạo hồ sơ khám cho lượt ${ticket.ticketCode}?`
+        : `Bắt đầu khám lượt ${ticket.ticketCode}?`;
+    if (!window.confirm(prompt)) return;
+    startMutation.mutate(ticket);
   };
   const onComplete = (ticket: QueueTicket) => {
     if (!window.confirm(`Hoàn tất lượt ${ticket.ticketCode}?`)) return;
@@ -220,6 +264,39 @@ export function DoctorAssignedQueuePage(): JSX.Element {
     return <StatusBadge label={priorityLabel(score, ticket.source)} tone={tone} />;
   };
 
+  const statsSection = (
+    <section className="dqb__stats" data-testid="doctor-queue-stats" aria-label="Tổng quan hàng đợi">
+      <StatCard
+        label="Sẵn sàng"
+        value={waiting.length}
+        detail="Lượt đang chờ gọi"
+        href="#doctor-assigned-list"
+        testId="queue-stat-ready"
+      />
+      <StatCard
+        label="Lượt tiếp theo"
+        value={next ? 1 : 0}
+        detail={next ? `${next.ticketCode} • ${patientName(next.patientId)}` : 'Chưa có lượt chờ'}
+        href="#doctor-next-ticket"
+        testId="queue-stat-next"
+      />
+      <StatCard
+        label="Đang khám"
+        value={active.length}
+        detail={`Đã gọi ${calledCount} • Đang khám ${inProgressCount}`}
+        href="#doctor-assigned-list"
+        testId="queue-stat-active"
+      />
+      <StatCard
+        label="Đã hoàn tất"
+        value={completed.length}
+        detail="Lượt đã kết thúc hôm nay"
+        href="#doctor-assigned-list"
+        testId="queue-stat-completed"
+      />
+    </section>
+  );
+
   return (
     <StaffShell
       roleLabel={user ? getStaffRoleLabel(user) : 'Bác sĩ'}
@@ -236,6 +313,31 @@ export function DoctorAssignedQueuePage(): JSX.Element {
           { label: 'Doctor Workspace' },
           { label: 'Hàng đợi được phân công' },
         ]}
+        actions={
+          <div className="dqb__work-status" data-testid="doctor-status-panel">
+            <div className="dqb__work-status-text">
+              <span className="dqb__label">Trạng thái làm việc</span>
+              <span className="dqb__room">Phòng {roomName}</span>
+            </div>
+            <StatusBadge label={STATE_LABEL[currentState]} tone={STATE_TONE[currentState]} />
+            <span
+              aria-hidden="true"
+              className={`dqb__switch${currentState === 'AVAILABLE' ? ' dqb__switch--on' : ''}`}
+            >
+              <span className="dqb__switch-knob" />
+            </span>
+            {canManageStatus && (
+              <Button
+                variant="outline"
+                onClick={onToggleStatus}
+                disabled={isBusy}
+                aria-pressed={currentState === 'AVAILABLE'}
+              >
+                {currentState === 'AVAILABLE' ? 'Tạm dừng nhận' : 'Tiếp nhận'}
+              </Button>
+            )}
+          </div>
+        }
       />
 
       {actionError && (
@@ -246,25 +348,9 @@ export function DoctorAssignedQueuePage(): JSX.Element {
         </div>
       )}
 
-      <section className="dqb__status" data-testid="doctor-status-panel">
-        <div>
-          <span className="dqb__label">TRẠNG THÁI LÀM VIỆC</span>
-          <strong>{user?.fullName ?? 'Bác sĩ'}</strong>
-        </div>
-        <StatusBadge
-          label={STATE_LABEL[currentState]}
-          tone={STATE_TONE[currentState]}
-        />
-        <span className="dqb__room">Phòng {roomName}</span>
-        {canManageStatus && (
-          <Button variant="outline" onClick={onToggleStatus} disabled={isBusy}>
-            {currentState === 'AVAILABLE' ? 'Tạm dừng nhận' : 'Tiếp nhận'}
-          </Button>
-        )}
-      </section>
-
       {ticketsQuery.isLoading ? (
         <div className="dqb__loading">
+          <Skeleton height={112} />
           <Skeleton height={120} />
           <Skeleton height={280} />
         </div>
@@ -274,39 +360,58 @@ export function DoctorAssignedQueuePage(): JSX.Element {
           onRetry={() => void queryClient.invalidateQueries({ queryKey: ['queue-tickets'] })}
         />
       ) : allTickets.length === 0 ? (
-        <EmptyState title="Chưa có lượt khám được phân công" />
+        <>
+          {statsSection}
+          <EmptyState title="Chưa có lượt khám được phân công" />
+        </>
       ) : (
+        <>
+          {statsSection}
+
         <div className="dqb__grid">
-          <section className="dqb__next" data-testid="next-ticket-card">
+          <section className="dqb__next" data-testid="next-ticket-card" id="doctor-next-ticket">
             <div className="dqb__next-head">
               <h3>Lượt tiếp theo</h3>
-              <span>Thuật toán ưu tiên hàng đợi</span>
+              <span>Do Scheduling sắp xếp</span>
             </div>
             {next ? (
               <div className="dqb__next-body">
-                <div className="dqb__next-code-row">
-                  <span className="dqb__next-code">{next.ticketCode}</span>
-                  <StatusBadge label={STATUS_LABEL[next.status] ?? next.status} tone="warning" />
-                </div>
-                <h4>{patientName(next.patientId)}</h4>
-                <div className="dqb__next-meta">
-                  <span>Đến lúc {formatCheckInTime(next.checkedInAt)}</span>
-                </div>
-                <div className="dqb__next-priority">{priorityBadge(next)}</div>
-                <div className="dqb__next-actions">
-                  {canCall && (
-                    <Button variant="primary" onClick={onCallNext} disabled={isBusy}>
-                      Gọi bệnh nhân
-                    </Button>
-                  )}
-                </div>
+                <QueueTicketCard
+                  ticketNumber={next.ticketCode}
+                  statusLabel={STATUS_LABEL[next.status] ?? next.status}
+                  statusTone="warning"
+                  position={next.position}
+                  estimatedWaitMinutes={next.estimatedWaitMinutes}
+                  roomName={`Phòng ${ticketRoomName(next)}`}
+                  doctorName={user?.fullName}
+                  priorityLabel={priorityLabel(next.priorityScore ?? 0, next.source)}
+                  patientName={patientName(next.patientId)}
+                  patientCode={patientCode(next.patientId)}
+                  checkedInAtLabel={formatCheckInTime(next.checkedInAt)}
+                />
               </div>
             ) : (
-              <EmptyState title="Không có lượt chờ" />
+              <div className="dqb__next-body">
+                <EmptyState title="Không có lượt chờ" />
+              </div>
+            )}
+            {((canCall && next) || (canStart && calledTicket)) && (
+              <div className="dqb__next-actions">
+                {canCall && next && (
+                  <Button variant="primary" onClick={onCallNext} disabled={isBusy}>
+                    Gọi lượt tiếp theo
+                  </Button>
+                )}
+                {canStart && calledTicket && (
+                  <Button variant="secondary" onClick={() => onStart(calledTicket)} disabled={isBusy}>
+                    Bắt đầu khám
+                  </Button>
+                )}
+              </div>
             )}
           </section>
 
-          <section className="dqb__table-card" data-testid="assigned-queue-table-card">
+          <section className="dqb__table-card" data-testid="assigned-queue-table-card" id="doctor-assigned-list">
             <div className="dqb__table-head">
               <h3>
                 Danh sách được phân công{' '}
@@ -323,6 +428,7 @@ export function DoctorAssignedQueuePage(): JSX.Element {
                     <th>Check-in</th>
                     <th>Ưu tiên</th>
                     <th>Trạng thái</th>
+                    <th>Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -336,11 +442,18 @@ export function DoctorAssignedQueuePage(): JSX.Element {
                       <td>{patientName(ticket.patientId)}</td>
                       <td>{formatCheckInTime(ticket.checkedInAt)}</td>
                       <td>{priorityBadge(ticket)}</td>
-                      <td className="dqb__row-actions">
+                      <td>
                         <StatusBadge label={STATUS_LABEL[ticket.status] ?? ticket.status} tone="neutral" />
+                      </td>
+                      <td className="dqb__row-actions">
                         {ticket.status === 'CALLED' && canStart && (
                           <Button variant="outline" onClick={() => onStart(ticket)} disabled={isBusy}>
                             Bắt đầu khám
+                          </Button>
+                        )}
+                        {ticket.status === 'IN_PROGRESS' && canStart && (
+                          <Button variant="outline" onClick={() => onStart(ticket)} disabled={isBusy}>
+                            Vào khám
                           </Button>
                         )}
                         {ticket.status === 'IN_PROGRESS' && canComplete && (
@@ -358,11 +471,12 @@ export function DoctorAssignedQueuePage(): JSX.Element {
               </table>
             </div>
             <div className="dqb__note" data-testid="queue-algorithm-spec">
-              Logic sắp xếp: Call-next do backend chọn theo priority_score DESC, checked_in_at ASC,
-              ticket_number ASC.
+              Thứ tự hàng đợi do Scheduling quyết định (priority_score DESC, checked_in_at ASC,
+              ticket_number ASC); giao diện không tự tính ưu tiên.
             </div>
           </section>
         </div>
+        </>
       )}
     </StaffShell>
   );

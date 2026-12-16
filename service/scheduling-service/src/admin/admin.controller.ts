@@ -6,7 +6,7 @@ import { ListAuditLogsQueryDto, UpdateBookingPolicyDto, UpdateQueuePolicyDto } f
 import { AuditLogsService } from './audit-logs.service';
 import { PoliciesService } from './policies.service';
 
-/** Admin operations of issue #31. All are GLOBAL scope. Statistics live in StatisticsController. */
+/** Admin operations of issue #31. Policies are GLOBAL scope; scheduling audit logs also allow BRANCH-scoped readers (filtered by branch_id). Statistics live in StatisticsController. */
 @Controller('api/v1/admin')
 @UseGuards(JwtAuthGuard, PermissionsGuard, RateLimitGuard)
 export class AdminController {
@@ -42,6 +42,6 @@ export class AdminController {
   @Get('scheduling-audit-logs')
   @RequirePermissions('ALL', 'scheduling.audit.read')
   async listSchedulingAuditLogs(@Req() req: AuthenticatedRequest, @Query() query: ListAuditLogsQueryDto) {
-    return { ...(await this.auditLogs.list(query)), requestId: req.traceId };
+    return { ...(await this.auditLogs.list(req.principal!, query)), requestId: req.traceId };
   }
 }

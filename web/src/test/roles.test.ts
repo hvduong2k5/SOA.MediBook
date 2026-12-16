@@ -12,31 +12,24 @@ const base: CurrentUser = {
 };
 
 describe('getNavItemsForRole — nhân viên', () => {
-  it('trả 9 mục cho tiếp đón, 4 mục disabled, 5 href chạy được', () => {
+  it('trả 6 mục cho tiếp đón theo wireframe', () => {
     const nav = getNavItemsForRole(base, '/reception/patients');
     expect(nav.map((i) => i.label)).toEqual([
-      'Tổng quan',
+      'Bảng hàng đợi',
       'Bệnh nhân',
-      'Lịch hẹn',
-      'Tiếp nhận',
-      'Hàng đợi',
-      'Lịch bác sĩ',
-      'Hồ sơ khám',
-      'Danh mục',
-      'Cấu hình',
+      'Đặt lịch tại quầy',
+      'Check-in',
+      'Walk-in',
+      'Audit',
     ]);
-    expect(nav.filter((i) => i.disabled).map((i) => i.label)).toEqual([
-      'Lịch bác sĩ',
-      'Hồ sơ khám',
-      'Danh mục',
-      'Cấu hình',
-    ]);
+    expect(nav.filter((i) => i.disabled)).toEqual([]);
     expect(nav.filter((i) => !i.disabled).map((i) => i.href)).toEqual([
-      '/reception/queue',
+      '/reception/queue-board',
       '/reception/patients',
       '/reception/book',
       '/reception/checkin',
-      '/reception/queue-board',
+      '/reception/walk-in',
+      '/reception/audit',
     ]);
     expect(nav.find((i) => i.href === '/reception/patients')?.active).toBe(true);
   });
@@ -44,7 +37,14 @@ describe('getNavItemsForRole — nhân viên', () => {
   it('bác sĩ và admin chỉ còn mục làm việc, không còn Đổi mật khẩu trong nav', () => {
     const doctor = getNavItemsForRole({ ...base, roles: ['DOCTOR'] }, '/doctor/queue');
     const admin = getNavItemsForRole({ ...base, roles: ['ADMIN'] }, '/admin/catalog');
-    expect(doctor.map((i) => i.href)).toEqual(['/doctor/queue']);
+    expect(doctor.map((i) => i.href)).toEqual([
+      '/doctor/queue',
+      '/doctor/schedules',
+      '/doctor/encounters',
+      '/doctor/diagnostics',
+      '/doctor/prescriptions',
+      '/doctor/publish',
+    ]);
     expect(admin.map((i) => i.href)).toEqual([
       '/admin/catalog',
       '/admin/schedules',

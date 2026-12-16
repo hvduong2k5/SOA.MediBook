@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
@@ -64,9 +64,35 @@ describe('DoctorDiagnosticsPage (#71)', () => {
     const orderPanel = screen.getByLabelText('Danh sách chỉ định');
     expect(await within(orderPanel).findByText('Công thức máu')).toBeInTheDocument();
     expect(within(orderPanel).getByText('Đường huyết')).toBeInTheDocument();
-    expect(within(orderPanel).getByText(/Tích hợp LIS/)).toBeInTheDocument();
+    expect(within(orderPanel).getByRole('columnheader', { name: 'Mã' })).toBeInTheDocument();
+    expect(within(orderPanel).getByRole('columnheader', { name: 'Ngày' })).toBeInTheDocument();
+    expect(within(orderPanel).getByRole('columnheader', { name: 'Trạng thái' })).toBeInTheDocument();
 
     expect(await screen.findByText('KQ_DuongHuyet_241126.pdf')).toBeInTheDocument();
+
+    expect(screen.getByLabelText('Encounter được phân công')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Giá trị')).toBeInTheDocument();
+    expect(screen.getByLabelText('Đơn vị')).toBeInTheDocument();
+    expect(screen.getByLabelText('Khoảng tham chiếu')).toBeInTheDocument();
+    expect(screen.getByLabelText('Trạng thái')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nhận xét chuyên môn')).toBeInTheDocument();
+    expect(screen.getByText(/Không tự tạo LIS integration/)).toBeInTheDocument();
+    expect(screen.queryByText(/Đang chọn:/)).not.toBeInTheDocument();
+  });
+
+  it('bấm chọn dòng chỉ định để xem kết quả của xét nghiệm đó', async () => {
+    const user = userEvent.setup();
+    renderDiagnosticsPage();
+    await screen.findByText('KQ_DuongHuyet_241126.pdf', undefined, { timeout: 4000 });
+
+    const orderPanel = screen.getByLabelText('Danh sách chỉ định');
+    await user.click(within(orderPanel).getByText('Công thức máu'));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Giá trị')).toHaveValue('');
+    });
+    expect(screen.queryByText(/Đang chọn:/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đang nhập cho:/)).not.toBeInTheDocument();
   });
 
   it('thêm chỉ định xét nghiệm từ danh mục và snapshot đúng thông tin', async () => {
@@ -91,7 +117,7 @@ describe('DoctorDiagnosticsPage (#71)', () => {
 
     // Đính kèm tệp mới
     await user.type(screen.getByLabelText('Tên tệp đính kèm'), 'KQ_BoSung.pdf');
-    await user.click(screen.getByRole('button', { name: '+ Thêm tệp' }));
+    await user.click(screen.getByRole('button', { name: 'Tải lên' }));
     expect(await screen.findByText('KQ_BoSung.pdf')).toBeInTheDocument();
 
     // Xác minh kết quả với confirm
@@ -102,7 +128,7 @@ describe('DoctorDiagnosticsPage (#71)', () => {
     expect(
       await screen.findByText(/Kết quả đã được xác minh \(FINAL\), đã khóa chỉnh sửa/),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('Chỉ số / kết quả')).toBeDisabled();
+    expect(screen.getByLabelText('Giá trị')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Lưu kết quả' })).not.toBeInTheDocument();
 
     // Gọi PATCH trực tiếp sau khi đã verify phải bị chặn 409 RESULT_ALREADY_VERIFIED

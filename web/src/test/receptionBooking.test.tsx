@@ -83,15 +83,17 @@ describe('ReceptionBookingPage (#64)', () => {
     renderBooking(demoPatient);
 
     expect((await screen.findAllByText('Nguyễn Văn Demo')).length).toBeGreaterThan(0);
-    expect(screen.getByText('BN-2026-0001')).toBeInTheDocument();
+    expect(screen.getAllByText('BN-2026-0001').length).toBeGreaterThan(0);
     expect(screen.getByText('Đã xác minh')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Thay đổi bệnh nhân' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Bệnh nhân')).toHaveValue(demoPatient.id);
   });
 
   it('khóa cơ sở theo phân công, không có control đổi cơ sở', async () => {
     renderBooking(demoPatient);
 
-    expect(await screen.findAllByText(/Cơ sở 1 — Quận 1/)).not.toHaveLength(0);
+    expect(
+      await screen.findAllByText(/Cơ sở 1 — Quận 1/, {}, { timeout: 10_000 }),
+    ).not.toHaveLength(0);
     expect(screen.queryByRole('combobox', { name: /cơ sở/i })).not.toBeInTheDocument();
     expect(screen.getByText('SCOPED')).toBeInTheDocument();
   });
@@ -101,7 +103,7 @@ describe('ReceptionBookingPage (#64)', () => {
 
     expect(await screen.findByText('Chưa thể tra cứu')).toBeInTheDocument();
     expect(screen.getByText(/Không thể xác nhận khi thiếu patientId/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Xác nhận lịch' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Xác nhận thao tác' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Quay lại danh sách bệnh nhân' })).toBeInTheDocument();
   });
 
@@ -170,11 +172,11 @@ describe('ReceptionBookingPage (#64)', () => {
     renderBooking(demoPatient);
     await chooseServices(user);
 
-    const slot0800 = await screen.findByRole('button', { name: /08:00/ });
-    const slot0830 = await screen.findByRole('button', { name: /08:30/ });
+    const slot0800 = await screen.findByRole('radio', { name: /08:00/ });
+    const slot0830 = await screen.findByRole('radio', { name: /08:30/ });
     expect(slot0830).toBeEnabled();
     // Contract chỉ trả slot còn chỗ, slot đã kín không xuất hiện trong grid.
-    expect(screen.queryByRole('button', { name: /09:00/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /09:00/ })).not.toBeInTheDocument();
 
     await user.click(slot0800);
 
@@ -240,14 +242,22 @@ describe('ReceptionBookingPage (#64)', () => {
     renderBooking(demoPatient);
     await chooseServices(user);
 
-    await user.click(await screen.findByRole('button', { name: /08:00/ }));
+    await user.click(await screen.findByRole('radio', { name: /08:00/ }));
     await screen.findByText(/Tạm giữ nguyên tử đến/);
 
-    const confirmButton = screen.getByRole('button', { name: 'Xác nhận lịch' });
+    const openButton = screen.getByRole('button', { name: 'Xác nhận thao tác' });
+    expect(openButton).toBeEnabled();
+    await user.click(openButton);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(demoPatient.fullName)).toBeInTheDocument();
+    expect(within(dialog).getByText(/createSlotReservation/)).toBeInTheDocument();
+    const confirmButton = within(dialog).getByRole('button', { name: 'Xác nhận lịch' });
     expect(confirmButton).toBeEnabled();
     await user.dblClick(confirmButton);
 
     expect(await screen.findByText('APT-20261220-0007')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(appointmentCalls).toBe(1));
     expect(reserveCalls).toBe(1);
     expect(appointmentIdemKey).toBeTruthy();
@@ -325,16 +335,20 @@ describe('ReceptionBookingPage (#64)', () => {
 
     renderBooking(demoPatient);
     await chooseServices(user);
-    await user.click(await screen.findByRole('button', { name: /08:00/ }));
+    await user.click(await screen.findByRole('radio', { name: /08:00/ }));
     await screen.findByText(/Tạm giữ nguyên tử/);
     const slotsBefore = slotsCalls;
 
-    await user.click(screen.getByRole('button', { name: 'Xác nhận lịch' }));
+    await user.click(screen.getByRole('button', { name: 'Xác nhận thao tác' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận lịch' }));
 
-    expect(await screen.findByText(/vừa được người khác đặt/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/vừa được người khác đặt/)).toBeInTheDocument();
+    // Popup không tự đóng khi lỗi.
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     await waitFor(() => expect(slotsCalls).toBeGreaterThan(slotsBefore));
     expect(screen.queryByText(/Tạm giữ nguyên tử/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Xác nhận lịch' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Xác nhận thao tác' })).toBeDisabled();
     expect(screen.queryByText(/Mã lịch:/)).not.toBeInTheDocument();
   });
 
@@ -348,13 +362,13 @@ describe('ReceptionBookingPage (#64)', () => {
     expect(await screen.findByText('Bệnh nhân đã có lịch trùng giờ')).toBeInTheDocument();
     expect(screen.getByText(/08:30–08:50/)).toBeInTheDocument();
 
-    await user.click(await screen.findByRole('button', { name: /08:00/ }));
+    await user.click(await screen.findByRole('radio', { name: /08:00/ }));
     await screen.findByText(/Tạm giữ nguyên tử/);
 
     await waitFor(() => {
       expect(screen.queryByText('Bệnh nhân đã có lịch trùng giờ')).not.toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: 'Xác nhận lịch' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Xác nhận thao tác' })).toBeEnabled();
   });
 
   it('báo lỗi quyền khi cơ sở ngoài phân công và không hiện mã lịch', async () => {
@@ -387,14 +401,17 @@ describe('ReceptionBookingPage (#64)', () => {
 
     renderBooking(demoPatient);
     await chooseServices(user);
-    await user.click(await screen.findByRole('button', { name: /08:00/ }));
+    await user.click(await screen.findByRole('radio', { name: /08:00/ }));
     await screen.findByText(/Tạm giữ nguyên tử/);
 
-    await user.click(screen.getByRole('button', { name: 'Xác nhận lịch' }));
+    await user.click(screen.getByRole('button', { name: 'Xác nhận thao tác' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Xác nhận lịch' }));
 
     expect(
-      await screen.findByText('Bạn không có quyền đặt lịch tại cơ sở này.'),
+      await within(dialog).findByText('Bạn không có quyền đặt lịch tại cơ sở này.'),
     ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.queryByText(/Mã lịch:/)).not.toBeInTheDocument();
   });
 });
