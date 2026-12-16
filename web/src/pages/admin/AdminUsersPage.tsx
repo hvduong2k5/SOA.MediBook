@@ -10,6 +10,7 @@ import type { IamDataScope, IamUserRecord, IamUserSession, IamUserStatus } from 
 import {
   Alert,
   Button,
+  ConfirmModal,
   EmptyState,
   ErrorState,
   Modal,
@@ -18,6 +19,7 @@ import {
   Skeleton,
   StaffShell,
   StatusBadge,
+  TabbedDetailModal,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -792,51 +794,21 @@ export function AdminUsersPage() {
             </section>
           </div>
 
-          <Modal
+          <TabbedDetailModal
             open={detailOpen}
             onClose={() => setDetailOpen(false)}
-            className="ui-modal--wide"
             title={`Chi tiết tài khoản${selectedUser ? ` · ${selectedUser.username}` : ''}`}
+            tabs={[
+              { id: 'role-scope', label: 'Vai trò & Data Scope' },
+              { id: 'permissions', label: 'Permission Preview' },
+              { id: 'sessions', label: 'Phiên hoạt động' },
+              { id: 'audit', label: 'IAM Audit Log' },
+            ]}
+            activeTabId={detailTab}
+            onTabChange={(id) => setDetailTab(id as typeof detailTab)}
+            tabListLabel="Chi tiết tài khoản IAM"
+            feedback={feedback}
           >
-            {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
-            <div className="patient-tabs catalog-detail-tabs" role="tablist" aria-label="Chi tiết tài khoản IAM">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={detailTab === 'role-scope'}
-                className={`patient-tab${detailTab === 'role-scope' ? ' patient-tab--active' : ''}`}
-                onClick={() => setDetailTab('role-scope')}
-              >
-                Vai trò &amp; Data Scope
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={detailTab === 'permissions'}
-                className={`patient-tab${detailTab === 'permissions' ? ' patient-tab--active' : ''}`}
-                onClick={() => setDetailTab('permissions')}
-              >
-                Permission Preview
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={detailTab === 'sessions'}
-                className={`patient-tab${detailTab === 'sessions' ? ' patient-tab--active' : ''}`}
-                onClick={() => setDetailTab('sessions')}
-              >
-                Phiên hoạt động
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={detailTab === 'audit'}
-                className={`patient-tab${detailTab === 'audit' ? ' patient-tab--active' : ''}`}
-                onClick={() => setDetailTab('audit')}
-              >
-                IAM Audit Log
-              </button>
-            </div>
             {detailTab === 'role-scope' ? (
               <>
 
@@ -1154,7 +1126,7 @@ export function AdminUsersPage() {
                 )}
               </section>
             ) : null}
-          </Modal>
+          </TabbedDetailModal>
         </div>
       </div>
 
@@ -1350,34 +1322,24 @@ export function AdminUsersPage() {
         </div>
       </Modal>
 
-      <Modal
+      <ConfirmModal
         open={Boolean(sessionToRevoke)}
         onClose={() => setSessionToRevoke(null)}
         title="Xác nhận thu hồi phiên đăng nhập"
-        footer={
-          <div className="patient-actions-row">
-            <Button variant="secondary" onClick={() => setSessionToRevoke(null)}>
-              Hủy
-            </Button>
-            <Button
-              variant="danger"
-              loading={revokeMutation.isPending}
-              onClick={() => {
-                if (sessionToRevoke) revokeMutation.mutate(sessionToRevoke);
-              }}
-            >
-              Xác nhận thu hồi
-            </Button>
-          </div>
-        }
+        confirmLabel="Xác nhận thu hồi"
+        confirmVariant="danger"
+        confirmLoading={revokeMutation.isPending}
+        onConfirm={() => {
+          if (sessionToRevoke) revokeMutation.mutate(sessionToRevoke);
+        }}
+        error={revokeError}
       >
-        {revokeError ? <Alert tone="danger">{revokeError}</Alert> : null}
         <p>
           Phiên <strong>{sessionToRevoke?.sessionId}</strong> ({sessionToRevoke?.clientLabel}) sẽ bị
           chấm dứt ngay lập tức và người dùng phải đăng nhập lại. Hành động này sẽ được ghi vào nhật
           ký kiểm toán IAM.
         </p>
-      </Modal>
+      </ConfirmModal>
     </StaffShell>
   );
 }

@@ -16,11 +16,11 @@ import type {
 import {
   Alert,
   Button,
+  ConfirmModal,
   EmptyState,
   ErrorState,
   FormField,
   Input,
-  Modal,
   PageHeader,
   RealtimeConnectionBadge,
   Select,
@@ -978,41 +978,28 @@ export function DoctorSchedulesPage() {
       </div>
 
       {/* Modal xác nhận huỷ ca làm việc */}
-      <Modal
+      <ConfirmModal
         open={cancelOpen}
         onClose={() => setCancelOpen(false)}
         title="Xác nhận huỷ lịch làm việc"
+        cancelLabel="Đóng"
+        confirmLabel="Xác nhận huỷ"
+        confirmVariant="danger"
+        confirmLoading={cancelScheduleMutation.isPending}
+        onConfirm={() => void handleConfirmCancel()}
+        error={cancelError}
+        reasonLabel="Lý do huỷ"
+        reasonId="schedule-cancel-reason"
+        reasonPlaceholder="Nhập lý do huỷ ca làm việc..."
+        reasonValue={cancelReason}
+        onReasonChange={setCancelReason}
       >
-        <form className="reception-modal-form" onSubmit={(e) => void handleConfirmCancel(e)}>
-          <Alert tone="warning">
-            Số lịch hẹn còn hiệu lực có thể bị ảnh hưởng:{' '}
-            <strong data-testid="affected-appointments-count">
-              {affectedAppointmentsCount}
-            </strong>{' '}
-            (hệ thống không tự động huỷ lịch hẹn của bệnh nhân).
-          </Alert>
-
-          {cancelError && <Alert tone="danger">{cancelError}</Alert>}
-
-          <FormField id="schedule-cancel-reason" label="Lý do huỷ">
-            <Input
-              id="schedule-cancel-reason"
-              placeholder="Nhập lý do huỷ ca làm việc..."
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-            />
-          </FormField>
-
-          <div className="reception-verify-actions">
-            <Button type="button" variant="outline" onClick={() => setCancelOpen(false)}>
-              Đóng
-            </Button>
-            <Button type="submit" variant="danger" disabled={cancelScheduleMutation.isPending}>
-              Xác nhận huỷ
-            </Button>
-          </div>
-        </form>
-      </Modal>
+        <Alert tone="warning">
+          Số lịch hẹn còn hiệu lực có thể bị ảnh hưởng:{' '}
+          <strong data-testid="affected-appointments-count">{affectedAppointmentsCount}</strong>{' '}
+          (hệ thống không tự động huỷ lịch hẹn của bệnh nhân).
+        </Alert>
+      </ConfirmModal>
     </StaffShell>
   );
 }

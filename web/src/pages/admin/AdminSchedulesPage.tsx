@@ -6,8 +6,10 @@ import { providerApi } from '@/api/endpoints/provider';
 import { ApiError } from '@/api/errors';
 import type { DoctorLeave, DoctorSchedule } from '@/api/types';
 import {
+  AffectedAppointmentsModal,
   Alert,
   Button,
+  ConfirmModal,
   ErrorState,
   Modal,
   PageHeader,
@@ -19,7 +21,6 @@ import {
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
-import { AffectedAppointmentsSection } from '@/components/schedule/AffectedAppointmentsSection';
 import {
   addDaysIso,
   formatClockIct,
@@ -902,27 +903,13 @@ export function AdminSchedulesPage() {
                     <Button variant="secondary" onClick={() => setConflictsOpen(true)}>
                       Xem danh sách ảnh hưởng
                     </Button>
-                    <Modal
+                    <AffectedAppointmentsModal
                       open={conflictsOpen}
                       onClose={() => setConflictsOpen(false)}
-                      title="Danh sách lịch hẹn bị ảnh hưởng"
-                      className="ui-modal--wide"
-                    >
-                      <div className="patient-stack">
-                        <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
-                          Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ
-                          được phát tới Scheduling Service để đánh dấu xung đột — tuyệt đối không tự
-                          động hủy các confirmed appointment.
-                        </Alert>
-                        <AffectedAppointmentsSection
-                          branchId={filterBranchId || undefined}
-                          doctorId={filterDoctorId || undefined}
-                          canManage={user.permissions.includes('appointment.manage')}
-                          title="Danh sách lịch hẹn bị ảnh hưởng"
-                          embedded
-                        />
-                      </div>
-                    </Modal>
+                      branchId={filterBranchId || undefined}
+                      doctorId={filterDoctorId || undefined}
+                      canManage={user.permissions.includes('appointment.manage')}
+                    />
                   </div>
                 </div>
                 <div className="patient-table-wrap">
@@ -1416,38 +1403,26 @@ export function AdminSchedulesPage() {
             </section>
       </Modal>
 
-      <Modal
+      <ConfirmModal
         open={Boolean(cancelTarget)}
         onClose={() => setCancelTarget(null)}
         title="Xác nhận hủy lịch nguồn"
-        footer={
-          <div className="patient-actions-row">
-            <Button variant="secondary" onClick={() => setCancelTarget(null)}>
-              Đóng
-            </Button>
-            <Button
-              variant="danger"
-              loading={cancelScheduleMutation.isPending}
-              onClick={() => cancelScheduleMutation.mutate()}
-            >
-              Xác nhận hủy lịch
-            </Button>
-          </div>
-        }
+        cancelLabel="Đóng"
+        confirmLabel="Xác nhận hủy lịch"
+        confirmVariant="danger"
+        confirmLoading={cancelScheduleMutation.isPending}
+        onConfirm={() => cancelScheduleMutation.mutate()}
+        error={cancelError}
+        reasonLabel="Lý do hủy lịch"
+        reasonValue={cancelReason}
+        reasonReadOnly
       >
-        <div className="patient-stack">
-          <Alert tone="warning">
-            Hủy lịch nguồn sẽ KHÔNG tự động hủy các confirmed appointment đã đặt.
-          </Alert>
-          {cancelError ? <Alert tone="danger">{cancelError}</Alert> : null}
-          <div className="ui-field">
-            <span className="ui-field__label">Lý do hủy lịch</span>
-            <p className="schedule-cancel-reason-view">{cancelReason}</p>
-          </div>
-        </div>
-      </Modal>
+        <Alert tone="warning">
+          Hủy lịch nguồn sẽ KHÔNG tự động hủy các confirmed appointment đã đặt.
+        </Alert>
+      </ConfirmModal>
 
-      <Modal
+      <ConfirmModal
         open={Boolean(leaveTarget)}
         onClose={() => setLeaveTarget(null)}
         title={
@@ -1455,36 +1430,16 @@ export function AdminSchedulesPage() {
             ? 'Phê duyệt đơn nghỉ phép'
             : 'Từ chối đơn nghỉ phép'
         }
-        footer={
-          <div className="patient-actions-row">
-            <Button variant="secondary" onClick={() => setLeaveTarget(null)}>
-              Hủy
-            </Button>
-            <Button
-              variant={leaveTarget?.decision === 'APPROVED' ? 'primary' : 'danger'}
-              loading={decideLeaveMutation.isPending}
-              onClick={() => decideLeaveMutation.mutate()}
-            >
-              Xác nhận quyết định
-            </Button>
-          </div>
-        }
-      >
-        <div className="patient-stack">
-          {leaveError ? <Alert tone="danger">{leaveError}</Alert> : null}
-          <div className="ui-field">
-            <label className="ui-field__label" htmlFor="leave-decision-reason">
-              Lý do quyết định
-            </label>
-            <input
-              id="leave-decision-reason"
-              className="ui-input"
-              value={leaveReason}
-              onChange={(e) => setLeaveReason(e.target.value)}
-            />
-          </div>
-        </div>
-      </Modal>
+        confirmLabel="Xác nhận quyết định"
+        confirmVariant={leaveTarget?.decision === 'APPROVED' ? 'primary' : 'danger'}
+        confirmLoading={decideLeaveMutation.isPending}
+        onConfirm={() => decideLeaveMutation.mutate()}
+        error={leaveError}
+        reasonLabel="Lý do quyết định"
+        reasonId="leave-decision-reason"
+        reasonValue={leaveReason}
+        onReasonChange={setLeaveReason}
+      />
     </StaffShell>
   );
 }

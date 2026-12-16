@@ -15,6 +15,7 @@ import {
   Skeleton,
   StaffShell,
   StatusBadge,
+  TabbedDetailModal,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -1064,46 +1065,24 @@ export function AdminCatalogPage() {
             )}
           </section>
 
-          <Modal
+          <TabbedDetailModal
             open={detailOpen}
             onClose={() => setDetailOpen(false)}
-            className="ui-modal--wide"
             title={`Chi tiết ${activeTabMeta.label.toLowerCase()}${selectedCode ? ` · ${selectedCode}` : ''}`}
+            tabs={[
+              { id: 'info', label: 'Thông tin' },
+              ...(activeTab === 'doctors'
+                ? [{ id: 'assignments', label: 'Phân công bác sĩ' }]
+                : []),
+              ...(activeTab === 'services'
+                ? [{ id: 'prices', label: 'Bảng giá dịch vụ' }]
+                : []),
+            ]}
+            activeTabId={detailTab}
+            onTabChange={(id) => setDetailTab(id as typeof detailTab)}
+            tabListLabel="Chi tiết nguồn lực"
+            feedback={feedback}
           >
-            {feedback ? <Alert tone={feedback.tone}>{feedback.text}</Alert> : null}
-            <div className="patient-tabs catalog-detail-tabs" role="tablist" aria-label="Chi tiết nguồn lực">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={detailTab === 'info'}
-                className={`patient-tab${detailTab === 'info' ? ' patient-tab--active' : ''}`}
-                onClick={() => setDetailTab('info')}
-              >
-                Thông tin
-              </button>
-              {activeTab === 'doctors' ? (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={detailTab === 'assignments'}
-                  className={`patient-tab${detailTab === 'assignments' ? ' patient-tab--active' : ''}`}
-                  onClick={() => setDetailTab('assignments')}
-                >
-                  Phân công bác sĩ
-                </button>
-              ) : null}
-              {activeTab === 'services' ? (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={detailTab === 'prices'}
-                  className={`patient-tab${detailTab === 'prices' ? ' patient-tab--active' : ''}`}
-                  onClick={() => setDetailTab('prices')}
-                >
-                  Bảng giá dịch vụ
-                </button>
-              ) : null}
-            </div>
             {detailTab === 'info' ? (
               <>
 
@@ -1412,7 +1391,7 @@ export function AdminCatalogPage() {
                 </div>
               </section>
             ) : null}
-          </Modal>
+          </TabbedDetailModal>
         </div>
       </div>
 

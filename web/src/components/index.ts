@@ -38,6 +38,16 @@ export {
   type QueueTicketCardProps,
 } from '@/components/ui/QueueTicketCard/QueueTicketCard';
 export { Modal, type ModalProps } from '@/components/ui/Modal/Modal';
+export { ConfirmModal, type ConfirmModalProps } from '@/components/ui/ConfirmModal/ConfirmModal';
+export {
+  TabbedDetailModal,
+  type DetailTabItem,
+  type TabbedDetailModalProps,
+} from '@/components/ui/TabbedDetailModal/TabbedDetailModal';
+export {
+  AffectedAppointmentsModal,
+  type AffectedAppointmentsModalProps,
+} from '@/components/schedule/AffectedAppointmentsModal';
 export { Drawer, type DrawerProps } from '@/components/ui/Drawer/Drawer';
 export {
   RealtimeConnectionBadge,

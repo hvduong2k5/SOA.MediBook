@@ -6,9 +6,9 @@ import { clinicalApi } from '@/api/endpoints/clinical';
 import {
   Alert,
   Button,
+  ConfirmModal,
   EmptyState,
   ErrorState,
-  Modal,
   PageHeader,
   RealtimeConnectionBadge,
   Skeleton,
@@ -369,34 +369,19 @@ export function DoctorPublishPage() {
       )}
 
       {/* Confirm Publish Modal */}
-      <Modal
+      <ConfirmModal
         open={publishConfirmOpen}
         onClose={() => setPublishConfirmOpen(false)}
         title="Xác nhận công bố hồ sơ"
+        confirmLabel="Xác nhận công bố"
+        confirmLoading={publishMutation.isPending}
+        onConfirm={() => publishMutation.mutate()}
       >
-        <div className="reception-modal-form">
-          <Alert tone="warning">
-            Sau khi công bố (PUBLISHED), hồ sơ sẽ tạo snapshot bất biến (v
-            {summary?.nextVersionNumber ?? 1}), không thể chỉnh sửa và bệnh nhân có thể xem kết quả.
-          </Alert>
-          <div className="reception-verify-actions">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPublishConfirmOpen(false)}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="button"
-              disabled={publishMutation.isPending}
-              onClick={() => publishMutation.mutate()}
-            >
-              Xác nhận công bố
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        <Alert tone="warning">
+          Sau khi công bố (PUBLISHED), hồ sơ sẽ tạo snapshot bất biến (v
+          {summary?.nextVersionNumber ?? 1}), không thể chỉnh sửa và bệnh nhân có thể xem kết quả.
+        </Alert>
+      </ConfirmModal>
     </StaffShell>
   );
 }
