@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { appointmentsApi } from '@/api/endpoints/appointments';
+import { catalogApi } from '@/api/endpoints/catalog';
 import type { Appointment, AppointmentStatus } from '@/api/types';
 import {
   Alert,
@@ -87,6 +88,38 @@ export function AppointmentsPage() {
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
     null,
   );
+
+  // Scheduling returns IDs only (no doctor/specialty/branch names in the DTO);
+  // resolve display names from the catalog so rows never show a blank doctor.
+  const doctorsQuery = useQuery({
+    queryKey: ['catalog', 'doctors', 'appointments'],
+    queryFn: () => catalogApi.listDoctors({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+  const specialtiesQuery = useQuery({
+    queryKey: ['catalog', 'specialties', 'appointments'],
+    queryFn: () => catalogApi.listSpecialties({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+  const branchesQuery = useQuery({
+    queryKey: ['catalog', 'branches', 'appointments'],
+    queryFn: () => catalogApi.listBranches({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+  const enrichAppointment = (a: Appointment): Appointment => ({
+    ...a,
+    doctorName:
+      a.doctorName ??
+      (doctorsQuery.data?.items ?? []).find((d) => d.id === a.doctorId)?.fullName,
+    specialtyName:
+      a.specialtyName ??
+      (a.specialtyId
+        ? (specialtiesQuery.data?.items ?? []).find((s) => s.id === a.specialtyId)?.name
+        : undefined),
+    branchName:
+      a.branchName ??
+      (branchesQuery.data?.items ?? []).find((b) => b.id === a.branchId)?.name,
+  });
 
   const listQuery = useQuery({
     queryKey: ['appointments', 'list', { status: statusFilter, date: dateFilter, page }],
@@ -415,7 +448,7 @@ export function AppointmentsPage() {
             <div>
               <DataTable
                 columns={columns}
-                rows={listQuery.data.items}
+                rows={listQuery.data.items.map(enrichAppointment)}
                 getRowKey={(row) => row.id}
                 page={listQuery.data.page}
                 pageSize={listQuery.data.pageSize}
@@ -438,11 +471,11 @@ export function AppointmentsPage() {
                   <div className="appointments-detail-meta">
                     <div className="patient-modal-details__row">
                       <span>Bác sĩ</span>
-                      <strong>{detailQuery.data.data.doctorName ?? '—'}</strong>
+                      <strong>{enrichAppointment(detailQuery.data.data).doctorName ?? '—'}</strong>
                     </div>
                     <div className="patient-modal-details__row">
                       <span>Chuyên khoa</span>
-                      <strong>{detailQuery.data.data.specialtyName ?? '—'}</strong>
+                      <strong>{enrichAppointment(detailQuery.data.data).specialtyName ?? '—'}</strong>
                     </div>
                     <div className="patient-modal-details__row">
                       <span>Phòng khám</span>

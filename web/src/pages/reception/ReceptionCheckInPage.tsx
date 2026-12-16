@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { appointmentsApi } from '@/api/endpoints/appointments';
+import { catalogApi } from '@/api/endpoints/catalog';
 import { patientsApi } from '@/api/endpoints/patients';
 import { queueApi } from '@/api/endpoints/queue';
 import type { Appointment, AppointmentStatus, CheckIn, QueueTicket } from '@/api/types';
@@ -130,6 +131,17 @@ export function ReceptionCheckInPage() {
     [appointmentsQuery.data?.items],
   );
 
+  // Scheduling appointment DTOs carry doctorId only; resolve names from catalog.
+  const doctorsQuery = useQuery({
+    queryKey: ['catalog', 'doctors', 'reception-checkin'],
+    queryFn: () => catalogApi.listDoctors({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user?.branchId),
+  });
+  const doctorNameById = useMemo(
+    () => new Map((doctorsQuery.data?.items ?? []).map((d) => [d.id, d.fullName])),
+    [doctorsQuery.data?.items],
+  );
+
   const branchOptions = useMemo(() => {
     const byId = new Map<string, string>();
     appointments.forEach((appointment) => {
@@ -147,14 +159,17 @@ export function ReceptionCheckInPage() {
     const byId = new Map<string, string>();
     appointments.forEach((appointment) => {
       if (!byId.has(appointment.doctorId)) {
-        byId.set(appointment.doctorId, appointment.doctorName ?? 'Bác sĩ');
+        byId.set(
+          appointment.doctorId,
+          appointment.doctorName ?? doctorNameById.get(appointment.doctorId) ?? 'Bác sĩ',
+        );
       }
     });
     return [
       { value: 'all', label: 'Tất cả bác sĩ' },
       ...[...byId.entries()].map(([value, label]) => ({ value, label })),
     ];
-  }, [appointments]);
+  }, [appointments, doctorNameById]);
 
   const roomOptions = useMemo(() => {
     const names = new Set(
@@ -670,7 +685,7 @@ export function ReceptionCheckInPage() {
                           </span>
                         </td>
                         <td>
-                          {appointment.doctorName ?? 'Bác sĩ'}
+                          {appointment.doctorName ?? doctorNameById.get(appointment.doctorId) ?? 'Bác sĩ'}
                           <span className="reception-checkin-table__sub">
                             {appointment.roomName ?? 'Chưa xếp phòng'}
                           </span>
@@ -738,7 +753,9 @@ export function ReceptionCheckInPage() {
                             : ''}
                         </td>
                         <td>
-                          {selectedAppointment.doctorName ?? 'Bác sĩ'}
+                          {selectedAppointment.doctorName ??
+                            doctorNameById.get(selectedAppointment.doctorId) ??
+                            'Bác sĩ'}
                           <span className="reception-checkin-table__sub">
                             {selectedAppointment.roomName ?? 'Chưa xếp phòng'}
                           </span>
@@ -1006,7 +1023,9 @@ export function ReceptionCheckInPage() {
                         : ''}
                     </td>
                     <td>
-                      {selectedAppointment.doctorName ?? 'Bác sĩ'}
+                      {selectedAppointment.doctorName ??
+                            doctorNameById.get(selectedAppointment.doctorId) ??
+                            'Bác sĩ'}
                       <span className="reception-checkin-table__sub">
                         {selectedAppointment.roomName ?? 'Chưa xếp phòng'}
                       </span>

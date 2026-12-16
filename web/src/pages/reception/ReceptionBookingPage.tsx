@@ -757,7 +757,11 @@ export function ReceptionBookingPage() {
                 </div>
                 <div className="reception-kv">
                   <span>Bác sĩ</span>
-                  <strong>{bookedAppointment.doctorName ?? '—'}</strong>
+                  <strong>
+                    {bookedAppointment.doctorName ??
+                      selectedDoctor?.fullName ??
+                      liveSummary.doctorName}
+                  </strong>
                 </div>
                 <div className="reception-kv">
                   <span>Thời gian</span>
@@ -850,7 +854,12 @@ export function ReceptionBookingPage() {
             Thời gian: {formatDate(bookedAppointment.scheduledDate)} · {bookedAppointment.startTime}
             {bookedAppointment.endTime ? `–${bookedAppointment.endTime}` : ''}
           </p>
-          <p>Bác sĩ: {bookedAppointment.doctorName}</p>
+          <p>
+            Bác sĩ:{' '}
+            {bookedAppointment.doctorName ??
+              selectedDoctor?.fullName ??
+              liveSummary.doctorName}
+          </p>
           <p>Cơ sở: {bookedAppointment.branchName ?? branchName}</p>
         </div>
       )}

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { authApi } from '@/api/endpoints/auth';
 import { patientsApi } from '@/api/endpoints/patients';
 import { appointmentsApi } from '@/api/endpoints/appointments';
+import { catalogApi } from '@/api/endpoints/catalog';
 import { queueApi } from '@/api/endpoints/queue';
 import { notificationsApi } from '@/api/endpoints/notifications';
 import { clinicalApi } from '@/api/endpoints/clinical';
@@ -102,6 +103,18 @@ export function PatientDashboardPage() {
     enabled: Boolean(user),
   });
 
+  // Scheduling DTOs carry IDs only; resolve display names from the catalog.
+  const doctorsQuery = useQuery({
+    queryKey: ['catalog', 'doctors', 'patient-dashboard'],
+    queryFn: () => catalogApi.listDoctors({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+  const specialtiesQuery = useQuery({
+    queryKey: ['catalog', 'specialties', 'patient-dashboard'],
+    queryFn: () => catalogApi.listSpecialties({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+
   if (!user) return null;
 
   const navItems = getNavItemsForRole(user, location.pathname);
@@ -109,6 +122,13 @@ export function PatientDashboardPage() {
     await logout();
     navigate('/login', { replace: true });
   };
+
+  const doctorNameById = new Map(
+    (doctorsQuery.data?.items ?? []).map((d) => [d.id, d.fullName]),
+  );
+  const specialtyNameById = new Map(
+    (specialtiesQuery.data?.items ?? []).map((s) => [s.id, s.name]),
+  );
 
   const appointments = appointmentsQuery.data?.items ?? [];
   const upcomingAppointments = appointments.filter(
@@ -240,7 +260,10 @@ export function PatientDashboardPage() {
                   <li key={apt.id} className="patient-list-item">
                     <div className="patient-list-item__row">
                       <span className="patient-list-item__title">
-                        {apt.specialtyName ?? 'Khám bệnh'} — {apt.doctorName ?? 'Bác sĩ'}
+                        {apt.specialtyName ??
+                          (apt.specialtyId ? specialtyNameById.get(apt.specialtyId) : undefined) ??
+                          'Khám bệnh'}{' '}
+                        — {apt.doctorName ?? doctorNameById.get(apt.doctorId) ?? 'Bác sĩ'}
                       </span>
                       <StatusBadge label={badge.label} tone={badge.tone} />
                     </div>
