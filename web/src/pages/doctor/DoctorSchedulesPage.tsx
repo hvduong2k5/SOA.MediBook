@@ -7,7 +7,6 @@ import { catalogApi } from '@/api/endpoints/catalog';
 import { providerApi } from '@/api/endpoints/provider';
 import type {
   CreateDoctorScheduleRequest,
-  DoctorLeave,
   DoctorLeaveStatus,
   DoctorSchedule,
   DoctorScheduleStatus,
@@ -27,7 +26,11 @@ import {
   Skeleton,
   StaffShell,
   StatusBadge,
+  WeekScheduleGrid,
   type BadgeTone,
+  type WeekScheduleBlock,
+  type WeekScheduleGridRow,
+  type WeekScheduleLeaveChip,
 } from '@/components';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
@@ -48,6 +51,7 @@ import {
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
+import './DoctorSchedulesPage.css';
 
 const SCHEDULE_STATUS_META: Record<DoctorScheduleStatus, { label: string; tone: BadgeTone }> = {
   DRAFT: { label: 'Nháp', tone: 'neutral' },
@@ -61,6 +65,8 @@ const LEAVE_STATUS_META: Record<DoctorLeaveStatus, { label: string; tone: BadgeT
   REJECTED: { label: 'Từ chối', tone: 'danger' },
   CANCELLED: { label: 'Đã huỷ', tone: 'neutral' },
 };
+
+const WEEKDAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
 function mapScheduleError(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
@@ -99,8 +105,10 @@ export function DoctorSchedulesPage() {
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
-  const branchId = user?.branchId ?? null;
+  const assignedBranchId = user?.branchId ?? null;
   const isAdmin = user?.roles.includes('ADMIN') ?? false;
+  const [selectedBranchId, setSelectedBranchId] = useState('');
+  const branchId = isAdmin && selectedBranchId ? selectedBranchId : assignedBranchId;
   const canManageAll = user?.permissions.includes('doctor.schedule.manage.all') ?? false;
   const canManageSelf =
     (user?.permissions.includes('doctor.schedule.manage.self') ?? false) && Boolean(user?.doctorId);
@@ -112,6 +120,9 @@ export function DoctorSchedulesPage() {
     canManageAll || (canManageSelf && Boolean(doctorId) && doctorId === user?.doctorId);
 
   const [weekStart, setWeekStart] = useState(() => startOfWeekIso(ictToday()));
+  const [filterFrom, setFilterFrom] = useState(() => startOfWeekIso(ictToday()));
+  const [filterTo, setFilterTo] = useState(() => addDaysIso(startOfWeekIso(ictToday()), 6));
+  const [filterError, setFilterError] = useState<string | null>(null);
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>(user?.doctorId ?? '');
   const [editingSchedule, setEditingSchedule] = useState<DoctorSchedule | null>(null);
 
@@ -120,6 +131,9 @@ export function DoctorSchedulesPage() {
   const [applyDate, setApplyDate] = useState(() => ictToday());
   const [roomId, setRoomId] = useState('');
   const [specialtyId, setSpecialtyId] = useState('');
+  const [startTime, setStartTime] = useState('08:00');
+  const [endTime, setEndTime] = useState('12:00');
+  const [changeReason, setChangeReason] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState(() => generateUuid());
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
@@ -144,6 +158,22 @@ export function DoctorSchedulesPage() {
     queryFn: () => catalogApi.listDoctors({ branchId: branchId ?? undefined, pageSize: 100 }),
     enabled: Boolean(branchId),
   });
+
+  const branchesQuery = useQuery({
+    queryKey: ['provider-schedules', 'branches'],
+    queryFn: () => catalogApi.listBranches({ pageSize: 100 }),
+    enabled: Boolean(assignedBranchId),
+  });
+
+  const branchOptions = useMemo(() => {
+    const items = (branchesQuery.data?.items ?? []).filter((b) => b.status === 'ACTIVE');
+    const scoped = isAdmin ? items : items.filter((b) => b.id === assignedBranchId);
+    const options = scoped.map((b) => ({ value: b.id, label: b.name }));
+    if (branchId && !options.some((o) => o.value === branchId)) {
+      options.unshift({ value: branchId, label: branchId });
+    }
+    return options;
+  }, [branchesQuery.data?.items, branchId, isAdmin, assignedBranchId]);
 
   const scopeDoctors = useMemo(() => {
     const all = (doctorsQuery.data?.items ?? []).filter((d) => d.status === 'ACTIVE');
@@ -230,13 +260,26 @@ export function DoctorSchedulesPage() {
     () => new Map((catalogSpecialtiesQuery.data?.items ?? []).map((s) => [s.id, s.name])),
     [catalogSpecialtiesQuery.data?.items],
   );
+  const roomMap = useMemo(
+    () => new Map(rooms.map((r) => [r.roomId, r.roomName])),
+    [rooms],
+  );
 
   // Set sensible defaults when lists load (create mode only)
   useEffect(() => {
     if (!editingSchedule && shifts.length > 0 && !shiftId) {
       setShiftId(shifts[0]!.shiftId);
+      setStartTime((shifts[0]!.startsAtTime ?? '08:00').slice(0, 5));
+      setEndTime((shifts[0]!.endsAtTime ?? '12:00').slice(0, 5));
     }
   }, [editingSchedule, shiftId, shifts]);
+
+  // Đồng bộ ô Từ/Đến ngày theo tuần đang xem khi chuyển tuần bằng nút điều hướng.
+  useEffect(() => {
+    setFilterFrom(weekStart);
+    setFilterTo(addDaysIso(weekStart, 6));
+    setFilterError(null);
+  }, [weekStart]);
 
   useEffect(() => {
     if (!editingSchedule && rooms.length > 0 && !roomId) {
@@ -336,6 +379,7 @@ export function DoctorSchedulesPage() {
     onSuccess: () => {
       setCancelOpen(false);
       setCancelReason('');
+      setChangeReason('');
       setCancelError(null);
       setEditingSchedule(null);
       setFormError(null);
@@ -399,8 +443,11 @@ export function DoctorSchedulesPage() {
         : (activeShifts[0]?.shiftId ?? ''),
     );
     setApplyDate(ictDateOf(schedule.startsAt));
+    setStartTime(formatClockIct(schedule.startsAt));
+    setEndTime(formatClockIct(schedule.endsAt));
     setRoomId(schedule.roomId ?? '');
     setSpecialtyId(schedule.specialtyId ?? '');
+    setChangeReason('');
     setFormError(null);
     setFormSuccess(null);
   };
@@ -409,17 +456,82 @@ export function DoctorSchedulesPage() {
     setEditingSchedule(null);
     setShiftId(activeShifts[0]?.shiftId ?? '');
     setApplyDate(ictToday());
+    setStartTime((activeShifts[0]?.startsAtTime ?? '08:00').slice(0, 5));
+    setEndTime((activeShifts[0]?.endsAtTime ?? '12:00').slice(0, 5));
     setRoomId(rooms[0]?.roomId ?? '');
     setSpecialtyId(doctorSpecialties[0]?.specialtyId ?? '');
+    setChangeReason('');
     setIdempotencyKey(generateUuid());
     setFormError(null);
     setFormSuccess(null);
   };
 
+  const handleShiftChange = (nextShiftId: string) => {
+    setShiftId(nextShiftId);
+    const nextShift = activeShifts.find((s) => s.shiftId === nextShiftId);
+    if (nextShift) {
+      setStartTime(nextShift.startsAtTime.slice(0, 5));
+      setEndTime(nextShift.endsAtTime.slice(0, 5));
+    }
+  };
+
+  const startCreateForDay = (doctorId: string, day: string) => {
+    setEditingSchedule(null);
+    if (isAdmin) setSelectedDoctorId(doctorId);
+    setShiftId(activeShifts[0]?.shiftId ?? '');
+    setStartTime((activeShifts[0]?.startsAtTime ?? '08:00').slice(0, 5));
+    setEndTime((activeShifts[0]?.endsAtTime ?? '12:00').slice(0, 5));
+    setApplyDate(day);
+    setRoomId(rooms[0]?.roomId ?? '');
+    setSpecialtyId('');
+    setChangeReason('');
+    setIdempotencyKey(generateUuid());
+    setFormError(null);
+    setFormSuccess(null);
+    document
+      .getElementById('schedule-form')
+      ?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    document.getElementById('schedule-shift')?.focus();
+  };
+
+  const openCancelSchedule = () => {
+    setCancelReason(changeReason);
+    setCancelError(
+      changeReason.trim().length < 3 ? 'Lý do huỷ là bắt buộc' : null,
+    );
+    setCancelOpen(true);
+  };
+
+  const validateTimes = (): boolean => {
+    if (!startTime || !endTime) {
+      setFormError('Vui lòng nhập giờ bắt đầu và giờ kết thúc.');
+      return false;
+    }
+    if (endTime !== '00:00' && endTime <= startTime) {
+      setFormError('Giờ kết thúc phải sau giờ bắt đầu.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleApplyFilter = () => {
+    if (!filterFrom || !filterTo) {
+      setFilterError('Vui lòng chọn đầy đủ Từ ngày và Đến ngày.');
+      return;
+    }
+    if (filterTo < filterFrom) {
+      setFilterError('Đến ngày phải từ ngày chọn trở đi. Vui lòng chọn lại khoảng ngày.');
+      return;
+    }
+    setFilterError(null);
+    setWeekStart(startOfWeekIso(filterFrom));
+  };
+
   const buildCreatePayload = (status: 'DRAFT' | 'PUBLISHED'): CreateDoctorScheduleRequest => {
     const chosenShift = activeShifts.find((s) => s.shiftId === shiftId) ?? activeShifts[0];
-    const startClock = (chosenShift?.startsAtTime ?? '08:00').slice(0, 5);
-    const endClock = (chosenShift?.endsAtTime ?? '12:00').slice(0, 5);
+    const startClock = (startTime || chosenShift?.startsAtTime || '08:00').slice(0, 5);
+    const endClock = (endTime || chosenShift?.endsAtTime || '12:00').slice(0, 5);
+    const endDay = endClock === '00:00' ? addDaysIso(applyDate, 1) : applyDate;
     return {
       doctorId: effectiveDoctorId,
       branchId: branchId!,
@@ -427,13 +539,14 @@ export function DoctorSchedulesPage() {
       roomId: roomId || undefined,
       shiftId: chosenShift?.shiftId || undefined,
       startsAt: ictDateTimeUtc(applyDate, startClock),
-      endsAt: ictDateTimeUtc(applyDate, endClock),
+      endsAt: ictDateTimeUtc(endDay, endClock),
       status,
     };
   };
 
   const handleSaveDraft = async () => {
     if (!canManageSchedule(effectiveDoctorId) || !branchId) return;
+    if (!validateTimes()) return;
     setFormError(null);
     setFormSuccess(null);
     try {
@@ -449,6 +562,7 @@ export function DoctorSchedulesPage() {
 
   const handleSaveAndPublish = async () => {
     if (!canManageSchedule(effectiveDoctorId) || !branchId) return;
+    if (!validateTimes()) return;
     setFormError(null);
     setFormSuccess(null);
     try {
@@ -464,6 +578,7 @@ export function DoctorSchedulesPage() {
 
   const handleSaveEdit = async () => {
     if (!editingSchedule || !canManageSchedule(editingSchedule.doctorId)) return;
+    if (!validateTimes()) return;
     setFormError(null);
     setFormSuccess(null);
 
@@ -474,23 +589,17 @@ export function DoctorSchedulesPage() {
     if (specialtyId && specialtyId !== (editingSchedule.specialtyId ?? '')) {
       patch.specialtyId = specialtyId;
     }
-    if (shiftId && shiftId !== (editingSchedule.shiftId ?? '')) {
+    const shiftChanged = Boolean(shiftId && shiftId !== (editingSchedule.shiftId ?? ''));
+    const dateChanged = applyDate !== ictDateOf(editingSchedule.startsAt);
+    const startChanged = startTime !== formatClockIct(editingSchedule.startsAt);
+    const endChanged = endTime !== formatClockIct(editingSchedule.endsAt);
+    if (shiftChanged) {
       patch.shiftId = shiftId;
-      const chosenShift = activeShifts.find((s) => s.shiftId === shiftId);
-      if (chosenShift) {
-        patch.startsAt = ictDateTimeUtc(applyDate, chosenShift.startsAtTime.slice(0, 5));
-        patch.endsAt = ictDateTimeUtc(applyDate, chosenShift.endsAtTime.slice(0, 5));
-      }
-    } else if (applyDate !== ictDateOf(editingSchedule.startsAt)) {
-      const chosenShift = activeShifts.find((s) => s.shiftId === shiftId);
-      patch.startsAt = ictDateTimeUtc(
-        applyDate,
-        chosenShift?.startsAtTime.slice(0, 5) ?? formatClockIct(editingSchedule.startsAt),
-      );
-      patch.endsAt = ictDateTimeUtc(
-        applyDate,
-        chosenShift?.endsAtTime.slice(0, 5) ?? formatClockIct(editingSchedule.endsAt),
-      );
+    }
+    if (shiftChanged || dateChanged || startChanged || endChanged) {
+      const endDay = endTime === '00:00' ? addDaysIso(applyDate, 1) : applyDate;
+      patch.startsAt = ictDateTimeUtc(applyDate, startTime);
+      patch.endsAt = ictDateTimeUtc(endDay, endTime);
     }
 
     if (Object.keys(patch).length === 0) {
@@ -537,7 +646,7 @@ export function DoctorSchedulesPage() {
   const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
   const days = useMemo(() => weekDates(weekStart), [weekStart]);
   const schedules = useMemo(
-    () => (schedulesQuery.data?.items ?? []).filter((s) => s.status !== 'CANCELLED'),
+    () => schedulesQuery.data?.items ?? [],
     [schedulesQuery.data?.items],
   );
   const leaves = useMemo(() => leavesQuery.data?.items ?? [], [leavesQuery.data?.items]);
@@ -562,6 +671,59 @@ export function DoctorSchedulesPage() {
     }
     return [];
   }, [branchId, isAdmin, scopeDoctors, selectedDoctorId, user?.doctorId, user?.fullName]);
+
+  const gridColumns = useMemo(
+    () =>
+      days.map((day, index) => ({
+        date: day,
+        label: WEEKDAY_LABELS[index] ?? day,
+        subLabel: formatDateVi(day),
+      })),
+    [days],
+  );
+
+  const gridRows = useMemo<WeekScheduleGridRow[]>(
+    () =>
+      displayedDoctors.map((doc) => {
+        const blocksByDate: Record<string, WeekScheduleBlock[]> = {};
+        const leavesByDate: Record<string, WeekScheduleLeaveChip[]> = {};
+        for (const day of days) {
+          const dayBlocks = schedules.filter(
+            (s) => s.doctorId === doc.id && ictDateOf(s.startsAt) === day,
+          );
+          if (dayBlocks.length > 0) {
+            blocksByDate[day] = dayBlocks.map((sch) => ({
+              id: sch.scheduleId,
+              timeLabel: `${formatClockIct(sch.startsAt)}–${formatClockIct(sch.endsAt)}`,
+              statusLabel: SCHEDULE_STATUS_META[sch.status].label,
+              statusTone: SCHEDULE_STATUS_META[sch.status].tone,
+              roomLabel: sch.roomId
+                ? `Phòng khám: ${roomMap.get(sch.roomId) ?? sch.roomId}`
+                : undefined,
+              specialtyLabel: sch.specialtyId
+                ? `Chuyên khoa: ${specialtyMap.get(sch.specialtyId) ?? sch.specialtyId}`
+                : undefined,
+              cancelled: sch.status === 'CANCELLED',
+            }));
+          }
+          const dayLeaves = leaves.filter((l) => {
+            if (l.doctorId !== doc.id) return false;
+            const startDay = ictDateOf(l.startsAt);
+            const endDay = ictDateOf(l.endsAt);
+            return day >= startDay && day <= endDay;
+          });
+          if (dayLeaves.length > 0) {
+            leavesByDate[day] = dayLeaves.map((l) => ({
+              id: l.leaveId,
+              statusLabel: LEAVE_STATUS_META[l.status].label,
+              statusTone: LEAVE_STATUS_META[l.status].tone,
+            }));
+          }
+        }
+        return { id: doc.id, title: doc.fullName, blocksByDate, leavesByDate };
+      }),
+    [days, displayedDoctors, schedules, leaves, roomMap, specialtyMap],
+  );
 
   if (!branchId) {
     return (
@@ -600,28 +762,44 @@ export function DoctorSchedulesPage() {
         breadcrumbs={[{ label: 'Lịch làm việc & nghỉ phép' }]}
       />
 
-      {/* Thanh điều hướng tuần + chọn bác sĩ (Admin) */}
-      <section className="patient-panel" aria-label="Điều hướng tuần">
-        <div className="reception-section-head">
-          <div className="doctor-schedules-week-nav">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setWeekStart((prev) => addDaysIso(prev, -7))}
-            >
-              Tuần trước
-            </Button>
-            <strong data-testid="week-label">{formatWeekRangeVi(weekStart)}</strong>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setWeekStart((prev) => addDaysIso(prev, 7))}
-            >
-              Tuần sau
-            </Button>
-          </div>
+      {/* Thanh lọc: cơ sở, khoảng ngày, điều hướng tuần (chọn bác sĩ khi là Admin) */}
+      <section className="patient-panel" aria-label="Thanh lọc lịch làm việc">
+        <div className="doctor-schedules-filter__row">
+          <FormField id="schedule-filter-branch" label="Cơ sở">
+            <Select
+              id="schedule-filter-branch"
+              value={branchId ?? ''}
+              onChange={(e) => {
+                setSelectedBranchId(e.target.value);
+                if (isAdmin) setSelectedDoctorId('');
+              }}
+              options={branchOptions}
+            />
+          </FormField>
+
+          <FormField id="schedule-filter-from" label="Từ ngày">
+            <Input
+              id="schedule-filter-from"
+              type="date"
+              value={filterFrom}
+              onChange={(e) => {
+                setFilterFrom(e.target.value);
+                setFilterError(null);
+              }}
+            />
+          </FormField>
+
+          <FormField id="schedule-filter-to" label="Đến ngày">
+            <Input
+              id="schedule-filter-to"
+              type="date"
+              value={filterTo}
+              onChange={(e) => {
+                setFilterTo(e.target.value);
+                setFilterError(null);
+              }}
+            />
+          </FormField>
 
           {isAdmin && (
             <div className="doctor-schedules-doctor-filter">
@@ -638,7 +816,47 @@ export function DoctorSchedulesPage() {
               </FormField>
             </div>
           )}
+
+          <div className="doctor-schedules-filter__actions">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setWeekStart((prev) => addDaysIso(prev, -7))}
+            >
+              Tuần trước
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setWeekStart(startOfWeekIso(ictToday()))}
+            >
+              Tuần này
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setWeekStart((prev) => addDaysIso(prev, 7))}
+            >
+              Tuần sau
+            </Button>
+            <Button type="button" size="sm" onClick={handleApplyFilter}>
+              Áp dụng
+            </Button>
+          </div>
         </div>
+
+        <div className="doctor-schedules-filter__week">
+          <strong data-testid="week-label">{formatWeekRangeVi(weekStart)}</strong>
+        </div>
+
+        {filterError && (
+          <div className="auth-card__alert">
+            <Alert tone="danger">{filterError}</Alert>
+          </div>
+        )}
 
         {schedulesQuery.data && schedulesQuery.data.total > schedulesQuery.data.items.length && (
           <Alert tone="warning">
@@ -649,112 +867,77 @@ export function DoctorSchedulesPage() {
         )}
       </section>
 
-      {/* Lưới lịch tuần */}
-      <section className="patient-panel" aria-label="Lưới lịch tuần">
-        {schedulesQuery.isLoading && <Skeleton height="200px" />}
+      {/* Lưới lịch tuần (trái) + panel phải: biểu mẫu ca và nghỉ phép */}
+      <div className="doctor-schedules-layout">
+        <section className="patient-panel" aria-label="Lưới lịch tuần">
+          {schedulesQuery.isLoading && <Skeleton height="200px" />}
 
-        {schedulesQuery.isError && (
-          <ErrorState
-            title="Không thể tải lịch làm việc"
-            onRetry={() => void schedulesQuery.refetch()}
-          />
-        )}
+          {schedulesQuery.isError && (
+            <ErrorState
+              title="Không thể tải lịch làm việc"
+              onRetry={() => void schedulesQuery.refetch()}
+            />
+          )}
 
-        {schedulesQuery.isSuccess && schedules.length === 0 && (
-          <EmptyState
-            title="Tuần này chưa có lịch"
-            description="Chọn ca làm việc ở khung bên dưới để tạo lịch nháp hoặc phát hành."
-          />
-        )}
+          {schedulesQuery.isSuccess && displayedDoctors.length === 0 && (
+            <EmptyState
+              title="Tuần này chưa có lịch"
+              description="Chưa có bác sĩ nào trong cơ sở này để hiển thị lịch tuần."
+            />
+          )}
 
-        {schedulesQuery.isSuccess && schedules.length > 0 && (
-          <div className="history-table-wrap">
-            <table className="history-table">
-              <thead>
-                <tr>
-                  <th>Bác sĩ</th>
-                  {days.map((day) => (
-                    <th key={day}>{formatDateVi(day)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {displayedDoctors.map((doc) => {
-                  const docSchedules = schedules.filter((s) => s.doctorId === doc.id);
-                  const docLeaves = leaves.filter((l) => l.doctorId === doc.id);
-                  return (
-                    <tr key={doc.id} data-testid={`schedule-row-${doc.id}`}>
-                      <td>
-                        <strong>{doc.fullName}</strong>
-                      </td>
-                      {days.map((day) => {
-                        const cellSchedules = docSchedules.filter(
-                          (s) => ictDateOf(s.startsAt) === day,
-                        );
-                        const cellLeaves = docLeaves.filter((l) => {
-                          const startDay = ictDateOf(l.startsAt);
-                          const endDay = ictDateOf(l.endsAt);
-                          return day >= startDay && day <= endDay;
-                        });
-                        return (
-                          <td key={day} data-testid={`schedule-cell-${doc.id}-${day}`}>
-                            <div className="doctor-schedules-cell">
-                              {cellSchedules.map((sch) => {
-                                const meta = SCHEDULE_STATUS_META[sch.status];
-                                return (
-                                  <button
-                                    key={sch.scheduleId}
-                                    type="button"
-                                    data-testid={`schedule-block-${sch.scheduleId}`}
-                                    className="doctor-schedule-block"
-                                    onClick={() => openEditSchedule(sch)}
-                                  >
-                                    <span className="doctor-schedule-block__time">
-                                      {formatClockIct(sch.startsAt)}–{formatClockIct(sch.endsAt)}
-                                    </span>
-                                    <StatusBadge label={meta.label} tone={meta.tone} />
-                                  </button>
-                                );
-                              })}
-                              {cellLeaves.map((leave: DoctorLeave) => {
-                                const meta = LEAVE_STATUS_META[leave.status];
-                                return (
-                                  <div key={leave.leaveId} className="doctor-schedule-leave-pill">
-                                    <StatusBadge label={meta.label} tone={meta.tone} />
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+          {schedulesQuery.isSuccess && displayedDoctors.length > 0 && (
+            <>
+              {schedules.length === 0 && (
+                <p className="doctor-schedules-empty-note">
+                  <strong>Tuần này chưa có lịch</strong>{' '}
+                  <span>Bấm “+ Thêm ca” ở ngày muốn tạo để đăng ký ca làm việc đầu tiên.</span>
+                </p>
+              )}
+              <WeekScheduleGrid
+                ariaLabel="Lưới lịch tuần"
+                firstColumnLabel="Bác sĩ"
+                columns={gridColumns}
+                rows={gridRows}
+                addLabel="+ Thêm ca"
+                canAdd={(row) => canManageSchedule(row.id)}
+                onAdd={(rowId, date) => startCreateForDay(rowId, date)}
+                onSelectBlock={(blockId) => {
+                  const schedule = schedules.find((s) => s.scheduleId === blockId);
+                  if (schedule) openEditSchedule(schedule);
+                }}
+                rowTestId={(row) => `schedule-row-${row.id}`}
+                cellTestId={(row, date) => `schedule-cell-${row.id}-${date}`}
+                blockTestId={(block) => `schedule-block-${block.id}`}
+                addTestId={(row, date) => `schedule-add-${row.id}-${date}`}
+              />
+            </>
+          )}
+        </section>
 
-      <div className="appointments-split">
+      <aside className="doctor-schedules-side">
         {/* Form tạo / sửa ca làm việc */}
         {canManageSchedule(editingSchedule?.doctorId ?? effectiveDoctorId) && (
           <section
             className="patient-panel"
             data-testid="schedule-form"
-            aria-label="Biểu mẫu ca làm việc"
+            aria-label="Biểu mẫu ca / lịch"
           >
             <div className="reception-section-head">
-              <h2 className="patient-panel__title">
-                {editingSchedule ? 'Chỉnh sửa ca làm việc' : 'Đăng ký / Tạo ca làm việc'}
-              </h2>
+              <h2 className="patient-panel__title">Biểu mẫu ca / lịch</h2>
               {editingSchedule && (
                 <Button type="button" size="sm" variant="ghost" onClick={resetToCreateMode}>
                   + Tạo ca mới
                 </Button>
               )}
             </div>
+
+            {editingSchedule && (
+              <p className="patient-panel__meta">
+                Đang chỉnh sửa ca ngày {formatDateVi(applyDate)} ·{' '}
+                {SCHEDULE_STATUS_META[editingSchedule.status].label}
+              </p>
+            )}
 
             {editingSchedule?.status === 'PUBLISHED' && (
               <div className="auth-card__alert">
@@ -782,7 +965,7 @@ export function DoctorSchedulesPage() {
                 <Select
                   id="schedule-shift"
                   value={shiftId}
-                  onChange={(e) => setShiftId(e.target.value)}
+                  onChange={(e) => handleShiftChange(e.target.value)}
                   options={activeShifts.map((s) => ({
                     value: s.shiftId,
                     label: `${s.shiftName} ${s.startsAtTime.slice(0, 5)}–${s.endsAtTime.slice(0, 5)}`,
@@ -798,6 +981,25 @@ export function DoctorSchedulesPage() {
                   onChange={(e) => setApplyDate(e.target.value)}
                 />
               </FormField>
+
+              <div className="doctor-schedules-times">
+                <FormField id="schedule-start-time" label="Bắt đầu">
+                  <Input
+                    id="schedule-start-time"
+                    type="time"
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                  />
+                </FormField>
+                <FormField id="schedule-end-time" label="Kết thúc">
+                  <Input
+                    id="schedule-end-time"
+                    type="time"
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                  />
+                </FormField>
+              </div>
 
               <FormField id="schedule-room" label="Phòng khám">
                 <Select
@@ -820,6 +1022,19 @@ export function DoctorSchedulesPage() {
                 />
               </FormField>
 
+              <FormField
+                id="schedule-change-reason"
+                label="Lý do thay đổi/hủy"
+                hint="Bắt buộc khi huỷ lịch (tối thiểu 3 ký tự) — sẽ được điền sẵn vào popup huỷ."
+              >
+                <Input
+                  id="schedule-change-reason"
+                  placeholder="Nhập lý do thay đổi hoặc huỷ ca làm việc..."
+                  value={changeReason}
+                  onChange={(e) => setChangeReason(e.target.value)}
+                />
+              </FormField>
+
               <div className="reception-verify-actions">
                 {!editingSchedule ? (
                   <>
@@ -838,7 +1053,7 @@ export function DoctorSchedulesPage() {
                       }
                       onClick={() => void handleSaveAndPublish()}
                     >
-                      Lưu & phát hành
+                      Publish
                     </Button>
                   </>
                 ) : (
@@ -857,18 +1072,10 @@ export function DoctorSchedulesPage() {
                         disabled={publishScheduleMutation.isPending}
                         onClick={() => publishScheduleMutation.mutate(editingSchedule)}
                       >
-                        Phát hành
+                        Publish
                       </Button>
                     )}
-                    <Button
-                      type="button"
-                      variant="danger"
-                      onClick={() => {
-                        setCancelReason('');
-                        setCancelError('Lý do huỷ là bắt buộc');
-                        setCancelOpen(true);
-                      }}
-                    >
+                    <Button type="button" variant="danger" onClick={openCancelSchedule}>
                       Huỷ lịch
                     </Button>
                   </>
@@ -880,7 +1087,7 @@ export function DoctorSchedulesPage() {
 
         {/* Quản lý nghỉ phép */}
         <section className="patient-panel" aria-label="Nghỉ phép của bác sĩ">
-          <h2 className="patient-panel__title">Đơn nghỉ phép</h2>
+          <h2 className="patient-panel__title">Nghỉ phép / xung đột</h2>
 
           {leaveFeedback && (
             <div className="auth-card__alert">
@@ -921,6 +1128,8 @@ export function DoctorSchedulesPage() {
               </div>
             </form>
           )}
+
+          <h3 className="doctor-schedules-leave-list-title">Đơn nghỉ phép hiện tại</h3>
 
           <div className="doctor-leaves-list">
             {leaves.length === 0 ? (
@@ -975,6 +1184,7 @@ export function DoctorSchedulesPage() {
             )}
           </div>
         </section>
+      </aside>
       </div>
 
       {/* Modal xác nhận huỷ ca làm việc */}

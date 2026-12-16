@@ -1,0 +1,61 @@
+/* Layout riêng trang D01 (lưới tuần dùng WeekScheduleGrid dùng chung). */
+
+.doctor-schedules-filter__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+
+.doctor-schedules-filter__row .ui-field {
+  min-width: 170px;
+}
+
+.doctor-schedules-filter__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  padding-bottom: var(--space-1);
+}
+
+.doctor-schedules-filter__week {
+  margin-top: var(--space-3);
+}
+
+.doctor-schedules-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (min-width: 1100px) {
+  .doctor-schedules-layout {
+    grid-template-columns: minmax(0, 1fr) 380px;
+  }
+}
+
+.doctor-schedules-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.doctor-schedules-empty-note {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.doctor-schedules-times {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}
+
+.doctor-schedules-leave-list-title {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--text-base);
+  color: var(--color-navy);
+}

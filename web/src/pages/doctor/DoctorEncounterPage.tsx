@@ -14,6 +14,7 @@ import {
   Alert,
   Button,
   EmptyState,
+  EncounterSectionCard,
   ErrorState,
   FormField,
   Input,
@@ -31,8 +32,60 @@ import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
+import './DoctorEncounterPage.css';
 
 type WorkspaceTab = 'summary' | 'symptoms' | 'findings' | 'diagnoses' | 'notes';
+type WorkspaceFilter = 'all' | WorkspaceTab;
+
+const WORKSPACE_CHIPS: { id: WorkspaceFilter; label: string; sectionId?: string }[] = [
+  { id: 'all', label: 'Tất cả' },
+  { id: 'summary', label: 'Lý do đến khám', sectionId: 'enc-section-summary' },
+  { id: 'symptoms', label: 'Triệu chứng', sectionId: 'enc-section-symptoms' },
+  { id: 'findings', label: 'Khám lâm sàng (Findings)', sectionId: 'enc-section-findings' },
+  { id: 'diagnoses', label: 'Chẩn đoán (Diagnosis)', sectionId: 'enc-section-diagnoses' },
+  { id: 'notes', label: 'Ghi chú (Notes)', sectionId: 'enc-section-notes' },
+];
+
+interface VitalSignParts {
+  pulse: string;
+  bloodPressure: string;
+  temperature: string;
+  spo2: string;
+  remainder: string;
+}
+
+/** Split the free-text `vitalSigns` contract field into the four vital cells. */
+function parseVitalSigns(text: string): VitalSignParts {
+  let rest = text;
+  const extract = (pattern: RegExp): string => {
+    const match = rest.match(pattern);
+    if (!match?.[1]) return '';
+    rest = rest.replace(match[0], ' ');
+    return match[1].trim();
+  };
+  const bloodPressure = extract(/(?:HA|Huyết áp)\s*:?\s*(\d{2,3}\s*\/\s*\d{2,3})(?:\s*mmHg)?/i);
+  const pulse = extract(/Mạch\s*:?\s*(\d{2,3}(?:\s*-\s*\d{2,3})?)(?:\s*l\/p)?/i);
+  const temperature = extract(/Nhiệt độ\s*:?\s*(\d{2}(?:[.,]\d)?)(?:\s*°?C)?/i);
+  const spo2 = extract(/SpO2\s*:?\s*(\d{2,3})(?:\s*%)?/i);
+  return {
+    pulse,
+    bloodPressure,
+    temperature,
+    spo2,
+    remainder: rest.replace(/[,;]+/g, ' ').replace(/\s+/g, ' ').trim(),
+  };
+}
+
+/** Recompose the four vital cells back into the free-text contract field. */
+function composeVitalSigns(parts: VitalSignParts): string {
+  const segments: string[] = [];
+  if (parts.bloodPressure.trim()) segments.push(`HA ${parts.bloodPressure.trim()} mmHg`);
+  if (parts.pulse.trim()) segments.push(`Mạch ${parts.pulse.trim()} l/p`);
+  if (parts.temperature.trim()) segments.push(`Nhiệt độ ${parts.temperature.trim()}°C`);
+  if (parts.spo2.trim()) segments.push(`SpO2 ${parts.spo2.trim()}%`);
+  if (parts.remainder.trim()) segments.push(parts.remainder.trim());
+  return segments.join(', ');
+}
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/);
@@ -69,7 +122,7 @@ export function DoctorEncounterPage() {
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('symptoms');
+  const [activeFilter, setActiveFilter] = useState<WorkspaceFilter>('all');
   const [saveLabel, setSaveLabel] = useState('Đã lưu');
   const [isDirty, setIsDirty] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -89,7 +142,11 @@ export function DoctorEncounterPage() {
   const [editingFindingId, setEditingFindingId] = useState<string | null>(null);
   const [findingArea, setFindingArea] = useState('');
   const [findingSummary, setFindingSummary] = useState('');
-  const [vitalSigns, setVitalSigns] = useState('');
+  const [vitalPulse, setVitalPulse] = useState('');
+  const [vitalBloodPressure, setVitalBloodPressure] = useState('');
+  const [vitalTemperature, setVitalTemperature] = useState('');
+  const [vitalSpo2, setVitalSpo2] = useState('');
+  const [vitalRemainder, setVitalRemainder] = useState('');
 
   // Diagnosis form
   const [editingDiagnosisId, setEditingDiagnosisId] = useState<string | null>(null);
@@ -197,6 +254,18 @@ export function DoctorEncounterPage() {
     setFormError(null);
   };
 
+  const applyVitalParts = (parts: VitalSignParts) => {
+    setVitalPulse(parts.pulse);
+    setVitalBloodPressure(parts.bloodPressure);
+    setVitalTemperature(parts.temperature);
+    setVitalSpo2(parts.spo2);
+    setVitalRemainder(parts.remainder);
+  };
+
+  const clearVitalParts = () => {
+    applyVitalParts({ pulse: '', bloodPressure: '', temperature: '', spo2: '', remainder: '' });
+  };
+
   const createEncounterMutation = useMutation({
     mutationFn: (patientId: string) =>
       clinicalApi.createEncounter(
@@ -263,7 +332,14 @@ export function DoctorEncounterPage() {
       const payload = {
         findingArea: findingArea.trim(),
         findingSummary: findingSummary.trim(),
-        vitalSigns: vitalSigns.trim() || undefined,
+        vitalSigns:
+          composeVitalSigns({
+            pulse: vitalPulse,
+            bloodPressure: vitalBloodPressure,
+            temperature: vitalTemperature,
+            spo2: vitalSpo2,
+            remainder: vitalRemainder,
+          }) || undefined,
       };
       if (editingFindingId) {
         return clinicalApi.updateEncounterFinding(activeEncounterId, editingFindingId, payload);
@@ -274,7 +350,7 @@ export function DoctorEncounterPage() {
       setEditingFindingId(null);
       setFindingArea('');
       setFindingSummary('');
-      setVitalSigns('');
+      clearVitalParts();
       markSaved();
       void queryClient.invalidateQueries({
         queryKey: ['clinical', 'encounter-findings', activeEncounterId],
@@ -339,13 +415,96 @@ export function DoctorEncounterPage() {
     },
   });
 
-  const handleSummarySubmit = (e: FormEvent) => {
-    e.preventDefault();
+  const submitSummary = (): boolean => {
     if (!summaryText.trim() && !chiefComplaint.trim()) {
       setFormError('Vui lòng nhập lý do khám hoặc tóm tắt lần khám.');
-      return;
+      return false;
     }
     updateSummaryMutation.mutate();
+    return true;
+  };
+
+  const handleSummarySubmit = (e: FormEvent) => {
+    e.preventDefault();
+    submitSummary();
+  };
+
+  // Footer "Lưu nháp": persist the encounter-level draft (chief complaint + summary).
+  const handleSaveDraft = () => {
+    submitSummary();
+  };
+
+  // Footer "Lưu thông tin khám": save every section that currently has content,
+  // in order, reusing the same per-section mutations/validation as the forms.
+  const handleSaveAll = async () => {
+    setFormError(null);
+    try {
+      if (chiefComplaint.trim() || summaryText.trim()) {
+        await updateSummaryMutation.mutateAsync();
+      }
+      if (editingSymptomId || symptomName.trim()) {
+        if (!symptomName.trim()) {
+          setFormError('Tên triệu chứng là bắt buộc.');
+          return;
+        }
+        await saveSymptomMutation.mutateAsync();
+      }
+      if (editingFindingId || findingArea.trim() || findingSummary.trim()) {
+        if (!findingArea.trim() || !findingSummary.trim()) {
+          setFormError('Vùng khám và kết quả khám lâm sàng là bắt buộc.');
+          return;
+        }
+        await saveFindingMutation.mutateAsync();
+      }
+      if (editingDiagnosisId || diagnosisName.trim()) {
+        if (!diagnosisName.trim()) {
+          setFormError('Tên chẩn đoán là bắt buộc.');
+          return;
+        }
+        await saveDiagnosisMutation.mutateAsync();
+      }
+      if (editingNoteId || noteContent.trim()) {
+        if (!noteContent.trim()) {
+          setFormError('Nội dung ghi chú không được để trống.');
+          return;
+        }
+        await saveNoteMutation.mutateAsync();
+      }
+    } catch {
+      // Each mutation's onError already surfaces its message via formError.
+    }
+  };
+
+  const selectFilter = (filter: WorkspaceFilter, sectionId?: string) => {
+    setActiveFilter(filter);
+    setFormError(null);
+    if (!sectionId) return;
+    requestAnimationFrame(() => {
+      const target = document.getElementById(sectionId);
+      if (typeof target?.scrollIntoView === 'function') {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  };
+
+  const startNewSymptom = () => {
+    if (editingSymptomId) {
+      setEditingSymptomId(null);
+      setSymptomName('');
+      setSymptomDuration('');
+      setSymptomDesc('');
+    }
+    document.getElementById('symptom-name')?.focus();
+  };
+
+  const startNewFinding = () => {
+    if (editingFindingId) {
+      setEditingFindingId(null);
+      setFindingArea('');
+      setFindingSummary('');
+      clearVitalParts();
+    }
+    document.getElementById('finding-area')?.focus();
   };
 
   const handleSymptomSubmit = (e: FormEvent) => {
@@ -397,7 +556,7 @@ export function DoctorEncounterPage() {
     setEditingFindingId(item.findingId);
     setFindingArea(item.findingArea);
     setFindingSummary(item.findingSummary);
-    setVitalSigns(item.vitalSigns ?? '');
+    applyVitalParts(parseVitalSigns(item.vitalSigns ?? ''));
     markDirty();
   };
 
@@ -423,6 +582,14 @@ export function DoctorEncounterPage() {
   };
 
   const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
+  const showAllSections = activeFilter === 'all';
+  const isSectionVisible = (tab: WorkspaceTab) => showAllSections || activeFilter === tab;
+  const isAnySavePending =
+    updateSummaryMutation.isPending ||
+    saveSymptomMutation.isPending ||
+    saveFindingMutation.isPending ||
+    saveDiagnosisMutation.isPending ||
+    saveNoteMutation.isPending;
   const patient = patientQuery.data?.data;
   const displayPatientName = patient?.fullName ?? encounter?.patientName ?? 'Bệnh nhân';
 
@@ -512,7 +679,7 @@ export function DoctorEncounterPage() {
           </section>
 
           {/* 2-pane clinical workspace */}
-          <div className="appointments-split">
+          <div className="appointments-split doctor-encounter-layout">
             {/* Left Pane: Ngữ cảnh bệnh nhân */}
             <aside className="patient-panel" aria-label="Ngữ cảnh bệnh nhân">
               <h3 className="patient-panel__title">Ngữ cảnh bệnh nhân</h3>
@@ -557,28 +724,20 @@ export function DoctorEncounterPage() {
                 />
               </div>
 
-              <div className="profile-tabs" role="tablist" aria-label="Tabs thông tin chuyên môn">
-                {(
-                  [
-                    { id: 'summary', label: 'Tóm tắt' },
-                    { id: 'symptoms', label: 'Triệu chứng' },
-                    { id: 'findings', label: 'Khám lâm sàng' },
-                    { id: 'diagnoses', label: 'Chẩn đoán' },
-                    { id: 'notes', label: 'Ghi chú' },
-                  ] as const
-                ).map((tab) => (
+              <div
+                className="doctor-encounter-chips"
+                role="group"
+                aria-label="Lọc phần thông tin chuyên môn"
+              >
+                {WORKSPACE_CHIPS.map((chip) => (
                   <button
-                    key={tab.id}
+                    key={chip.id}
                     type="button"
-                    role="tab"
-                    aria-selected={activeTab === tab.id}
-                    className={`profile-tab ${activeTab === tab.id ? 'profile-tab--active' : ''}`}
-                    onClick={() => {
-                      setActiveTab(tab.id);
-                      setFormError(null);
-                    }}
+                    aria-pressed={activeFilter === chip.id}
+                    className={`doctor-encounter-chip ${activeFilter === chip.id ? 'doctor-encounter-chip--active' : ''}`.trim()}
+                    onClick={() => selectFilter(chip.id, chip.sectionId)}
                   >
-                    {tab.label}
+                    {chip.label}
                   </button>
                 ))}
               </div>
@@ -589,47 +748,84 @@ export function DoctorEncounterPage() {
                 </div>
               )}
 
-              {/* Tab 1: Tóm tắt */}
-              {activeTab === 'summary' && (
-                <form className="reception-walkin-form" onSubmit={handleSummarySubmit}>
-                  <FormField id="enc-chief-complaint" label="Lý do khám chính">
-                    <Input
-                      id="enc-chief-complaint"
-                      value={chiefComplaint}
-                      onChange={(e) => {
-                        setChiefComplaint(e.target.value);
-                        markDirty();
-                      }}
-                      placeholder="Nhập lý do đến khám..."
-                    />
-                  </FormField>
-                  <FormField id="enc-summary" label="Tóm tắt diễn tiến & kết luận">
-                    <textarea
-                      id="enc-summary"
-                      className="ui-input doctor-encounter-textarea"
-                      rows={4}
-                      value={summaryText}
-                      onChange={(e) => {
-                        setSummaryText(e.target.value);
-                        markDirty();
-                      }}
-                      placeholder="Tóm tắt tình trạng lâm sàng và hướng xử trí..."
-                    />
-                  </FormField>
-                  <div className="reception-verify-actions">
-                    <Button type="submit" disabled={updateSummaryMutation.isPending}>
-                      Lưu nội dung
-                    </Button>
-                  </div>
-                </form>
+              <div className="doctor-encounter-stack">
+              {/* Section: Lý do đến khám */}
+              {isSectionVisible('summary') && (
+                <EncounterSectionCard id="enc-section-summary" title="Lý do đến khám">
+                  <form className="reception-walkin-form" onSubmit={handleSummarySubmit}>
+                    <FormField id="enc-chief-complaint" label="Lý do đến khám">
+                      <Input
+                        id="enc-chief-complaint"
+                        value={chiefComplaint}
+                        onChange={(e) => {
+                          setChiefComplaint(e.target.value);
+                          markDirty();
+                        }}
+                        placeholder="Nhập lý do đến khám..."
+                      />
+                    </FormField>
+                    <FormField id="enc-summary" label="Tóm tắt lâm sàng">
+                      <textarea
+                        id="enc-summary"
+                        className="ui-input doctor-encounter-textarea"
+                        rows={4}
+                        value={summaryText}
+                        onChange={(e) => {
+                          setSummaryText(e.target.value);
+                          markDirty();
+                        }}
+                        placeholder="Tóm tắt tình trạng lâm sàng và hướng xử trí..."
+                      />
+                    </FormField>
+                    <div className="reception-verify-actions">
+                      <Button type="submit" disabled={updateSummaryMutation.isPending}>
+                        Lưu tóm tắt
+                      </Button>
+                    </div>
+                  </form>
+                </EncounterSectionCard>
               )}
 
-              {/* Tab 2: Triệu chứng */}
-              {activeTab === 'symptoms' && (
-                <div className="doctor-encounter-tab-stack">
+              {/* Section: Triệu chứng */}
+              {isSectionVisible('symptoms') && (
+                <EncounterSectionCard
+                  id="enc-section-symptoms"
+                  title="Triệu chứng (Symptoms)"
+                  action={
+                    <Button type="button" variant="outline" size="sm" onClick={startNewSymptom}>
+                      + Thêm triệu chứng
+                    </Button>
+                  }
+                  isListLoading={symptomsQuery.isLoading}
+                  hasListError={symptomsQuery.isError}
+                  listErrorText="Không thể tải danh sách triệu chứng."
+                  onListRetry={() => void symptomsQuery.refetch()}
+                  isListEmpty={(symptomsQuery.data ?? []).length === 0}
+                  emptyText="Chưa có triệu chứng nào."
+                  listLabel="Danh sách triệu chứng"
+                  listChildren={(symptomsQuery.data ?? []).map((item) => (
+                    <div key={item.symptomId} className="reception-availability-card">
+                      <div className="reception-availability-card__top">
+                        <strong>{item.symptomName}</strong>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => editSymptom(item)}
+                        >
+                          Sửa
+                        </Button>
+                      </div>
+                      <p className="public-card__meta">
+                        {item.durationText ?? 'Chưa rõ thời gian'} · {item.severity ?? 'MODERATE'}
+                      </p>
+                      {item.description && <p className="public-card__meta">{item.description}</p>}
+                    </div>
+                  ))}
+                >
                   <form className="reception-walkin-form" onSubmit={handleSymptomSubmit}>
                     <div className="doctor-encounter-row-2">
-                      <FormField id="symptom-name" label="Triệu chứng">
+                      <FormField id="symptom-name" label="Tên triệu chứng">
                         <Input
                           id="symptom-name"
                           value={symptomName}
@@ -637,10 +833,10 @@ export function DoctorEncounterPage() {
                             setSymptomName(e.target.value);
                             markDirty();
                           }}
-                          placeholder="Ví dụ: Đau đầu, sốt nhẹ..."
+                          placeholder="Nhập tên triệu chứng..."
                         />
                       </FormField>
-                      <FormField id="symptom-duration" label="Thời gian xuất hiện">
+                      <FormField id="symptom-duration" label="Thời gian">
                         <Input
                           id="symptom-duration"
                           value={symptomDuration}
@@ -648,7 +844,7 @@ export function DoctorEncounterPage() {
                             setSymptomDuration(e.target.value);
                             markDirty();
                           }}
-                          placeholder="Ví dụ: Khoảng 2 ngày"
+                          placeholder="Nhập thời gian xuất hiện..."
                         />
                       </FormField>
                     </div>
@@ -669,7 +865,7 @@ export function DoctorEncounterPage() {
                         ]}
                       />
                     </FormField>
-                    <FormField id="symptom-detail" label="Mô tả chi tiết">
+                    <FormField id="symptom-detail" label="Mô tả">
                       <textarea
                         id="symptom-detail"
                         className="ui-input doctor-encounter-textarea"
@@ -702,60 +898,103 @@ export function DoctorEncounterPage() {
                       </Button>
                     </div>
                   </form>
-
-                  <div className="doctor-leaves-list" aria-label="Danh sách triệu chứng">
-                    {(symptomsQuery.data ?? []).map((item) => (
-                      <div key={item.symptomId} className="reception-availability-card">
-                        <div className="reception-availability-card__top">
-                          <strong>{item.symptomName}</strong>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => editSymptom(item)}
-                          >
-                            Sửa
-                          </Button>
-                        </div>
-                        <p className="public-card__meta">
-                          {item.durationText ?? 'Chưa rõ thời gian'} · {item.severity ?? 'MODERATE'}
-                        </p>
-                        {item.description && <p className="public-card__meta">{item.description}</p>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                </EncounterSectionCard>
               )}
 
-              {/* Tab 3: Khám lâm sàng */}
-              {activeTab === 'findings' && (
-                <div className="doctor-encounter-tab-stack">
+              {/* Section: Khám lâm sàng */}
+              {isSectionVisible('findings') && (
+                <EncounterSectionCard
+                  id="enc-section-findings"
+                  title="Khám lâm sàng (Findings)"
+                  action={
+                    <Button type="button" variant="outline" size="sm" onClick={startNewFinding}>
+                      + Thêm kết quả khám
+                    </Button>
+                  }
+                  isListLoading={findingsQuery.isLoading}
+                  hasListError={findingsQuery.isError}
+                  listErrorText="Không thể tải danh sách khám lâm sàng."
+                  onListRetry={() => void findingsQuery.refetch()}
+                  isListEmpty={(findingsQuery.data ?? []).length === 0}
+                  emptyText="Chưa có kết quả khám nào."
+                  listLabel="Danh sách khám lâm sàng"
+                  listChildren={(findingsQuery.data ?? []).map((item) => (
+                    <div key={item.findingId} className="reception-availability-card">
+                      <div className="reception-availability-card__top">
+                        <strong>{item.findingArea}</strong>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => editFinding(item)}
+                        >
+                          Sửa
+                        </Button>
+                      </div>
+                      {item.vitalSigns && <p className="public-card__meta">{item.vitalSigns}</p>}
+                      <p className="public-card__meta">{item.findingSummary}</p>
+                    </div>
+                  ))}
+                >
                   <form className="reception-walkin-form" onSubmit={handleFindingSubmit}>
-                    <div className="doctor-encounter-row-2">
-                      <FormField id="finding-area" label="Cơ quan / Vùng khám">
+                    <FormField id="finding-area" label="Cơ quan / Vùng khám">
+                      <Input
+                        id="finding-area"
+                        value={findingArea}
+                        onChange={(e) => {
+                          setFindingArea(e.target.value);
+                          markDirty();
+                        }}
+                        placeholder="Nhập cơ quan hoặc vùng khám..."
+                      />
+                    </FormField>
+                    <div className="doctor-encounter-vitals">
+                      <FormField id="finding-pulse" label="Mạch">
                         <Input
-                          id="finding-area"
-                          value={findingArea}
+                          id="finding-pulse"
+                          value={vitalPulse}
                           onChange={(e) => {
-                            setFindingArea(e.target.value);
+                            setVitalPulse(e.target.value);
                             markDirty();
                           }}
-                          placeholder="Ví dụ: Tim mạch, Hô hấp..."
+                          placeholder="Nhập"
                         />
                       </FormField>
-                      <FormField id="finding-vitals" label="Sinh hiệu">
+                      <FormField id="finding-blood-pressure" label="Huyết áp">
                         <Input
-                          id="finding-vitals"
-                          value={vitalSigns}
+                          id="finding-blood-pressure"
+                          value={vitalBloodPressure}
                           onChange={(e) => {
-                            setVitalSigns(e.target.value);
+                            setVitalBloodPressure(e.target.value);
                             markDirty();
                           }}
-                          placeholder="Ví dụ: HA 120/80 mmHg, Mạch 76 l/p"
+                          placeholder="Nhập"
+                        />
+                      </FormField>
+                      <FormField id="finding-temperature" label="Nhiệt độ">
+                        <Input
+                          id="finding-temperature"
+                          value={vitalTemperature}
+                          onChange={(e) => {
+                            setVitalTemperature(e.target.value);
+                            markDirty();
+                          }}
+                          placeholder="Nhập"
+                        />
+                      </FormField>
+                      <FormField id="finding-spo2" label="SpO2">
+                        <Input
+                          id="finding-spo2"
+                          value={vitalSpo2}
+                          onChange={(e) => {
+                            setVitalSpo2(e.target.value);
+                            markDirty();
+                          }}
+                          placeholder="Nhập"
                         />
                       </FormField>
                     </div>
-                    <FormField id="finding-summary" label="Kết quả khám lâm sàng">
+                    <FormField id="finding-summary" label="Kết quả khám thực thể">
                       <textarea
                         id="finding-summary"
                         className="ui-input doctor-encounter-textarea"
@@ -777,7 +1016,7 @@ export function DoctorEncounterPage() {
                             setEditingFindingId(null);
                             setFindingArea('');
                             setFindingSummary('');
-                            setVitalSigns('');
+                            clearVitalParts();
                           }}
                         >
                           Hủy sửa
@@ -788,203 +1027,226 @@ export function DoctorEncounterPage() {
                       </Button>
                     </div>
                   </form>
-
-                  <div className="doctor-leaves-list" aria-label="Danh sách khám lâm sàng">
-                    {(findingsQuery.data ?? []).map((item) => (
-                      <div key={item.findingId} className="reception-availability-card">
-                        <div className="reception-availability-card__top">
-                          <strong>{item.findingArea}</strong>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => editFinding(item)}
-                          >
-                            Sửa
-                          </Button>
-                        </div>
-                        {item.vitalSigns && <p className="public-card__meta">{item.vitalSigns}</p>}
-                        <p className="public-card__meta">{item.findingSummary}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                </EncounterSectionCard>
               )}
 
-              {/* Tab 4: Chẩn đoán */}
-              {activeTab === 'diagnoses' && (
-                <div className="doctor-encounter-tab-stack">
-                  <form className="reception-walkin-form" onSubmit={handleDiagnosisSubmit}>
-                    <div className="doctor-encounter-row-2">
-                      <FormField id="diag-code" label="Mã ICD-10">
-                        <Input
-                          id="diag-code"
-                          value={diagnosisCode}
-                          onChange={(e) => {
-                            setDiagnosisCode(e.target.value);
-                            markDirty();
-                          }}
-                          placeholder="Ví dụ: J00, I10..."
-                        />
-                      </FormField>
-                      <FormField id="diag-kind" label="Loại chẩn đoán">
-                        <Select
-                          id="diag-kind"
-                          value={diagnosisKind}
-                          onChange={(e) => {
-                            setDiagnosisKind(e.target.value as 'PRIMARY' | 'SECONDARY');
-                            markDirty();
-                          }}
-                          options={[
-                            { value: 'PRIMARY', label: 'Chẩn đoán chính' },
-                            { value: 'SECONDARY', label: 'Chẩn đoán phụ' },
-                          ]}
-                        />
-                      </FormField>
-                    </div>
-                    <FormField id="diag-name" label="Tên chẩn đoán">
-                      <Input
-                        id="diag-name"
-                        value={diagnosisName}
-                        onChange={(e) => {
-                          setDiagnosisName(e.target.value);
-                          markDirty();
-                        }}
-                        placeholder="Ví dụ: Viêm mũi họng cấp"
-                      />
-                    </FormField>
-                    <FormField id="diag-notes" label="Ghi chú chẩn đoán">
-                      <Input
-                        id="diag-notes"
-                        value={diagnosisNotes}
-                        onChange={(e) => {
-                          setDiagnosisNotes(e.target.value);
-                          markDirty();
-                        }}
-                        placeholder="Nhập ghi chú phân biệt hoặc theo dõi..."
-                      />
-                    </FormField>
-                    <div className="reception-verify-actions">
-                      {editingDiagnosisId && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => {
-                            setEditingDiagnosisId(null);
-                            setDiagnosisCode('');
-                            setDiagnosisName('');
-                            setDiagnosisNotes('');
-                          }}
-                        >
-                          Hủy sửa
-                        </Button>
-                      )}
-                      <Button type="submit" disabled={saveDiagnosisMutation.isPending}>
-                        {editingDiagnosisId ? 'Cập nhật chẩn đoán' : 'Lưu chẩn đoán'}
-                      </Button>
-                    </div>
-                  </form>
+              {/* Section: Chẩn đoán và ghi chú */}
+              {(isSectionVisible('diagnoses') || isSectionVisible('notes')) && (
+                <section
+                  id="enc-section-diagnoses"
+                  className="doctor-encounter-section"
+                  aria-label="Chẩn đoán và ghi chú"
+                >
+                  <h4 className="doctor-encounter-section__title">Chẩn đoán và ghi chú</h4>
+                  <div className="doctor-encounter-group-body">
+                    {isSectionVisible('diagnoses') && (
+                      <EncounterSectionCard
+                        isListLoading={diagnosesQuery.isLoading}
+                        hasListError={diagnosesQuery.isError}
+                        listErrorText="Không thể tải danh sách chẩn đoán."
+                        onListRetry={() => void diagnosesQuery.refetch()}
+                        isListEmpty={(diagnosesQuery.data ?? []).length === 0}
+                        emptyText="Chưa có chẩn đoán nào."
+                        listLabel="Danh sách chẩn đoán"
+                        listChildren={(diagnosesQuery.data ?? []).map((item) => (
+                          <div key={item.diagnosisId} className="reception-availability-card">
+                            <div className="reception-availability-card__top">
+                              <strong>
+                                {item.diagnosisCode ? `[${item.diagnosisCode}] ` : ''}
+                                {item.diagnosisName}
+                              </strong>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => editDiagnosis(item)}
+                              >
+                                Sửa
+                              </Button>
+                            </div>
+                            <p className="public-card__meta">
+                              {item.diagnosisKind === 'PRIMARY' ? 'Chẩn đoán chính' : 'Chẩn đoán phụ'}
+                              {item.notes ? ` · ${item.notes}` : ''}
+                            </p>
+                          </div>
+                        ))}
+                      >
+                        <form className="reception-walkin-form" onSubmit={handleDiagnosisSubmit}>
+                          <div className="doctor-encounter-row-2">
+                            <FormField id="diag-code" label="Mã ICD-10">
+                              <Input
+                                id="diag-code"
+                                value={diagnosisCode}
+                                onChange={(e) => {
+                                  setDiagnosisCode(e.target.value);
+                                  markDirty();
+                                }}
+                                placeholder="Nhập mã ICD-10..."
+                              />
+                            </FormField>
+                            <FormField id="diag-kind" label="Loại chẩn đoán">
+                              <Select
+                                id="diag-kind"
+                                value={diagnosisKind}
+                                onChange={(e) => {
+                                  setDiagnosisKind(e.target.value as 'PRIMARY' | 'SECONDARY');
+                                  markDirty();
+                                }}
+                                options={[
+                                  { value: 'PRIMARY', label: 'Chẩn đoán chính' },
+                                  { value: 'SECONDARY', label: 'Chẩn đoán phụ' },
+                                ]}
+                              />
+                            </FormField>
+                          </div>
+                          <FormField id="diag-name" label="Tên chẩn đoán">
+                            <Input
+                              id="diag-name"
+                              value={diagnosisName}
+                              onChange={(e) => {
+                                setDiagnosisName(e.target.value);
+                                markDirty();
+                              }}
+                              placeholder="Nhập tên chẩn đoán..."
+                            />
+                          </FormField>
+                          <FormField id="diag-notes" label="Ghi chú chẩn đoán">
+                            <Input
+                              id="diag-notes"
+                              value={diagnosisNotes}
+                              onChange={(e) => {
+                                setDiagnosisNotes(e.target.value);
+                                markDirty();
+                              }}
+                              placeholder="Nhập ghi chú phân biệt hoặc theo dõi..."
+                            />
+                          </FormField>
+                          <div className="reception-verify-actions">
+                            {editingDiagnosisId && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => {
+                                  setEditingDiagnosisId(null);
+                                  setDiagnosisCode('');
+                                  setDiagnosisName('');
+                                  setDiagnosisNotes('');
+                                }}
+                              >
+                                Hủy sửa
+                              </Button>
+                            )}
+                            <Button type="submit" disabled={saveDiagnosisMutation.isPending}>
+                              {editingDiagnosisId ? 'Cập nhật chẩn đoán' : 'Lưu chẩn đoán'}
+                            </Button>
+                          </div>
+                        </form>
+                      </EncounterSectionCard>
+                    )}
 
-                  <div className="doctor-leaves-list" aria-label="Danh sách chẩn đoán">
-                    {(diagnosesQuery.data ?? []).map((item) => (
-                      <div key={item.diagnosisId} className="reception-availability-card">
-                        <div className="reception-availability-card__top">
-                          <strong>
-                            {item.diagnosisCode ? `[${item.diagnosisCode}] ` : ''}
-                            {item.diagnosisName}
-                          </strong>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => editDiagnosis(item)}
+                    {isSectionVisible('notes') && (
+                      <EncounterSectionCard
+                        id="enc-section-notes"
+                        isListLoading={notesQuery.isLoading}
+                        hasListError={notesQuery.isError}
+                        listErrorText="Không thể tải danh sách ghi chú."
+                        onListRetry={() => void notesQuery.refetch()}
+                        isListEmpty={(notesQuery.data ?? []).length === 0}
+                        emptyText="Chưa có ghi chú nào."
+                        listLabel="Danh sách ghi chú"
+                        listChildren={(notesQuery.data ?? []).map((item) => (
+                          <div key={item.noteId} className="reception-availability-card">
+                            <div className="reception-availability-card__top">
+                              <strong>{item.noteType}</strong>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => editNote(item)}
+                              >
+                                Sửa
+                              </Button>
+                            </div>
+                            <p className="public-card__meta">{item.content}</p>
+                          </div>
+                        ))}
+                      >
+                        <form className="reception-walkin-form" onSubmit={handleNoteSubmit}>
+                          <FormField id="note-type" label="Loại ghi chú">
+                            <Select
+                              id="note-type"
+                              value={noteType}
+                              onChange={(e) => {
+                                setNoteType(
+                                  e.target.value as 'CLINICAL' | 'PROGRESS' | 'COUNSELING',
+                                );
+                                markDirty();
+                              }}
+                              options={[
+                                { value: 'CLINICAL', label: 'Ghi chú lâm sàng' },
+                                { value: 'PROGRESS', label: 'Diễn tiến bệnh' },
+                                { value: 'COUNSELING', label: 'Tư vấn bệnh nhân' },
+                              ]}
+                            />
+                          </FormField>
+                          <FormField
+                            id="note-content"
+                            label="Nhận xét chuyên môn & Ghi chú (Notes)"
                           >
-                            Sửa
-                          </Button>
-                        </div>
-                        <p className="public-card__meta">
-                          {item.diagnosisKind === 'PRIMARY' ? 'Chẩn đoán chính' : 'Chẩn đoán phụ'}
-                          {item.notes ? ` · ${item.notes}` : ''}
-                        </p>
-                      </div>
-                    ))}
+                            <textarea
+                              id="note-content"
+                              className="ui-input doctor-encounter-textarea"
+                              rows={4}
+                              value={noteContent}
+                              onChange={(e) => {
+                                setNoteContent(e.target.value);
+                                markDirty();
+                              }}
+                              placeholder="Nhập ghi chú chuyên môn..."
+                            />
+                          </FormField>
+                          <div className="reception-verify-actions">
+                            {editingNoteId && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => {
+                                  setEditingNoteId(null);
+                                  setNoteContent('');
+                                }}
+                              >
+                                Hủy sửa
+                              </Button>
+                            )}
+                            <Button type="submit" disabled={saveNoteMutation.isPending}>
+                              {editingNoteId ? 'Cập nhật ghi chú' : 'Lưu ghi chú'}
+                            </Button>
+                          </div>
+                        </form>
+                      </EncounterSectionCard>
+                    )}
                   </div>
-                </div>
+                </section>
               )}
+              </div>
 
-              {/* Tab 5: Ghi chú */}
-              {activeTab === 'notes' && (
-                <div className="doctor-encounter-tab-stack">
-                  <form className="reception-walkin-form" onSubmit={handleNoteSubmit}>
-                    <FormField id="note-type" label="Loại ghi chú">
-                      <Select
-                        id="note-type"
-                        value={noteType}
-                        onChange={(e) => {
-                          setNoteType(
-                            e.target.value as 'CLINICAL' | 'PROGRESS' | 'COUNSELING',
-                          );
-                          markDirty();
-                        }}
-                        options={[
-                          { value: 'CLINICAL', label: 'Ghi chú lâm sàng' },
-                          { value: 'PROGRESS', label: 'Diễn tiến bệnh' },
-                          { value: 'COUNSELING', label: 'Tư vấn bệnh nhân' },
-                        ]}
-                      />
-                    </FormField>
-                    <FormField id="note-content" label="Nội dung ghi chú">
-                      <textarea
-                        id="note-content"
-                        className="ui-input doctor-encounter-textarea"
-                        rows={4}
-                        value={noteContent}
-                        onChange={(e) => {
-                          setNoteContent(e.target.value);
-                          markDirty();
-                        }}
-                        placeholder="Nhập ghi chú chuyên môn..."
-                      />
-                    </FormField>
-                    <div className="reception-verify-actions">
-                      {editingNoteId && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => {
-                            setEditingNoteId(null);
-                            setNoteContent('');
-                          }}
-                        >
-                          Hủy sửa
-                        </Button>
-                      )}
-                      <Button type="submit" disabled={saveNoteMutation.isPending}>
-                        {editingNoteId ? 'Cập nhật ghi chú' : 'Lưu ghi chú'}
-                      </Button>
-                    </div>
-                  </form>
-
-                  <div className="doctor-leaves-list" aria-label="Danh sách ghi chú">
-                    {(notesQuery.data ?? []).map((item) => (
-                      <div key={item.noteId} className="reception-availability-card">
-                        <div className="reception-availability-card__top">
-                          <strong>{item.noteType}</strong>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => editNote(item)}
-                          >
-                            Sửa
-                          </Button>
-                        </div>
-                        <p className="public-card__meta">{item.content}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <div className="doctor-encounter-footer">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleSaveDraft}
+                  disabled={isAnySavePending}
+                >
+                  Lưu nháp
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => void handleSaveAll()}
+                  disabled={isAnySavePending}
+                >
+                  Lưu thông tin khám
+                </Button>
+              </div>
             </section>
           </div>
         </>

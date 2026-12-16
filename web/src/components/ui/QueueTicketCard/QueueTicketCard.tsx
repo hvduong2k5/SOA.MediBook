@@ -10,6 +10,10 @@ export interface QueueTicketCardProps {
   roomName?: string;
   doctorName?: string;
   priorityLabel?: string;
+  patientName?: string;
+  patientCode?: string;
+  /** Giờ check-in đã định dạng sẵn bởi caller. */
+  checkedInAtLabel?: string;
 }
 
 export function QueueTicketCard({
@@ -21,6 +25,9 @@ export function QueueTicketCard({
   roomName,
   doctorName,
   priorityLabel,
+  patientName,
+  patientCode,
+  checkedInAtLabel,
 }: QueueTicketCardProps) {
   return (
     <article className="ui-ticket-card" aria-label={`Số thứ tự ${ticketNumber}`}>
@@ -58,6 +65,24 @@ export function QueueTicketCard({
           <div>
             <dt>Bác sĩ</dt>
             <dd>{doctorName}</dd>
+          </div>
+        )}
+        {patientName && (
+          <div>
+            <dt>Bệnh nhân</dt>
+            <dd>{patientName}</dd>
+          </div>
+        )}
+        {patientCode && (
+          <div>
+            <dt>Mã bệnh nhân</dt>
+            <dd>{patientCode}</dd>
+          </div>
+        )}
+        {checkedInAtLabel && (
+          <div>
+            <dt>Check-in</dt>
+            <dd>{checkedInAtLabel}</dd>
           </div>
         )}
       </dl>

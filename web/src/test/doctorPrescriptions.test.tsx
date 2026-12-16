@@ -57,41 +57,46 @@ describe('DoctorPrescriptionsPage (#82)', () => {
     expect(
       await screen.findByRole('heading', { name: 'Đơn thuốc và tái khám' }),
     ).toBeInTheDocument();
-    expect(await screen.findByText('Paracetamol 500mg')).toBeInTheDocument();
-    expect(screen.getByText('Amoxicillin 500mg')).toBeInTheDocument();
+    expect((await screen.findAllByText('Paracetamol 500mg', {}, { timeout: 8000 })).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Amoxicillin 500mg').length).toBeGreaterThan(0);
     expect(screen.getByRole('heading', { name: 'Tái khám' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Encounter được phân công')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Danh sách thuốc' })).toBeInTheDocument();
   });
 
   it('thêm, sửa, xóa thuốc trước khi issue và lưu bản nháp tái khám', async () => {
     const user = userEvent.setup();
     renderPrescriptionsPage();
-    await screen.findByText('Paracetamol 500mg');
+    await screen.findAllByText('Paracetamol 500mg', {}, { timeout: 8000 });
 
     // Thêm thuốc mới
-    await user.type(screen.getByLabelText('Tên thuốc'), 'Vitamin C 500mg');
-    await user.type(screen.getByLabelText('Liều dùng'), '1 viên');
-    await user.click(screen.getByRole('button', { name: '+ Thêm thuốc' }));
-    expect(await screen.findByText('Vitamin C 500mg')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Tên thuốc*'), 'Vitamin C 500mg');
+    await user.type(screen.getByLabelText('Liều dùng*'), '1 viên');
+    await user.type(screen.getByLabelText('Tần suất*'), '2 lần/ngày');
+    await user.click(screen.getByRole('button', { name: '+ Thêm vào danh sách' }));
+    expect(
+      (await screen.findAllByText('Vitamin C 500mg', {}, { timeout: 8000 })).length,
+    ).toBeGreaterThan(0);
 
-    // Lưu bản nháp + tái khám
-    await user.type(screen.getByLabelText('Ghi chú tái khám'), 'Tái khám sau 2 tuần');
-    await user.click(screen.getByRole('button', { name: 'Lưu bản nháp' }));
-    expect(await screen.findByText('Đã lưu bản nháp đơn thuốc và tái khám.')).toBeInTheDocument();
+    // Lưu tái khám
+    await user.type(screen.getByLabelText('Điều kiện tái khám'), 'Tái khám sau 2 tuần');
+    await user.click(screen.getByRole('button', { name: 'Lưu tái khám' }));
+    expect(await screen.findByText('Đã lưu tái khám.')).toBeInTheDocument();
   });
 
   it('phát hành đơn thuốc với confirm và khóa chỉnh sửa sau issue (409)', async () => {
     const user = userEvent.setup();
     renderPrescriptionsPage();
-    await screen.findByText('Paracetamol 500mg');
+    await screen.findAllByText('Paracetamol 500mg', {}, { timeout: 8000 });
 
-    await user.click(screen.getByRole('button', { name: 'Phát hành' }));
+    await user.click(screen.getByRole('button', { name: 'Xác nhận & Phát hành đơn thuốc' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Xác nhận phát hành' }));
 
     expect(
       await screen.findByText(/Đơn thuốc đã phát hành \(ISSUED\) và đã khóa chỉnh sửa/),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '+ Thêm thuốc' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ Thêm vào danh sách' })).not.toBeInTheDocument();
 
     await expect(
       clinicalApi.updatePrescriptionItem('rxi00000-0000-4000-8000-000000000011', {

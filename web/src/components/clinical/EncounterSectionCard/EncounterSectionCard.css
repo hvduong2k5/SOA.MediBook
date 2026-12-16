@@ -1,0 +1,43 @@
+/* EncounterSectionCard: heading row + content + list states.
+   Separation between sibling cards is owned by the host page layout. */
+
+.encounter-section-card {
+  scroll-margin-top: var(--space-4);
+}
+
+.encounter-section-card__head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.encounter-section-card__title {
+  color: var(--color-navy);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0;
+}
+
+.encounter-section-card__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.encounter-section-card__list-empty {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm, 0.875rem);
+  margin: var(--space-4) 0 0;
+}
+
+.encounter-section-card__list-error {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

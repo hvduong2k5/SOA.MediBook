@@ -8,11 +8,13 @@ import type { PrescriptionItem } from '@/api/types';
 import {
   Alert,
   Button,
+  ConfirmModal,
+  DataTable,
+  type DataTableColumn,
   EmptyState,
   ErrorState,
   FormField,
   Input,
-  Modal,
   PageHeader,
   RealtimeConnectionBadge,
   Select,
@@ -26,6 +28,7 @@ import { useRealtime } from '@/features/realtime/RealtimeContext';
 import { generateUuid } from '@/lib/correlation';
 import { usePageMeta } from '@/lib/seo';
 import '../patient/PatientPages.css';
+import './DoctorPrescriptionsPage.css';
 
 export function DoctorPrescriptionsPage() {
   usePageMeta(
@@ -57,6 +60,7 @@ export function DoctorPrescriptionsPage() {
   const [medUsage, setMedUsage] = useState('');
 
   // Follow-up form
+  const [followUpAfterDays, setFollowUpAfterDays] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
   const [followUpSpecialty, setFollowUpSpecialty] = useState('');
   const [followUpNotes, setFollowUpNotes] = useState('');
@@ -64,6 +68,8 @@ export function DoctorPrescriptionsPage() {
   // Confirm modals
   const [issueOpen, setIssueOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [issueError, setIssueError] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const encountersQuery = useQuery({
     queryKey: ['clinical', 'encounters', 'assigned', user?.doctorId],
@@ -132,6 +138,9 @@ export function DoctorPrescriptionsPage() {
 
   useEffect(() => {
     if (activeFollowUp) {
+      setFollowUpAfterDays(
+        activeFollowUp.recommendedAfterDays ? String(activeFollowUp.recommendedAfterDays) : '',
+      );
       setFollowUpDate(activeFollowUp.recommendedDate ?? '');
       setFollowUpSpecialty(activeFollowUp.specialtyName ?? '');
       setFollowUpNotes(activeFollowUp.instructions ?? '');
@@ -141,6 +150,13 @@ export function DoctorPrescriptionsPage() {
   const items = useMemo(() => itemsQuery.data ?? [], [itemsQuery.data]);
   const isLocked =
     activePrescription?.status === 'ISSUED' || activePrescription?.status === 'CANCELLED';
+  const prescriptionStatus = activePrescription?.status ?? 'DRAFT';
+  const prescriptionStatusTone =
+    prescriptionStatus === 'ISSUED'
+      ? 'success'
+      : prescriptionStatus === 'CANCELLED'
+        ? 'danger'
+        : 'warning';
 
   const ensurePrescription = async () => {
     if (activePrescription) return activePrescription.prescriptionId;
@@ -150,6 +166,17 @@ export function DoctorPrescriptionsPage() {
       generateUuid(),
     );
     return created.prescriptionId;
+  };
+
+  const clearItemForm = () => {
+    setEditingItemId(null);
+    setMedName('');
+    setMedStrength('');
+    setMedDosage('');
+    setMedFrequency('');
+    setMedDuration('5');
+    setMedQuantity('10');
+    setMedUsage('');
   };
 
   const saveItemMutation = useMutation({
@@ -202,42 +229,50 @@ export function DoctorPrescriptionsPage() {
     },
   });
 
-  const saveDraftMutation = useMutation({
+  const saveRxDraftMutation = useMutation({
     mutationFn: async () => {
       const rxId = await ensurePrescription();
       await clinicalApi.updateEncounterPrescription(activeEncounterId, rxId, {
         instructions: rxInstructions.trim() || undefined,
       });
-      if (followUpDate || followUpNotes.trim() || followUpSpecialty) {
-        const fuPayload = {
-          recommendedDate: followUpDate || undefined,
-          specialtyName: followUpSpecialty || undefined,
-          instructions: followUpNotes.trim() || undefined,
-        };
-        if (activeFollowUp) {
-          await clinicalApi.updateEncounterFollowUp(
-            activeEncounterId,
-            activeFollowUp.followUpId,
-            fuPayload,
-          );
-        } else {
-          await clinicalApi.createEncounterFollowUp(
-            activeEncounterId,
-            fuPayload,
-            generateUuid(),
-          );
-        }
-      }
     },
     onSuccess: () => {
-      setFeedback({ tone: 'success', text: 'Đã lưu bản nháp đơn thuốc và tái khám.' });
+      setFeedback({ tone: 'success', text: 'Đã lưu nháp đơn thuốc.' });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'prescriptions', activeEncounterId] });
+    },
+    onError: (err) => {
+      setFeedback({
+        tone: 'danger',
+        text: err instanceof ApiError ? err.message : 'Không thể lưu bản nháp đơn thuốc.',
+      });
+    },
+  });
+
+  const saveFollowUpMutation = useMutation({
+    mutationFn: async () => {
+      const fuPayload = {
+        recommendedDate: followUpDate || undefined,
+        recommendedAfterDays: Number(followUpAfterDays) || undefined,
+        specialtyName: followUpSpecialty || undefined,
+        instructions: followUpNotes.trim() || undefined,
+      };
+      if (activeFollowUp) {
+        return clinicalApi.updateEncounterFollowUp(
+          activeEncounterId,
+          activeFollowUp.followUpId,
+          fuPayload,
+        );
+      }
+      return clinicalApi.createEncounterFollowUp(activeEncounterId, fuPayload, generateUuid());
+    },
+    onSuccess: () => {
+      setFeedback({ tone: 'success', text: 'Đã lưu tái khám.' });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'follow-ups', activeEncounterId] });
     },
     onError: (err) => {
       setFeedback({
         tone: 'danger',
-        text: err instanceof ApiError ? err.message : 'Không thể lưu bản nháp.',
+        text: err instanceof ApiError ? err.message : 'Không thể lưu tái khám.',
       });
     },
   });
@@ -249,6 +284,7 @@ export function DoctorPrescriptionsPage() {
     },
     onSuccess: () => {
       setIssueOpen(false);
+      setIssueError(null);
       setFeedback({
         tone: 'success',
         text: 'Đã phát hành đơn thuốc (ISSUED). Đơn thuốc đã được khóa chỉnh sửa.',
@@ -256,11 +292,10 @@ export function DoctorPrescriptionsPage() {
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'prescriptions', activeEncounterId] });
     },
     onError: (err) => {
-      setIssueOpen(false);
-      setFeedback({
-        tone: 'danger',
-        text: err instanceof ApiError ? err.message : 'Không thể phát hành đơn thuốc.',
-      });
+      // Keep the popup open and surface the error inside it.
+      setIssueError(
+        err instanceof ApiError ? err.message : 'Không thể phát hành đơn thuốc.',
+      );
     },
   });
 
@@ -273,15 +308,15 @@ export function DoctorPrescriptionsPage() {
       }),
     onSuccess: () => {
       setCancelOpen(false);
+      setCancelError(null);
       setFeedback({ tone: 'success', text: 'Đã hủy đơn thuốc nháp.' });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'prescriptions', activeEncounterId] });
     },
     onError: (err) => {
-      setCancelOpen(false);
-      setFeedback({
-        tone: 'danger',
-        text: err instanceof ApiError ? err.message : 'Không thể hủy đơn thuốc.',
-      });
+      // Keep the popup open and surface the error inside it.
+      setCancelError(
+        err instanceof ApiError ? err.message : 'Không thể hủy đơn thuốc.',
+      );
     },
   });
 
@@ -292,7 +327,32 @@ export function DoctorPrescriptionsPage() {
       setFeedback({ tone: 'danger', text: 'Tên thuốc là bắt buộc.' });
       return;
     }
+    if (!medDosage.trim()) {
+      setFeedback({ tone: 'danger', text: 'Liều dùng là bắt buộc.' });
+      return;
+    }
+    if (!medFrequency.trim()) {
+      setFeedback({ tone: 'danger', text: 'Tần suất là bắt buộc.' });
+      return;
+    }
     saveItemMutation.mutate();
+  };
+
+  const handleSaveFollowUp = () => {
+    if (!followUpAfterDays && !followUpDate && !followUpSpecialty && !followUpNotes.trim()) {
+      setFeedback({ tone: 'danger', text: 'Chưa có thông tin tái khám để lưu.' });
+      return;
+    }
+    saveFollowUpMutation.mutate();
+  };
+
+  const handleEncounterChange = (nextEncounterId: string) => {
+    if (!nextEncounterId) return;
+    clearItemForm();
+    setFeedback(null);
+    setIssueError(null);
+    setCancelError(null);
+    navigate(`/doctor/encounters/${nextEncounterId}/prescriptions`);
   };
 
   const editItem = (item: PrescriptionItem) => {
@@ -315,6 +375,64 @@ export function DoctorPrescriptionsPage() {
   const encounter = encounterQuery.data;
   const specialties = (specialtiesQuery.data?.items ?? []).filter((s) => s.status === 'ACTIVE');
 
+  const itemColumns: DataTableColumn<PrescriptionItem>[] = [
+    {
+      key: 'medication',
+      header: 'Thuốc',
+      render: (item) => {
+        const sub = [
+          item.strength,
+          item.durationDays ? `${item.durationDays} ngày` : undefined,
+        ]
+          .filter(Boolean)
+          .join(' • ');
+        return (
+          <>
+            <strong>{item.medicationName}</strong>
+            {sub && <div className="drx__subtext">{sub}</div>}
+          </>
+        );
+      },
+    },
+    {
+      key: 'dosage',
+      header: 'Liều',
+      render: (item) => item.dosage ?? '—',
+    },
+    {
+      key: 'frequency',
+      header: 'Tần suất',
+      render: (item) => (
+        <div className="drx__freq-cell">
+          <span>{item.frequency ?? '—'}</span>
+          <StatusBadge label={prescriptionStatus} tone={prescriptionStatusTone} />
+        </div>
+      ),
+    },
+  ];
+  if (!isLocked) {
+    itemColumns.push({
+      key: 'actions',
+      header: 'Thao tác',
+      render: (item) => (
+        <div className="drx__row-actions">
+          <Button type="button" size="sm" variant="ghost" onClick={() => editItem(item)}>
+            Sửa
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={deleteItemMutation.isPending}
+            onClick={() => deleteItemMutation.mutate(item.prescriptionItemId)}
+          >
+            Xóa
+          </Button>
+        </div>
+      ),
+    });
+  }
+
   return (
     <StaffShell
       roleLabel={user ? getStaffRoleLabel(user) : 'Bác sĩ'}
@@ -336,17 +454,34 @@ export function DoctorPrescriptionsPage() {
           { label: 'Đơn thuốc & tái khám' },
         ]}
         actions={
-          encounter && (
-            <div className="doctor-diag-encounter-pill">
-              Mã đợt khám: <strong>{encounter.encounterCode ?? encounter.id.slice(0, 8)}</strong>
-              {' | '}Bệnh nhân: <strong>{encounter.patientName ?? 'Bệnh nhân'}</strong>
-            </div>
-          )
+          <div className="drx__encounter-select">
+            <FormField id="rx-encounter-select" label="Encounter được phân công">
+              <Select
+                id="rx-encounter-select"
+                value={activeEncounterId}
+                onChange={(e) => handleEncounterChange(e.target.value)}
+                disabled={assignedEncounters.length === 0}
+                placeholder={
+                  assignedEncounters.length === 0 ? 'Chưa có encounter được phân công' : undefined
+                }
+                options={assignedEncounters.map((enc) => ({
+                  value: enc.id,
+                  label: `${enc.encounterCode ?? enc.id.slice(0, 8)} • ${enc.patientName ?? 'Bệnh nhân'} (${enc.status})`,
+                }))}
+              />
+            </FormField>
+            {encounter && (
+              <p className="drx__encounter-meta">
+                Mã đợt khám: <strong>{encounter.encounterCode ?? encounter.id.slice(0, 8)}</strong>
+                {' | '}Bệnh nhân: <strong>{encounter.patientName ?? 'Bệnh nhân'}</strong>
+              </p>
+            )}
+          </div>
         }
       />
 
       {feedback && (
-        <div className="auth-card__alert">
+        <div className="drx__alert">
           <Alert tone={feedback.tone}>{feedback.text}</Alert>
         </div>
       )}
@@ -363,89 +498,75 @@ export function DoctorPrescriptionsPage() {
         />
       )}
 
+      {encounterQuery.isLoading && <Skeleton height="240px" />}
+
       {!activeEncounterId && !encountersQuery.isLoading && (
         <EmptyState title="Chưa chọn lần khám" description="Vui lòng mở encounter được phân công." />
       )}
 
       {encounter && (
-        <div className="appointments-split">
+        <div className="drx__grid">
           {/* Cột trái: Thông tin đơn thuốc */}
-          <section className="patient-panel" aria-label="Thông tin đơn thuốc">
-            <div className="reception-section-head">
-              <h2 className="patient-panel__title">Thông tin đơn thuốc</h2>
-              <StatusBadge
-                label={activePrescription?.status ?? 'DRAFT'}
-                tone={
-                  activePrescription?.status === 'ISSUED'
-                    ? 'success'
-                    : activePrescription?.status === 'CANCELLED'
-                      ? 'danger'
-                      : 'warning'
-                }
-              />
-            </div>
+          <section className="patient-panel drx__card" aria-label="Thông tin đơn thuốc">
+            <h2 className="patient-panel__title drx__card-title">Thông tin đơn thuốc</h2>
 
             {isLocked && (
-              <div className="auth-card__alert">
-                <Alert tone={activePrescription?.status === 'ISSUED' ? 'success' : 'warning'}>
-                  {activePrescription?.status === 'ISSUED'
-                    ? 'Đơn thuốc đã phát hành (ISSUED) và đã khóa chỉnh sửa.'
-                    : 'Đơn thuốc đã bị hủy.'}
-                </Alert>
-              </div>
+              <>
+                <div className="drx__alert">
+                  <Alert tone={activePrescription?.status === 'ISSUED' ? 'success' : 'warning'}>
+                    {activePrescription?.status === 'ISSUED'
+                      ? 'Đơn thuốc đã phát hành (ISSUED) và đã khóa chỉnh sửa.'
+                      : 'Đơn thuốc đã bị hủy.'}
+                  </Alert>
+                </div>
+                <FormField id="rx-instructions" label="Hướng dẫn điều trị chung">
+                  <textarea
+                    id="rx-instructions"
+                    className="ui-input drx__textarea"
+                    rows={3}
+                    disabled
+                    value={rxInstructions}
+                  />
+                </FormField>
+              </>
             )}
 
             {!isLocked && (
-              <form className="reception-walkin-form" onSubmit={handleItemSubmit}>
-                <div className="doctor-encounter-row-2">
-                  <FormField id="rx-med-name" label="Tên thuốc">
+              <form className="drx__form" onSubmit={handleItemSubmit}>
+                <div className="drx__form-grid">
+                  <FormField id="rx-med-name" label="Tên thuốc" required>
                     <Input
                       id="rx-med-name"
                       value={medName}
                       onChange={(e) => setMedName(e.target.value)}
-                      placeholder="Ví dụ: Paracetamol 500mg"
+                      placeholder="Nhập tên thuốc"
                     />
                   </FormField>
-                  <FormField id="rx-med-strength" label="Hàm lượng / dạng">
+                  <FormField id="rx-med-strength" label="Dạng thuốc">
                     <Input
                       id="rx-med-strength"
                       value={medStrength}
                       onChange={(e) => setMedStrength(e.target.value)}
-                      placeholder="Ví dụ: Viên nén"
+                      placeholder="Nhập dạng thuốc"
                     />
                   </FormField>
-                </div>
-
-                <div className="doctor-encounter-row-2">
-                  <FormField id="rx-med-dosage" label="Liều dùng">
+                  <FormField id="rx-med-dosage" label="Liều dùng" required>
                     <Input
                       id="rx-med-dosage"
                       value={medDosage}
                       onChange={(e) => setMedDosage(e.target.value)}
-                      placeholder="Ví dụ: 1 viên"
+                      placeholder="Nhập liều dùng"
                     />
                   </FormField>
-                  <FormField id="rx-med-frequency" label="Tần suất">
+                  <FormField id="rx-med-frequency" label="Tần suất" required>
                     <Input
                       id="rx-med-frequency"
                       value={medFrequency}
                       onChange={(e) => setMedFrequency(e.target.value)}
-                      placeholder="Ví dụ: 2 lần/ngày"
+                      placeholder="Nhập tần suất"
                     />
                   </FormField>
-                </div>
-
-                <div className="doctor-encounter-row-2">
-                  <FormField id="rx-med-quantity" label="Số lượng">
-                    <Input
-                      id="rx-med-quantity"
-                      type="number"
-                      min={1}
-                      value={medQuantity}
-                      onChange={(e) => setMedQuantity(e.target.value)}
-                    />
-                  </FormField>
-                  <FormField id="rx-med-duration" label="Thời gian (ngày)">
+                  <FormField id="rx-med-duration" label="Thời gian dùng">
                     <Input
                       id="rx-med-duration"
                       type="number"
@@ -454,237 +575,221 @@ export function DoctorPrescriptionsPage() {
                       onChange={(e) => setMedDuration(e.target.value)}
                     />
                   </FormField>
+                  <FormField id="rx-med-usage" label="Hướng dẫn sử dụng">
+                    <Input
+                      id="rx-med-usage"
+                      value={medUsage}
+                      onChange={(e) => setMedUsage(e.target.value)}
+                      placeholder="Nhập hướng dẫn sử dụng"
+                    />
+                  </FormField>
+                  <div className="drx__span-2">
+                    <FormField id="rx-instructions" label="Hướng dẫn điều trị chung">
+                      <textarea
+                        id="rx-instructions"
+                        className="ui-input drx__textarea"
+                        rows={3}
+                        value={rxInstructions}
+                        onChange={(e) => setRxInstructions(e.target.value)}
+                        placeholder="Nhập hướng dẫn điều trị chung"
+                      />
+                    </FormField>
+                  </div>
                 </div>
 
-                <FormField id="rx-med-usage" label="Hướng dẫn sử dụng">
-                  <Input
-                    id="rx-med-usage"
-                    value={medUsage}
-                    onChange={(e) => setMedUsage(e.target.value)}
-                    placeholder="Ví dụ: Sau ăn"
-                  />
-                </FormField>
-
-                <div className="reception-verify-actions">
+                <div className="drx__actions">
                   {editingItemId && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setEditingItemId(null);
-                        setMedName('');
-                        setMedStrength('');
-                      }}
-                    >
+                    <Button type="button" variant="outline" onClick={clearItemForm}>
                       Hủy sửa
                     </Button>
                   )}
-                  <Button type="submit" variant="outline" disabled={saveItemMutation.isPending}>
-                    {editingItemId ? 'Cập nhật thuốc' : '+ Thêm thuốc'}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saveRxDraftMutation.isPending}
+                    onClick={() => saveRxDraftMutation.mutate()}
+                  >
+                    Lưu nháp đơn thuốc
+                  </Button>
+                  <Button type="submit" disabled={saveItemMutation.isPending}>
+                    {editingItemId ? 'Cập nhật thuốc' : '+ Thêm vào danh sách'}
                   </Button>
                 </div>
               </form>
             )}
-
-            <div className="doctor-encounter-tab-stack">
-              <div className="notifications-pref-heading">Danh sách thuốc ({items.length})</div>
-              {itemsQuery.isLoading && <Skeleton height="120px" />}
-              {items.length === 0 && !itemsQuery.isLoading ? (
-                <EmptyState title="Chưa có thuốc nào trong đơn" />
-              ) : (
-                <div className="history-table-wrap">
-                  <table className="history-table">
-                    <thead>
-                      <tr>
-                        <th>Thuốc</th>
-                        <th>Liều dùng</th>
-                        <th>Tần suất</th>
-                        <th>Thời gian</th>
-                        {!isLocked && <th>Thao tác</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((item) => (
-                        <tr key={item.prescriptionItemId}>
-                          <td>
-                            <strong>{item.medicationName}</strong>
-                            {item.strength && (
-                              <div className="public-card__meta">{item.strength}</div>
-                            )}
-                          </td>
-                          <td>{item.dosage ?? '—'}</td>
-                          <td>{item.frequency ?? '—'}</td>
-                          <td>{item.durationDays ? `${item.durationDays} ngày` : '—'}</td>
-                          {!isLocked && (
-                            <td>
-                              <div className="reception-verify-actions">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => editItem(item)}
-                                >
-                                  Sửa
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={deleteItemMutation.isPending}
-                                  onClick={() => deleteItemMutation.mutate(item.prescriptionItemId)}
-                                >
-                                  Xóa
-                                </Button>
-                              </div>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-
-              <FormField id="rx-instructions" label="Lời dặn chung của đơn thuốc">
-                <Input
-                  id="rx-instructions"
-                  disabled={isLocked}
-                  value={rxInstructions}
-                  onChange={(e) => setRxInstructions(e.target.value)}
-                  placeholder="Ví dụ: Uống thuốc đúng giờ, tái khám nếu bất thường..."
-                />
-              </FormField>
-            </div>
           </section>
 
-          {/* Cột phải: Tái khám & Phát hành */}
-          <aside className="patient-panel" aria-label="Tái khám">
-            <h2 className="patient-panel__title">Tái khám</h2>
+          {/* Cột phải: Danh sách thuốc (trên) + Tái khám (dưới) */}
+          <div className="drx__column-stack">
+            <section className="patient-panel drx__card" aria-label="Danh sách thuốc">
+              <div className="drx__card-head">
+                <h2 className="patient-panel__title drx__card-title">Danh sách thuốc</h2>
+                <StatusBadge label={`${items.length} thuốc`} tone="info" />
+              </div>
 
-            <div className="reception-walkin-form">
-              <FormField id="followup-date" label="Ngày tái khám">
-                <Input
-                  id="followup-date"
-                  type="date"
-                  value={followUpDate}
-                  onChange={(e) => setFollowUpDate(e.target.value)}
+              {itemsQuery.isLoading && <Skeleton height="120px" />}
+              {itemsQuery.isError && !itemsQuery.isLoading && (
+                <ErrorState
+                  title="Không thể tải danh sách thuốc"
+                  description={
+                    itemsQuery.error instanceof ApiError
+                      ? itemsQuery.error.message
+                      : 'Không thể tải danh sách thuốc của đơn thuốc.'
+                  }
+                  onRetry={() => void itemsQuery.refetch()}
                 />
-              </FormField>
+              )}
+              {items.length === 0 && !itemsQuery.isLoading && !itemsQuery.isError ? (
+                <EmptyState title="Chưa có thuốc nào trong đơn" />
+              ) : (
+                items.length > 0 && (
+                  <DataTable
+                    columns={itemColumns}
+                    rows={items}
+                    getRowKey={(item) => item.prescriptionItemId}
+                  />
+                )
+              )}
+            </section>
 
-              <FormField id="followup-specialty" label="Chuyên khoa">
-                <Select
-                  id="followup-specialty"
-                  value={followUpSpecialty}
-                  onChange={(e) => setFollowUpSpecialty(e.target.value)}
-                  options={[
-                    { value: '', label: 'Chọn chuyên khoa' },
-                    ...specialties.map((s) => ({ value: s.name, label: s.name })),
-                  ]}
-                />
-              </FormField>
+            <aside className="patient-panel drx__card" aria-label="Tái khám">
+              <h2 className="patient-panel__title drx__card-title">Tái khám</h2>
 
-              <FormField id="followup-notes" label="Ghi chú tái khám">
-                <textarea
-                  id="followup-notes"
-                  className="ui-input doctor-encounter-textarea"
-                  rows={3}
-                  value={followUpNotes}
-                  onChange={(e) => setFollowUpNotes(e.target.value)}
-                  placeholder="Ví dụ: Tái khám sau 2 tuần..."
-                />
-              </FormField>
+              <div className="drx__form-stack">
+                <div className="drx__form-grid">
+                  <FormField
+                    id="followup-after-days"
+                    label="Khuyến nghị"
+                    hint="Số ngày sau đợt khám này"
+                  >
+                    <Input
+                      id="followup-after-days"
+                      type="number"
+                      min={1}
+                      value={followUpAfterDays}
+                      onChange={(e) => setFollowUpAfterDays(e.target.value)}
+                      placeholder="Nhập số ngày"
+                    />
+                  </FormField>
+                  <FormField id="followup-date" label="Ngày đề xuất">
+                    <Input
+                      id="followup-date"
+                      type="date"
+                      value={followUpDate}
+                      onChange={(e) => setFollowUpDate(e.target.value)}
+                    />
+                  </FormField>
+                </div>
 
-              <Alert tone="info">
-                Xem trước hướng dẫn: Thông tin đơn thuốc và tái khám cần được bác sĩ rà soát trước
-                khi phát hành.
-              </Alert>
+                <FormField id="followup-specialty" label="Chuyên khoa">
+                  <Select
+                    id="followup-specialty"
+                    value={followUpSpecialty}
+                    onChange={(e) => setFollowUpSpecialty(e.target.value)}
+                    options={[
+                      { value: '', label: 'Chọn chuyên khoa' },
+                      ...specialties.map((s) => ({ value: s.name, label: s.name })),
+                    ]}
+                  />
+                </FormField>
 
-              <div className="reception-verify-actions">
-                {!isLocked && (
-                  <>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={saveDraftMutation.isPending}
-                      onClick={() => saveDraftMutation.mutate()}
-                    >
-                      Lưu bản nháp
-                    </Button>
-                    {activePrescription && (
+                <FormField id="followup-notes" label="Điều kiện tái khám">
+                  <textarea
+                    id="followup-notes"
+                    className="ui-input drx__textarea"
+                    rows={3}
+                    value={followUpNotes}
+                    onChange={(e) => setFollowUpNotes(e.target.value)}
+                    placeholder="Nhập điều kiện hoặc lưu ý khi tái khám"
+                  />
+                </FormField>
+
+                <Alert tone="info">
+                  Xem trước hướng dẫn: Thông tin đơn thuốc và tái khám cần được bác sĩ rà soát trước
+                  khi phát hành.
+                </Alert>
+
+                <div className="drx__actions">
+                  {!isLocked && (
+                    <>
                       <Button
                         type="button"
-                        variant="danger"
-                        onClick={() => setCancelOpen(true)}
+                        variant="outline"
+                        disabled={saveFollowUpMutation.isPending}
+                        onClick={handleSaveFollowUp}
                       >
-                        Hủy đơn
+                        Lưu tái khám
                       </Button>
-                    )}
-                    <Button
-                      type="button"
-                      disabled={items.length === 0 || issueMutation.isPending}
-                      onClick={() => setIssueOpen(true)}
-                    >
-                      Phát hành
-                    </Button>
-                  </>
-                )}
+                      {activePrescription && (
+                        <Button
+                          type="button"
+                          variant="danger"
+                          onClick={() => {
+                            setCancelError(null);
+                            setCancelOpen(true);
+                          }}
+                        >
+                          Hủy đơn
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        disabled={items.length === 0 || issueMutation.isPending}
+                        onClick={() => {
+                          setIssueError(null);
+                          setIssueOpen(true);
+                        }}
+                      >
+                        Xác nhận &amp; Phát hành đơn thuốc
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
-          </aside>
+            </aside>
+          </div>
         </div>
       )}
 
       {/* Confirm Issue Modal */}
-      <Modal
+      <ConfirmModal
         open={issueOpen}
-        onClose={() => setIssueOpen(false)}
+        onClose={() => {
+          setIssueOpen(false);
+          setIssueError(null);
+        }}
         title="Xác nhận phát hành đơn thuốc"
+        confirmLabel="Xác nhận phát hành"
+        cancelLabel="Đóng"
+        confirmLoading={issueMutation.isPending}
+        onConfirm={() => issueMutation.mutate()}
+        error={issueError}
       >
-        <div className="reception-modal-form">
-          <Alert tone="warning">
-            Sau khi phát hành (ISSUED), đơn thuốc sẽ bị khóa và không thể thêm, sửa hoặc xóa thuốc.
-          </Alert>
-          <div className="reception-verify-actions">
-            <Button type="button" variant="outline" onClick={() => setIssueOpen(false)}>
-              Đóng
-            </Button>
-            <Button
-              type="button"
-              disabled={issueMutation.isPending}
-              onClick={() => issueMutation.mutate()}
-            >
-              Xác nhận phát hành
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        <Alert tone="warning">
+          Sau khi phát hành (ISSUED), đơn thuốc sẽ bị khóa và không thể thêm, sửa hoặc xóa thuốc.
+        </Alert>
+      </ConfirmModal>
 
       {/* Confirm Cancel Modal */}
-      <Modal
+      <ConfirmModal
         open={cancelOpen}
-        onClose={() => setCancelOpen(false)}
+        onClose={() => {
+          setCancelOpen(false);
+          setCancelError(null);
+        }}
         title="Xác nhận hủy đơn thuốc"
+        confirmLabel="Xác nhận hủy"
+        cancelLabel="Đóng"
+        confirmVariant="danger"
+        confirmLoading={cancelMutation.isPending}
+        onConfirm={() => cancelMutation.mutate()}
+        error={cancelError}
       >
-        <div className="reception-modal-form">
-          <Alert tone="warning">
-            Đơn thuốc nháp sẽ bị hủy và không thể khôi phục. Đơn thuốc đã phát hành (ISSUED)
-            không thể hủy.
-          </Alert>
-          <div className="reception-verify-actions">
-            <Button type="button" variant="outline" onClick={() => setCancelOpen(false)}>
-              Đóng
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              disabled={cancelMutation.isPending}
-              onClick={() => cancelMutation.mutate()}
-            >
-              Xác nhận hủy
-            </Button>
-          </div>
-        </div>
-      </Modal>
+        <Alert tone="warning">
+          Đơn thuốc nháp sẽ bị hủy và không thể khôi phục. Đơn thuốc đã phát hành (ISSUED)
+          không thể hủy.
+        </Alert>
+      </ConfirmModal>
     </StaffShell>
   );
 }

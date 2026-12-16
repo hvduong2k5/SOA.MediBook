@@ -62,9 +62,10 @@ describe('DoctorPublishPage (#83)', () => {
       await screen.findByText('2/3 ĐẠT (67%)', undefined, { timeout: 15000 }),
     ).toBeInTheDocument();
     expect(screen.getByText('INCOMPLETE')).toBeInTheDocument();
+    expect(screen.getByLabelText('Encounter được phân công')).toBeInTheDocument();
     expect(screen.getByText('Encounter ENC-1028')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hoàn tất lần khám' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Hoàn tất và công bố' })).toBeDisabled();
   });
 
   it('khóa nút Hoàn tất và Công bố khi thiếu chẩn đoán / ghi chú tối thiểu', async () => {
@@ -74,7 +75,7 @@ describe('DoctorPublishPage (#83)', () => {
       await screen.findByText('INCOMPLETE', undefined, { timeout: 15000 }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hoàn tất lần khám' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Hoàn tất và công bố' })).toBeDisabled();
   });
 
   it('complete -> publish tạo version v1, audit log, khóa sửa và cho phép patient xem kết quả', async () => {
@@ -91,10 +92,10 @@ describe('DoctorPublishPage (#83)', () => {
     expect(
       await screen.findByText('3/3 ĐẠT (100%)', undefined, { timeout: 15000 }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Công bố hồ sơ' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Hoàn tất và công bố' })).toBeEnabled();
 
     // Publish encounter with confirmation modal
-    await user.click(screen.getByRole('button', { name: 'Công bố hồ sơ' }));
+    await user.click(screen.getByRole('button', { name: 'Hoàn tất và công bố' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Xác nhận công bố' }));
 
@@ -103,8 +104,8 @@ describe('DoctorPublishPage (#83)', () => {
     ).toBeInTheDocument();
 
     // Audit log & version rendered
-    const versionPanel = screen.getByLabelText('Lịch sử phiên bản');
-    expect(within(versionPanel).getByText('Phiên bản v1')).toBeInTheDocument();
+    const versionPanel = screen.getByLabelText('Lịch sử phiên bản và audit');
+    expect(within(versionPanel).getByText('v1')).toBeInTheDocument();
 
     const auditPanel = screen.getByLabelText('Nhật ký kiểm toán');
     expect(within(auditPanel).getByText('PUBLISH')).toBeInTheDocument();
