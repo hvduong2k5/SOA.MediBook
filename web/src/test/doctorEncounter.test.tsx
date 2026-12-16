@@ -157,7 +157,7 @@ describe('DoctorEncounterPage (#70)', () => {
     await user.type(screen.getByLabelText('Tên triệu chứng'), 'Chóng mặt nhẹ');
     expect(screen.getByText('Chưa lưu thay đổi')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('link', { name: /Hàng đợi khám/ }));
+    await user.click(screen.getByRole('link', { name: /Hàng đợi của tôi/ }));
     expect(await screen.findByText('Bạn có thay đổi chưa lưu')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Ở lại trang' }));

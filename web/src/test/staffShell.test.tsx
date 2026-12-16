@@ -88,14 +88,27 @@ describe('StaffShell — mockup quầy tiếp đón', () => {
     expect(onLogout).toHaveBeenCalledTimes(1);
   });
 
-  it('bác sĩ chỉ thấy mục Hàng đợi khám', () => {
+  it('bác sĩ thấy đủ 6 mục điều hướng chuyên môn', () => {
     renderShell(
       { ...receptionist, roles: ['DOCTOR'], fullName: 'BS Trần Văn Nam' },
       '/doctor/queue',
     );
     const nav = screen.getByRole('navigation', { name: 'Menu chính' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(1);
-    expect(within(nav).getByRole('link', { name: 'Hàng đợi khám' })).toBeInTheDocument();
+    expect(within(nav).getAllByRole('link')).toHaveLength(6);
+    for (const label of [
+      'Hàng đợi của tôi',
+      'Lịch làm việc',
+      'Workspace khám',
+      'Xét nghiệm',
+      'Đơn thuốc',
+      'Công bố hồ sơ',
+    ]) {
+      expect(within(nav).getByRole('link', { name: label })).toBeInTheDocument();
+    }
+    expect(within(nav).getByRole('link', { name: 'Hàng đợi của tôi' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
   });
 
   it('tên dài chỉ lấy 2 chữ cái đầu/cuối, user rỗng thì ẩn avatar', () => {

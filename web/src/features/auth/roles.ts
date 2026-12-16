@@ -52,7 +52,16 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
   }
 
   if (user.roles.includes('DOCTOR')) {
-    return [{ label: 'Hàng đợi khám', href: '/doctor/queue', active: active('/doctor/queue') }];
+    const doctorActive = (href: string) =>
+      currentPath === href || currentPath.startsWith(`${href}/`);
+    return [
+      { label: 'Hàng đợi của tôi', href: '/doctor/queue', active: doctorActive('/doctor/queue') },
+      { label: 'Lịch làm việc', href: '/doctor/schedules', active: doctorActive('/doctor/schedules') },
+      { label: 'Workspace khám', href: '/doctor/encounters', active: doctorActive('/doctor/encounters') },
+      { label: 'Xét nghiệm', href: '/doctor/diagnostics', active: doctorActive('/doctor/diagnostics') },
+      { label: 'Đơn thuốc', href: '/doctor/prescriptions', active: doctorActive('/doctor/prescriptions') },
+      { label: 'Công bố hồ sơ', href: '/doctor/publish', active: doctorActive('/doctor/publish') },
+    ];
   }
 
   if (user.roles.includes('RECEPTIONIST')) {
