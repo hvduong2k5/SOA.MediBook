@@ -65,20 +65,19 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
   }
 
   if (user.roles.includes('RECEPTIONIST')) {
+    const receptionActive = (href: string) =>
+      currentPath === href || currentPath.startsWith(`${href}/`);
     return [
-      { label: 'Tổng quan', href: '/reception/queue', active: active('/reception/queue') },
-      { label: 'Bệnh nhân', href: '/reception/patients', active: active('/reception/patients') },
-      { label: 'Lịch hẹn', href: '/reception/book', active: active('/reception/book') },
-      { label: 'Tiếp nhận', href: '/reception/checkin', active: active('/reception/checkin') },
       {
-        label: 'Hàng đợi',
+        label: 'Bảng hàng đợi',
         href: '/reception/queue-board',
-        active: active('/reception/queue-board'),
+        active: receptionActive('/reception/queue-board') || currentPath === '/reception/queue',
       },
-      { label: 'Lịch bác sĩ', href: '/reception/doctor-schedules', disabled: true },
-      { label: 'Hồ sơ khám', href: '/reception/records', disabled: true },
-      { label: 'Danh mục', href: '/reception/catalog', disabled: true },
-      { label: 'Cấu hình', href: '/reception/settings', disabled: true },
+      { label: 'Bệnh nhân', href: '/reception/patients', active: receptionActive('/reception/patients') },
+      { label: 'Đặt lịch tại quầy', href: '/reception/book', active: receptionActive('/reception/book') },
+      { label: 'Check-in', href: '/reception/checkin', active: receptionActive('/reception/checkin') },
+      { label: 'Walk-in', href: '/reception/walk-in', active: receptionActive('/reception/walk-in') },
+      { label: 'Audit', href: '/reception/audit', disabled: true },
     ];
   }
 
