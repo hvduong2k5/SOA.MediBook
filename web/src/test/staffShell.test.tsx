@@ -52,7 +52,7 @@ function StaffShellHarness() {
 }
 
 describe('StaffShell — mockup quầy tiếp đón', () => {
-  it('hiện brand, tiêu đề trang, pill cơ sở và 6 mục nav lễ tân với Audit Sắp có', () => {
+  it('hiện brand, tiêu đề trang, pill cơ sở và 6 mục nav lễ tân với Audit đã bật link', () => {
     renderShell(receptionist);
     expect(screen.getByText('MediBook')).toBeInTheDocument();
     expect(screen.getByText('Menu chính')).toBeInTheDocument();
@@ -60,10 +60,12 @@ describe('StaffShell — mockup quầy tiếp đón', () => {
     expect(screen.getByText(/Cơ sở:/)).toHaveTextContent('Đà Nẵng');
 
     const nav = screen.getByRole('navigation', { name: 'Menu chính' });
-    expect(within(nav).getAllByRole('link')).toHaveLength(5);
-    expect(within(nav).getAllByText('Sắp có')).toHaveLength(1);
-    expect(within(nav).getByText('Audit')).toBeInTheDocument();
-    expect(within(nav).queryByRole('link', { name: /Audit/ })).not.toBeInTheDocument();
+    expect(within(nav).getAllByRole('link')).toHaveLength(6);
+    expect(within(nav).queryByText('Sắp có')).not.toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Audit' })).toHaveAttribute(
+      'href',
+      '/reception/audit',
+    );
     expect(
       within(nav).getByRole('link', { name: 'Bệnh nhân' }).getAttribute('aria-current'),
     ).toBe('page');

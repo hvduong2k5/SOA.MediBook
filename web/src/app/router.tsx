@@ -71,6 +71,11 @@ const ReceptionQueueBoardPage = lazy(() =>
 const ReceptionWalkInPage = lazy(() =>
   import('@/pages/reception/ReceptionWalkInPage').then((m) => ({ default: m.ReceptionWalkInPage })),
 );
+const ReceptionAuditPage = lazy(() =>
+  import('@/pages/reception/ReceptionAuditPage').then((m) => ({
+    default: m.ReceptionAuditPage,
+  })),
+);
 const DoctorSchedulesPage = lazy(() =>
   import('@/pages/doctor/DoctorSchedulesPage').then((m) => ({ default: m.DoctorSchedulesPage })),
 );
@@ -364,6 +369,14 @@ const router = createBrowserRouter([
     element: (
       <RouteGuard roles={['RECEPTIONIST']}>
         <ReceptionWalkInPage />
+      </RouteGuard>
+    ),
+  },
+  {
+    path: '/reception/audit',
+    element: (
+      <RouteGuard roles={['RECEPTIONIST']}>
+        <ReceptionAuditPage />
       </RouteGuard>
     ),
   },

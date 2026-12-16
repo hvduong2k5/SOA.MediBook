@@ -77,7 +77,7 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
       { label: 'Đặt lịch tại quầy', href: '/reception/book', active: receptionActive('/reception/book') },
       { label: 'Check-in', href: '/reception/checkin', active: receptionActive('/reception/checkin') },
       { label: 'Walk-in', href: '/reception/walk-in', active: receptionActive('/reception/walk-in') },
-      { label: 'Audit', href: '/reception/audit', disabled: true },
+      { label: 'Audit', href: '/reception/audit', active: receptionActive('/reception/audit') },
     ];
   }
 

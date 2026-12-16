@@ -137,6 +137,7 @@ function mapServiceAudit(raw: RawRecord, fallbackService: string): ServiceAuditL
     actorUserId: typeof raw.actorUserId === 'string' ? raw.actorUserId : '',
     actorLabel,
     action,
+    branchId: typeof raw.branchId === 'string' ? raw.branchId : null,
     resourceId:
       typeof raw.resourceId === 'string'
         ? raw.resourceId
