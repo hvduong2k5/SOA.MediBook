@@ -236,7 +236,13 @@ export const providerApi = {
     idempotencyKey?: string,
   ): Promise<DataEnvelope<WorkShift>> {
     // Contract CreateWorkShiftsRequest has no slotDurationMinutes (additionalProperties: false).
-    const { slotDurationMinutes: _ignored, ...wire } = body;
+    const wire = {
+      branchId: body.branchId,
+      shiftCode: body.shiftCode,
+      shiftName: body.shiftName,
+      startsAtTime: body.startsAtTime,
+      endsAtTime: body.endsAtTime,
+    };
     return apiClient.post<DataEnvelope<WorkShift>>('/api/v1/provider/work-shifts', wire, {
       idempotencyKey,
     });
@@ -252,7 +258,16 @@ export const providerApi = {
       status: 'ACTIVE' | 'INACTIVE';
     }>,
   ): Promise<DataEnvelope<WorkShift>> {
-    const { slotDurationMinutes: _ignored, ...wire } = body;
+    const wire: {
+      shiftName?: string;
+      startsAtTime?: string;
+      endsAtTime?: string;
+      status?: 'ACTIVE' | 'INACTIVE';
+    } = {};
+    if (body.shiftName !== undefined) wire.shiftName = body.shiftName;
+    if (body.startsAtTime !== undefined) wire.startsAtTime = body.startsAtTime;
+    if (body.endsAtTime !== undefined) wire.endsAtTime = body.endsAtTime;
+    if (body.status !== undefined) wire.status = body.status;
     return apiClient.patch<DataEnvelope<WorkShift>>(
       `/api/v1/provider/work-shifts/${encodeURIComponent(workShiftId)}`,
       wire,
