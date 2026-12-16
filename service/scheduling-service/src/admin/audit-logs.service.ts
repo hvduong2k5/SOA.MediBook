@@ -3,6 +3,7 @@ import { PoolClient } from 'pg';
 import { ProblemException } from '../common/problem-details';
 import { APP_CONFIG, AppConfig } from '../config';
 import { DatabaseService } from '../db/database.service';
+import type { Principal } from '../common/auth.guard';
 import { ListAuditLogsQueryDto } from './admin.dto';
 
 export interface AuditEntry {
@@ -62,7 +63,7 @@ export class AuditLogsService {
     );
   }
 
-  async list(q: ListAuditLogsQueryDto) {
+  async list(principal: Principal, q: ListAuditLogsQueryDto) {
     const { defaultSize, maxSize } = this.config.pagination;
     const size = q.size ?? defaultSize;
     const page = q.page ?? 0;
@@ -86,6 +87,19 @@ export class AuditLogsService {
       params.push(value);
       conditions.push(sql.replace('?', `$${params.length}`));
     };
+    // Non-ADMIN principals (e.g. RECEPTIONIST holding scheduling.audit.read at
+    // BRANCH scope) only see audit rows for their assigned branches.
+    if (!principal.roles.includes('ADMIN')) {
+      if (principal.branchIds.length === 0) {
+        conditions.push('1 = 0');
+      } else {
+        const placeholders = principal.branchIds
+          .map((_, i) => `$${params.length + i + 1}`)
+          .join(', ');
+        conditions.push(`branch_id IN (${placeholders})`);
+        params.push(...principal.branchIds);
+      }
+    }
     if (q.actorUserId) add('actor_user_id = ?', q.actorUserId);
     if (q.resourceType) add('resource_type = ?', q.resourceType);
     if (q.resourceId) add('resource_id = ?', q.resourceId);

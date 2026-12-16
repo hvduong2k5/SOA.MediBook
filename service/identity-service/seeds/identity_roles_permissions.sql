@@ -153,6 +153,7 @@ WITH grants(role_code, permission_code) AS (VALUES
     ('RECEPTIONIST', 'queue.dispatch'),
     ('RECEPTIONIST', 'queue.transfer'),
     ('RECEPTIONIST', 'queue.reprioritize'),
+    ('RECEPTIONIST', 'scheduling.audit.read'),
     ('RECEPTIONIST', 'queue.read.all'),
     ('RECEPTIONIST', 'realtime.queue.subscribe'),
     ('RECEPTIONIST', 'queue.walkin.create'),

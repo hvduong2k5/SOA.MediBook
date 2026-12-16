@@ -209,7 +209,7 @@ Ký hiệu: `✓` = mã lỗi có thể xảy ra khi điều kiện tương ứn
 | `GET /api/v1/statistics/queues/daily`<br>`getQueueDailyStatistics` | Scheduling & Queue Service | `queue.statistics.read` | BRANCH/GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/statistics/queues/no-shows`<br>`getNoShowStatistics` | Scheduling & Queue Service | `queue.statistics.read` | BRANCH/GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/statistics/queues/wait-times`<br>`getQueueWaitTimeStatistics` | Scheduling & Queue Service | `queue.statistics.read` | BRANCH/GLOBAL | 200 | 200 data.ticketsSampled=0 | 400, 422 | ✓ | ✓ | — | — | ✓ | ✓ |
-| `GET /api/v1/admin/scheduling-audit-logs`<br>`listSchedulingAuditLogs` | Scheduling & Queue Service | `scheduling.audit.read` | GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
+| `GET /api/v1/admin/scheduling-audit-logs`<br>`listSchedulingAuditLogs` | Scheduling & Queue Service | `scheduling.audit.read` | GLOBAL (ADMIN) / BRANCH (RECEPTIONIST, lọc theo `branch_id`) | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `POST /api/v1/clinical/encounters`<br>`createEncounter` | Clinical Service | `encounter.create` | INTERNAL_OR_ASSIGNED | 201 | — | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/clinical/encounters`<br>`listEncounters` | Clinical Service | ANY: `encounter.read.assigned`, `clinical.audit.read` | ASSIGNED/GLOBAL | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |
 | `GET /api/v1/clinical/encounters/me`<br>`listMyPublishedEncounters` | Clinical Service | `encounter.read.self` | SELF | 200 | 200 data.items=[] | 400, 422 | ✓ | ✓ | — | ✓ | ✓ | ✓ |

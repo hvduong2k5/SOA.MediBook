@@ -5731,13 +5731,13 @@ paths:
     get:
       operationId: listSchedulingAuditLogs
       summary: Nhật ký điều phối
-      description: 'F111 (SHOULD, issue #31). Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. `sort` chỉ nhận `occurredAt,asc` hoặc `occurredAt,desc` (mặc định `occurredAt,desc`); `from` sau `to` trả 422. `detail` chỉ chứa giá trị cấu hình và reason code, không chứa PHI.'
+      description: 'F111 (SHOULD, issue #31). Owner: Scheduling & Queue Service. Permission được kiểm tra ở service nguồn; mọi truy vấn phải áp dụng data scope. GLOBAL (`ADMIN`) xem toàn bộ; BRANCH (`RECEPTIONIST`) chỉ xem bản ghi thuộc các cơ sở được phân công (lọc theo `branch_id`, fail-closed khi không có cơ sở). `sort` chỉ nhận `occurredAt,asc` hoặc `occurredAt,desc` (mặc định `occurredAt,desc`); `from` sau `to` trả 422. `detail` chỉ chứa giá trị cấu hình và reason code, không chứa PHI.'
       tags:
         - Scheduling
       x-owner-service: Scheduling & Queue Service
       x-required-permissions:
         - scheduling.audit.read
-      x-data-scope: GLOBAL
+      x-data-scope: GLOBAL_OR_BRANCH
       x-idempotency-required: false
       x-empty-state: 200 data=[], meta.totalElements=0
       parameters:
