@@ -233,6 +233,39 @@ export function DoctorAssignedQueuePage(): JSX.Element {
     return <StatusBadge label={priorityLabel(score, ticket.source)} tone={tone} />;
   };
 
+  const statsSection = (
+    <section className="dqb__stats" data-testid="doctor-queue-stats" aria-label="Tổng quan hàng đợi">
+      <StatCard
+        label="Sẵn sàng"
+        value={waiting.length}
+        detail="Lượt đang chờ gọi"
+        href="#doctor-assigned-list"
+        testId="queue-stat-ready"
+      />
+      <StatCard
+        label="Lượt tiếp theo"
+        value={next ? 1 : 0}
+        detail={next ? `${next.ticketCode} • ${patientName(next.patientId)}` : 'Chưa có lượt chờ'}
+        href="#doctor-next-ticket"
+        testId="queue-stat-next"
+      />
+      <StatCard
+        label="Đang khám"
+        value={active.length}
+        detail={`Đã gọi ${calledCount} • Đang khám ${inProgressCount}`}
+        href="#doctor-assigned-list"
+        testId="queue-stat-active"
+      />
+      <StatCard
+        label="Đã hoàn tất"
+        value={completed.length}
+        detail="Lượt đã kết thúc hôm nay"
+        href="#doctor-assigned-list"
+        testId="queue-stat-completed"
+      />
+    </section>
+  );
+
   return (
     <StaffShell
       roleLabel={user ? getStaffRoleLabel(user) : 'Bác sĩ'}
@@ -296,39 +329,13 @@ export function DoctorAssignedQueuePage(): JSX.Element {
           onRetry={() => void queryClient.invalidateQueries({ queryKey: ['queue-tickets'] })}
         />
       ) : allTickets.length === 0 ? (
-        <EmptyState title="Chưa có lượt khám được phân công" />
+        <>
+          {statsSection}
+          <EmptyState title="Chưa có lượt khám được phân công" />
+        </>
       ) : (
         <>
-          <section className="dqb__stats" data-testid="doctor-queue-stats" aria-label="Tổng quan hàng đợi">
-            <StatCard
-              label="Sẵn sàng"
-              value={waiting.length}
-              detail="Lượt đang chờ gọi"
-              href="#doctor-assigned-list"
-              testId="queue-stat-ready"
-            />
-            <StatCard
-              label="Lượt tiếp theo"
-              value={next ? 1 : 0}
-              detail={next ? `${next.ticketCode} • ${patientName(next.patientId)}` : 'Chưa có lượt chờ'}
-              href="#doctor-next-ticket"
-              testId="queue-stat-next"
-            />
-            <StatCard
-              label="Đang khám"
-              value={active.length}
-              detail={`Đã gọi ${calledCount} • Đang khám ${inProgressCount}`}
-              href="#doctor-assigned-list"
-              testId="queue-stat-active"
-            />
-            <StatCard
-              label="Đã hoàn tất"
-              value={completed.length}
-              detail="Lượt đã kết thúc hôm nay"
-              href="#doctor-assigned-list"
-              testId="queue-stat-completed"
-            />
-          </section>
+          {statsSection}
 
         <div className="dqb__grid">
           <section className="dqb__next" data-testid="next-ticket-card" id="doctor-next-ticket">
