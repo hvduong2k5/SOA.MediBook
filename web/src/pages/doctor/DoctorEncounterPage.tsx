@@ -266,23 +266,6 @@ export function DoctorEncounterPage() {
     applyVitalParts({ pulse: '', bloodPressure: '', temperature: '', spo2: '', remainder: '' });
   };
 
-  const createEncounterMutation = useMutation({
-    mutationFn: (patientId: string) =>
-      clinicalApi.createEncounter(
-        {
-          patientId,
-          doctorId: user?.doctorId ?? undefined,
-          branchId: user?.branchId ?? undefined,
-          chiefComplaint: 'Khám trực tiếp tại phòng khám',
-        },
-        generateUuid(),
-      ),
-    onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: ['clinical', 'encounters'] });
-      navigate(`/doctor/encounters/${created.id}`);
-    },
-  });
-
   const updateSummaryMutation = useMutation({
     mutationFn: () =>
       clinicalApi.updateEncounter(activeEncounterId, {
@@ -650,9 +633,9 @@ export function DoctorEncounterPage() {
       {!activeEncounterId && !encountersQuery.isLoading && (
         <EmptyState
           title="Chưa có lần khám nào được phân công"
-          description="Bắt đầu lượt khám từ hàng đợi bác sĩ hoặc tạo encounter mới."
-          actionLabel="Tạo lần khám mới"
-          onAction={() => createEncounterMutation.mutate('00000000-0000-4000-8000-000000000201')}
+          description="Encounter được tạo từ lượt khám ở hàng đợi: gọi lượt, bấm Bắt đầu khám để hệ thống tạo hồ sơ lần khám."
+          actionLabel="Đến hàng đợi để bắt đầu lượt khám"
+          onAction={() => navigate('/doctor/queue')}
         />
       )}
 

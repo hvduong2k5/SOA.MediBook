@@ -102,14 +102,22 @@ describe('DoctorAssignedQueuePage (#69)', () => {
     expect(screen.getByTestId('assigned-queue-table')).toBeInTheDocument();
   });
 
-  it('bắt đầu khám gọi đúng start cho ticket CALLED', async () => {
+  it('bắt đầu khám gọi đúng start cho ticket CALLED và tạo encounter từ queue ticket', async () => {
     let startedId: string | null = null;
+    let encounterBody: Record<string, unknown> | null = null;
     server.use(
       http.post(`${env.VITE_API_BASE_URL}/api/v1/queue-tickets/:id/start`, ({ params }) => {
         startedId = String(params.id);
         const t = mockQueueBoardTickets.find((x) => x.queueTicketId === startedId)!;
         t.status = 'IN_PROGRESS';
         return HttpResponse.json({ data: t });
+      }),
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/clinical/encounters`, async ({ request }) => {
+        encounterBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          { data: { encounterId: 'enc-created-1', id: 'enc-created-1', status: 'IN_PROGRESS' } },
+          { status: 201 },
+        );
       }),
     );
     renderPage();
@@ -119,6 +127,11 @@ describe('DoctorAssignedQueuePage (#69)', () => {
     });
     await userEvent.click(button);
     await waitFor(() => expect(startedId).toBe(QUEUE_BOARD_TICKET_A010_ID));
+    await waitFor(() => expect(encounterBody).not.toBeNull());
+    expect(encounterBody).toMatchObject({
+      queueTicketId: QUEUE_BOARD_TICKET_A010_ID,
+    });
+    expect(typeof (encounterBody as { patientId?: unknown }).patientId).toBe('string');
   });
 
   it('hoàn tất gọi đúng complete và chip trạng thái về AVAILABLE', async () => {

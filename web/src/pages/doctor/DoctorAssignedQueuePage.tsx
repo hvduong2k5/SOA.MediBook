@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { catalogApi } from '@/api/endpoints/catalog';
+import { clinicalApi } from '@/api/endpoints/clinical';
 import { patientsApi } from '@/api/endpoints/patients';
 import { queueApi } from '@/api/endpoints/queue';
 import { ApiError } from '@/api/errors';
@@ -18,6 +20,7 @@ import {
   StatCard,
   StatusBadge,
 } from '@/components';
+import { generateUuid } from '@/lib/correlation';
 import { useAuth } from '@/features/auth/AuthContext';
 import { getNavItemsForRole, getStaffRoleLabel } from '@/features/auth/roles';
 import { useRealtime } from '@/features/realtime/RealtimeContext';
@@ -78,6 +81,7 @@ function mapQueueActionError(error: unknown): string {
 
 export function DoctorAssignedQueuePage(): JSX.Element {
   const { user, logout } = useAuth();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -134,12 +138,35 @@ export function DoctorAssignedQueuePage(): JSX.Element {
   });
 
   const startMutation = useMutation({
-    mutationFn: (queueTicketId: string) => queueApi.startQueueTicket(queueTicketId),
-    onSuccess: () => {
+    // Starting an exam moves the ticket to IN_PROGRESS, then creates the clinical
+    // encounter from that ticket (Clinical requires the verified queueTicketId)
+    // and opens the encounter workspace. An already IN_PROGRESS ticket skips the
+    // start call so a failed encounter creation can be retried from the row.
+    mutationFn: async (ticket: QueueTicket) => {
+      if (ticket.status !== 'IN_PROGRESS') {
+        await queueApi.startQueueTicket(ticket.queueTicketId);
+      }
+      return clinicalApi.createEncounter(
+        {
+          patientId: ticket.patientId,
+          doctorId: ticket.doctorId ?? doctorId ?? undefined,
+          branchId: ticket.branchId ?? branchId ?? undefined,
+          appointmentId: ticket.appointmentId ?? undefined,
+          queueTicketId: ticket.queueTicketId,
+          chiefComplaint: 'Khám trực tiếp tại phòng khám',
+        },
+        generateUuid(),
+      );
+    },
+    onSuccess: (created) => {
       setActionError(null);
       invalidateSnapshot();
+      navigate(`/doctor/encounters/${created.id}`);
     },
-    onError: (error: unknown) => setActionError(mapQueueActionError(error)),
+    onError: (error: unknown) => {
+      setActionError(mapQueueActionError(error));
+      invalidateSnapshot();
+    },
   });
 
   const completeMutation = useMutation({
@@ -208,8 +235,12 @@ export function DoctorAssignedQueuePage(): JSX.Element {
     callNextMutation.mutate();
   };
   const onStart = (ticket: QueueTicket) => {
-    if (!window.confirm(`Bắt đầu khám lượt ${ticket.ticketCode}?`)) return;
-    startMutation.mutate(ticket.queueTicketId);
+    const prompt =
+      ticket.status === 'IN_PROGRESS'
+        ? `Tạo hồ sơ khám cho lượt ${ticket.ticketCode}?`
+        : `Bắt đầu khám lượt ${ticket.ticketCode}?`;
+    if (!window.confirm(prompt)) return;
+    startMutation.mutate(ticket);
   };
   const onComplete = (ticket: QueueTicket) => {
     if (!window.confirm(`Hoàn tất lượt ${ticket.ticketCode}?`)) return;
@@ -418,6 +449,11 @@ export function DoctorAssignedQueuePage(): JSX.Element {
                         {ticket.status === 'CALLED' && canStart && (
                           <Button variant="outline" onClick={() => onStart(ticket)} disabled={isBusy}>
                             Bắt đầu khám
+                          </Button>
+                        )}
+                        {ticket.status === 'IN_PROGRESS' && canStart && (
+                          <Button variant="outline" onClick={() => onStart(ticket)} disabled={isBusy}>
+                            Vào khám
                           </Button>
                         )}
                         {ticket.status === 'IN_PROGRESS' && canComplete && (
