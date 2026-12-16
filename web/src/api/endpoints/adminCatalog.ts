@@ -43,6 +43,77 @@ function toQuery(params?: Record<string, string | number | boolean | undefined>)
   return qs ? `?${qs}` : '';
 }
 
+type RawRecord = Record<string, unknown>;
+
+/** Split "Họ ... Tên" the same way the patient endpoint does (lastName = first token). */
+function splitDoctorName(fullName: string): { firstName: string; lastName: string } {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: '', lastName: '' };
+  if (parts.length === 1) return { firstName: parts[0]!, lastName: parts[0]! };
+  return { lastName: parts[0]!, firstName: parts[parts.length - 1]! };
+}
+
+/** Real Provider returns DoctorDto; MSW fixtures return the FE Doctor shape. Accept both. */
+function mapDoctorResponse(raw: unknown): Doctor {
+  const rec = (raw ?? {}) as RawRecord;
+  if ('fullName' in rec) return raw as Doctor;
+  return toDoctor(raw as DoctorDto);
+}
+
+function normalizeList<T>(res: unknown, mapItem: (raw: RawRecord) => T): PaginatedResponse<T> {
+  const envelope = (res ?? {}) as RawRecord;
+  const rawData = envelope.data;
+  const rawItems: unknown[] = Array.isArray(rawData)
+    ? rawData
+    : Array.isArray((rawData as { items?: unknown })?.items)
+      ? ((rawData as { items: unknown[] }).items)
+      : Array.isArray(envelope.items)
+        ? (envelope.items as unknown[])
+        : [];
+  const pageObj = (!Array.isArray(rawData) && rawData && typeof rawData === 'object'
+    ? (rawData as RawRecord)
+    : {}) as { page?: number; pageSize?: number; total?: number };
+  const meta = (envelope.meta ?? {}) as { page?: number; size?: number; totalElements?: number };
+  const flat = envelope as unknown as PaginatedResponse<unknown>;
+  return {
+    items: rawItems.map((item) => mapItem(item as RawRecord)),
+    page: meta.page ?? pageObj.page ?? flat.page ?? 0,
+    pageSize: meta.size ?? pageObj.pageSize ?? flat.pageSize ?? rawItems.length,
+    total: meta.totalElements ?? pageObj.total ?? flat.total ?? rawItems.length,
+  };
+}
+
+function mapAssignment(raw: RawRecord): DoctorAssignment {
+  return {
+    id: String(raw.id ?? raw.doctorAssignmentId ?? ''),
+    doctorId: String(raw.doctorId ?? ''),
+    branchId: String(raw.branchId ?? ''),
+    roomId: String(raw.roomId ?? ''),
+    specialtyId: String(raw.specialtyId ?? ''),
+    shiftLabel: typeof raw.shiftLabel === 'string' ? raw.shiftLabel : undefined,
+    status: raw.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+  };
+}
+
+function mapServicePrice(raw: RawRecord): ServicePrice {
+  return {
+    id: String(raw.id ?? raw.servicePriceId ?? ''),
+    medicalServiceId: String(raw.medicalServiceId ?? ''),
+    version: typeof raw.version === 'number' ? raw.version : 1,
+    priceVnd: Number(raw.priceVnd ?? raw.amount ?? 0),
+    effectiveFrom: String(raw.effectiveFrom ?? ''),
+    effectiveTo: typeof raw.effectiveTo === 'string' ? raw.effectiveTo : null,
+    status: raw.status === 'ARCHIVED' ? 'ARCHIVED' : 'ACTIVE',
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
+  };
+}
+
+function mapMedicalServiceResponse(raw: unknown): MedicalService {
+  const rec = (raw ?? {}) as RawRecord;
+  if ('serviceCode' in rec) return toMedicalService(raw as MedicalServiceDto);
+  return raw as MedicalService;
+}
+
 export const adminCatalogApi = {
   // 1-4: Hospitals
   async listHospitals(params?: { keyword?: string }): Promise<PaginatedResponse<Hospital>> {
@@ -265,7 +336,7 @@ export const adminCatalogApi = {
     );
     return mapCatalogPage(res, toDoctor);
   },
-  createDoctor(
+  async createDoctor(
     body: {
       userId?: string;
       fullName: string;
@@ -278,11 +349,22 @@ export const adminCatalogApi = {
     },
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<Doctor>> {
-    return apiClient.post<DataEnvelope<Doctor>>('/api/v1/provider/doctors', body, {
+    const { firstName, lastName } = splitDoctorName(body.fullName);
+    const res = await apiClient.post<DataEnvelope<RawRecord>>('/api/v1/provider/doctors', {
+      ...(body.userId ? { userId: body.userId } : {}),
+      doctorCode: `DR-${generateUuid().slice(0, 8).toUpperCase()}`,
+      displayName: body.fullName,
+      firstName,
+      lastName,
+      ...(body.title ? { academicTitle: body.title } : {}),
+      ...(body.bio ? { biography: body.bio } : {}),
+      ...(body.status ? { workStatus: body.status } : {}),
+    }, {
       idempotencyKey,
     });
+    return { ...res, data: mapDoctorResponse(res.data) };
   },
-  updateDoctor(
+  async updateDoctor(
     doctorId: string,
     body: Partial<{
       userId: string;
@@ -295,10 +377,22 @@ export const adminCatalogApi = {
       status: 'ACTIVE' | 'INACTIVE';
     }>,
   ): Promise<DataEnvelope<Doctor>> {
-    return apiClient.patch<DataEnvelope<Doctor>>(
+    const wire: Record<string, unknown> = {};
+    if (body.userId !== undefined) wire.userId = body.userId;
+    if (body.fullName !== undefined) {
+      const { firstName, lastName } = splitDoctorName(body.fullName);
+      wire.displayName = body.fullName;
+      wire.firstName = firstName;
+      wire.lastName = lastName;
+    }
+    if (body.title !== undefined) wire.academicTitle = body.title;
+    if (body.bio !== undefined) wire.biography = body.bio;
+    if (body.status !== undefined) wire.workStatus = body.status;
+    const res = await apiClient.patch<DataEnvelope<RawRecord>>(
       `/api/v1/provider/doctors/${encodeURIComponent(doctorId)}`,
-      body,
+      wire,
     );
+    return { ...res, data: mapDoctorResponse(res.data) };
   },
   async listDoctorSpecialties(doctorId: string): Promise<PaginatedResponse<DoctorSpecialty>> {
     const res = await apiClient.get<PaginatedData<DoctorSpecialtyDto>>(
@@ -317,19 +411,20 @@ export const adminCatalogApi = {
   },
 
   // 21-24: Doctor Assignments
-  listDoctorAssignments(params?: {
+  async listDoctorAssignments(params?: {
     doctorId?: string;
     branchId?: string;
   }): Promise<PaginatedResponse<DoctorAssignment>> {
-    return apiClient.get<PaginatedResponse<DoctorAssignment>>(
+    const res = await apiClient.get<unknown>(
       `/api/v1/provider/doctor-assignments${toQuery({
         doctorId: params?.doctorId,
         branchId: params?.branchId,
-        pageSize: 100,
+        size: 100,
       })}`,
     );
+    return normalizeList(res, mapAssignment);
   },
-  createDoctorAssignment(
+  async createDoctorAssignment(
     body: {
       doctorId: string;
       branchId: string;
@@ -339,13 +434,19 @@ export const adminCatalogApi = {
     },
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<DoctorAssignment>> {
-    return apiClient.post<DataEnvelope<DoctorAssignment>>(
+    const res = await apiClient.post<DataEnvelope<RawRecord>>(
       '/api/v1/provider/doctor-assignments',
-      body,
+      {
+        doctorId: body.doctorId,
+        branchId: body.branchId,
+        roomId: body.roomId,
+        specialtyId: body.specialtyId,
+      },
       { idempotencyKey },
     );
+    return { ...res, data: mapAssignment(res.data ?? {}) };
   },
-  updateDoctorAssignment(
+  async updateDoctorAssignment(
     doctorAssignmentId: string,
     body: Partial<{
       branchId: string;
@@ -355,10 +456,15 @@ export const adminCatalogApi = {
       status: 'ACTIVE' | 'INACTIVE';
     }>,
   ): Promise<DataEnvelope<DoctorAssignment>> {
-    return apiClient.patch<DataEnvelope<DoctorAssignment>>(
+    const wire: Record<string, unknown> = {};
+    if (body.branchId !== undefined) wire.branchId = body.branchId;
+    if (body.roomId !== undefined) wire.roomId = body.roomId;
+    if (body.specialtyId !== undefined) wire.specialtyId = body.specialtyId;
+    const res = await apiClient.patch<DataEnvelope<RawRecord>>(
       `/api/v1/provider/doctor-assignments/${encodeURIComponent(doctorAssignmentId)}`,
-      body,
+      wire,
     );
+    return { ...res, data: mapAssignment(res.data ?? {}) };
   },
   deleteDoctorAssignment(doctorAssignmentId: string): Promise<void> {
     return apiClient.delete<void>(
@@ -382,7 +488,7 @@ export const adminCatalogApi = {
     );
     return mapCatalogPage(res, toMedicalService);
   },
-  createMedicalService(
+  async createMedicalService(
     body: {
       code: string;
       name: string;
@@ -394,11 +500,20 @@ export const adminCatalogApi = {
     },
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<MedicalService>> {
-    return apiClient.post<DataEnvelope<MedicalService>>('/api/v1/provider/medical-services', body, {
+    const res = await apiClient.post<DataEnvelope<RawRecord>>('/api/v1/provider/medical-services', {
+      serviceCode: body.code,
+      serviceName: body.name,
+      specialtyId: body.specialtyId,
+      serviceType: 'CONSULTATION',
+      defaultDurationMinutes: body.durationMinutes,
+      description: body.description,
+      status: body.status,
+    }, {
       idempotencyKey,
     });
+    return { ...res, data: mapMedicalServiceResponse(res.data) };
   },
-  updateMedicalService(
+  async updateMedicalService(
     medicalServiceId: string,
     body: Partial<{
       code: string;
@@ -409,24 +524,33 @@ export const adminCatalogApi = {
       status: 'ACTIVE' | 'INACTIVE';
     }>,
   ): Promise<DataEnvelope<MedicalService>> {
-    return apiClient.patch<DataEnvelope<MedicalService>>(
+    const wire: Record<string, unknown> = {};
+    if (body.code !== undefined) wire.serviceCode = body.code;
+    if (body.name !== undefined) wire.serviceName = body.name;
+    if (body.specialtyId !== undefined) wire.specialtyId = body.specialtyId;
+    if (body.durationMinutes !== undefined) wire.defaultDurationMinutes = body.durationMinutes;
+    if (body.description !== undefined) wire.description = body.description;
+    if (body.status !== undefined) wire.status = body.status;
+    const res = await apiClient.patch<DataEnvelope<RawRecord>>(
       `/api/v1/provider/medical-services/${encodeURIComponent(medicalServiceId)}`,
-      body,
+      wire,
     );
+    return { ...res, data: mapMedicalServiceResponse(res.data) };
   },
 
   // 28-30: Service Prices (immutable snapshot versions)
-  listServicePrices(params?: {
+  async listServicePrices(params?: {
     medicalServiceId?: string;
   }): Promise<PaginatedResponse<ServicePrice>> {
-    return apiClient.get<PaginatedResponse<ServicePrice>>(
+    const res = await apiClient.get<unknown>(
       `/api/v1/provider/service-prices${toQuery({
         medicalServiceId: params?.medicalServiceId,
-        pageSize: 100,
+        size: 100,
       })}`,
     );
+    return normalizeList(res, mapServicePrice);
   },
-  createServicePrice(
+  async createServicePrice(
     body: {
       medicalServiceId: string;
       priceVnd: number;
@@ -434,17 +558,26 @@ export const adminCatalogApi = {
     },
     idempotencyKey = generateUuid(),
   ): Promise<DataEnvelope<ServicePrice>> {
-    return apiClient.post<DataEnvelope<ServicePrice>>('/api/v1/provider/service-prices', body, {
+    const res = await apiClient.post<DataEnvelope<RawRecord>>('/api/v1/provider/service-prices', {
+      medicalServiceId: body.medicalServiceId,
+      currency: 'VND',
+      amount: body.priceVnd,
+      effectiveFrom: body.effectiveFrom,
+    }, {
       idempotencyKey,
     });
+    return { ...res, data: mapServicePrice(res.data ?? {}) };
   },
-  updateServicePrice(
+  async updateServicePrice(
     servicePriceId: string,
     body: Partial<{ status: 'ACTIVE' | 'ARCHIVED'; effectiveTo: string }>,
   ): Promise<DataEnvelope<ServicePrice>> {
-    return apiClient.patch<DataEnvelope<ServicePrice>>(
+    const wire: Record<string, unknown> = {};
+    if (body.effectiveTo !== undefined) wire.effectiveTo = body.effectiveTo;
+    const res = await apiClient.patch<DataEnvelope<RawRecord>>(
       `/api/v1/provider/service-prices/${encodeURIComponent(servicePriceId)}`,
-      body,
+      wire,
     );
+    return { ...res, data: mapServicePrice(res.data ?? {}) };
   },
 };

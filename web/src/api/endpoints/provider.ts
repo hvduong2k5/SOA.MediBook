@@ -167,7 +167,9 @@ export const providerApi = {
     },
     idempotencyKey?: string,
   ): Promise<DataEnvelope<WorkShift>> {
-    return apiClient.post<DataEnvelope<WorkShift>>('/api/v1/provider/work-shifts', body, {
+    // Contract CreateWorkShiftsRequest has no slotDurationMinutes (additionalProperties: false).
+    const { slotDurationMinutes: _ignored, ...wire } = body;
+    return apiClient.post<DataEnvelope<WorkShift>>('/api/v1/provider/work-shifts', wire, {
       idempotencyKey,
     });
   },
@@ -182,9 +184,10 @@ export const providerApi = {
       status: 'ACTIVE' | 'INACTIVE';
     }>,
   ): Promise<DataEnvelope<WorkShift>> {
+    const { slotDurationMinutes: _ignored, ...wire } = body;
     return apiClient.patch<DataEnvelope<WorkShift>>(
       `/api/v1/provider/work-shifts/${encodeURIComponent(workShiftId)}`,
-      body,
+      wire,
     );
   },
 
@@ -206,7 +209,12 @@ export const providerApi = {
     },
     idempotencyKey?: string,
   ): Promise<DataEnvelope<Holiday>> {
-    return apiClient.post<DataEnvelope<Holiday>>('/api/v1/provider/holidays', body, {
+    return apiClient.post<DataEnvelope<Holiday>>('/api/v1/provider/holidays', {
+      branchId: body.branchId ?? null,
+      holidayDate: body.holidayDate,
+      holidayName: body.name,
+      description: body.description,
+    }, {
       idempotencyKey,
     });
   },
@@ -220,9 +228,13 @@ export const providerApi = {
       status: 'ACTIVE' | 'INACTIVE';
     }>,
   ): Promise<DataEnvelope<Holiday>> {
+    const wire: Record<string, unknown> = {};
+    if (body.holidayDate !== undefined) wire.holidayDate = body.holidayDate;
+    if (body.name !== undefined) wire.holidayName = body.name;
+    if (body.description !== undefined) wire.description = body.description;
     return apiClient.patch<DataEnvelope<Holiday>>(
       `/api/v1/provider/holidays/${encodeURIComponent(holidayId)}`,
-      body,
+      wire,
     );
   },
 

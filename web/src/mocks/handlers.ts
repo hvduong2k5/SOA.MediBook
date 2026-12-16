@@ -862,11 +862,29 @@ export const handlers = [
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const body = (await request.json()) as Omit<Doctor, 'id'>;
+    const body = (await request.json()) as Partial<Doctor> & {
+      displayName?: string;
+      firstName?: string;
+      lastName?: string;
+      academicTitle?: string;
+      biography?: string;
+      workStatus?: Doctor['status'];
+      doctorCode?: string;
+    };
     const created: Doctor = {
       ...body,
       id: `doc-${Date.now()}`,
-      status: body.status ?? 'ACTIVE',
+      userId: body.userId ?? null,
+      fullName:
+        body.fullName ??
+        body.displayName ??
+        [body.lastName, body.firstName].filter(Boolean).join(' ') ??
+        '',
+      title: body.title ?? body.academicTitle,
+      bio: body.bio ?? body.biography,
+      specialtyIds: body.specialtyIds ?? [],
+      branchIds: body.branchIds ?? [],
+      status: body.status ?? body.workStatus ?? 'ACTIVE',
       operationalStatus: body.operationalStatus ?? 'AVAILABLE',
     };
     mockDoctors.push(created);
@@ -881,7 +899,16 @@ export const handlers = [
     }
     const item = mockDoctors.find((d) => d.id === params.doctorId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<Doctor>;
+    const body = (await request.json()) as Partial<Doctor> & {
+      displayName?: string;
+      academicTitle?: string;
+      biography?: string;
+      workStatus?: Doctor['status'];
+    };
+    if (body.fullName === undefined && body.displayName !== undefined) item.fullName = body.displayName;
+    if (body.title === undefined && body.academicTitle !== undefined) item.title = body.academicTitle;
+    if (body.bio === undefined && body.biography !== undefined) item.bio = body.biography;
+    if (body.status === undefined && body.workStatus !== undefined) item.status = body.workStatus;
     Object.assign(item, body);
     return HttpResponse.json({ data: item, requestId: 'mock-req-doc-patch' });
   }),
@@ -1406,14 +1433,15 @@ export const handlers = [
     const body = (await request.json()) as {
       branchId?: string | null;
       holidayDate: string;
-      name: string;
+      name?: string;
+      holidayName?: string;
       description?: string;
     };
     const created: Holiday = {
       holidayId: `hol-${Date.now()}`,
       branchId: body.branchId ?? null,
       holidayDate: body.holidayDate,
-      name: body.name.trim(),
+      name: (body.name ?? body.holidayName ?? '').trim(),
       description: body.description?.trim(),
       status: 'ACTIVE',
     };
@@ -1429,7 +1457,8 @@ export const handlers = [
     }
     const item = getMockHolidays().find((h) => h.holidayId === params.holidayId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<Holiday>;
+    const body = (await request.json()) as Partial<Holiday> & { holidayName?: string };
+    if (body.name === undefined && body.holidayName !== undefined) item.name = body.holidayName;
     Object.assign(item, body);
     return HttpResponse.json({ data: item, requestId: 'mock-req-holiday-patch' });
   }),
@@ -1471,8 +1500,22 @@ export const handlers = [
     if (!user.roles.includes('ADMIN') || !user.permissions.includes('provider.manage')) {
       return HttpResponse.json({ status: 403, code: 'FORBIDDEN' }, { status: 403 });
     }
-    const body = (await request.json()) as Omit<MedicalService, 'id'>;
-    const created: MedicalService = { ...body, id: `svc-${Date.now()}`, status: body.status ?? 'ACTIVE' };
+    const body = (await request.json()) as Partial<MedicalService> & {
+      serviceCode?: string;
+      serviceName?: string;
+      serviceType?: string;
+      defaultDurationMinutes?: number;
+    };
+    const created: MedicalService = {
+      ...body,
+      id: `svc-${Date.now()}`,
+      code: body.code ?? body.serviceCode ?? '',
+      name: body.name ?? body.serviceName ?? '',
+      specialtyId: body.specialtyId ?? '',
+      durationMinutes: body.durationMinutes ?? body.defaultDurationMinutes ?? 20,
+      priceVnd: body.priceVnd ?? 0,
+      status: body.status ?? 'ACTIVE',
+    };
     mockMedicalServices.push(created);
     return HttpResponse.json({ data: created, requestId: 'mock-req-svc-create' }, { status: 201 });
   }),
@@ -1485,7 +1528,17 @@ export const handlers = [
     }
     const item = mockMedicalServices.find((m) => m.id === params.medicalServiceId);
     if (!item) return HttpResponse.json({ status: 404, code: 'RESOURCE_NOT_FOUND' }, { status: 404 });
-    const body = (await request.json()) as Partial<MedicalService>;
+    const body = (await request.json()) as Partial<MedicalService> & {
+      serviceCode?: string;
+      serviceName?: string;
+      serviceType?: string;
+      defaultDurationMinutes?: number;
+    };
+    if (body.code === undefined && body.serviceCode !== undefined) item.code = body.serviceCode;
+    if (body.name === undefined && body.serviceName !== undefined) item.name = body.serviceName;
+    if (body.durationMinutes === undefined && body.defaultDurationMinutes !== undefined) {
+      item.durationMinutes = body.defaultDurationMinutes;
+    }
     Object.assign(item, body);
     return HttpResponse.json({ data: item, requestId: 'mock-req-svc-patch' });
   }),
@@ -1507,7 +1560,8 @@ export const handlers = [
     }
     const body = (await request.json()) as {
       medicalServiceId: string;
-      priceVnd: number;
+      priceVnd?: number;
+      amount?: number;
       effectiveFrom: string;
     };
     const existing = mockServicePrices.filter((p) => p.medicalServiceId === body.medicalServiceId);
@@ -1522,7 +1576,7 @@ export const handlers = [
       id: `price-${Date.now()}`,
       medicalServiceId: body.medicalServiceId,
       version: nextVersion,
-      priceVnd: body.priceVnd,
+      priceVnd: body.priceVnd ?? body.amount ?? 0,
       effectiveFrom: body.effectiveFrom,
       effectiveTo: null,
       status: 'ACTIVE',
@@ -1530,7 +1584,7 @@ export const handlers = [
     };
     mockServicePrices.push(created);
     const svc = mockMedicalServices.find((m) => m.id === body.medicalServiceId);
-    if (svc) svc.priceVnd = body.priceVnd;
+    if (svc) svc.priceVnd = created.priceVnd;
     return HttpResponse.json({ data: created, requestId: 'mock-req-price-create' }, { status: 201 });
   }),
 

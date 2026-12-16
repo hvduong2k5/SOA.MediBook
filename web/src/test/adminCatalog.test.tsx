@@ -193,6 +193,48 @@ describe('AdminCatalogPage (#85)', () => {
     expect(within(createdRow).getByText(/TK: patient01@clinic\.vn/)).toBeInTheDocument();
   });
 
+  it('tạo bác sĩ gửi payload đúng contract (không trường thừa ngoài schema)', async () => {
+    const seen: { body: Record<string, unknown> | null } = { body: null };
+    server.use(
+      http.post(`${env.VITE_API_BASE_URL}/api/v1/provider/doctors`, async ({ request }) => {
+        seen.body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          {
+            data: {
+              id: 'doc-new',
+              userId: null,
+              fullName: 'BS Test',
+              specialtyIds: [],
+              branchIds: [],
+              status: 'ACTIVE',
+            },
+          },
+          { status: 201 },
+        );
+      }),
+    );
+
+    const created = await adminCatalogApi.createDoctor({
+      fullName: 'BS Nguyễn Văn Test',
+      title: 'Bác sĩ Chuyên khoa I',
+      specialtyIds: ['spec-1'],
+      branchIds: ['branch-1'],
+    });
+
+    expect(created.data.id).toBe('doc-new');
+    expect(seen.body).toMatchObject({
+      displayName: 'BS Nguyễn Văn Test',
+      firstName: 'Test',
+      lastName: 'BS',
+      academicTitle: 'Bác sĩ Chuyên khoa I',
+    });
+    expect(seen.body).not.toHaveProperty('fullName');
+    expect(seen.body).not.toHaveProperty('title');
+    expect(seen.body).not.toHaveProperty('specialtyIds');
+    expect(seen.body).not.toHaveProperty('branchIds');
+    expect(seen.body?.doctorCode).toBeTruthy();
+  });
+
   it('chặn role không phải ADMIN truy cập /admin/catalog', async () => {
     renderAdminCatalogPage('reception.demo@medibook.local');
     expect(

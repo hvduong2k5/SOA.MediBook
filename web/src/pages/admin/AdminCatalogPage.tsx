@@ -508,24 +508,36 @@ export function AdminCatalogPage() {
           const specId = createSpecialtyId || specialties[0]?.id;
           const branchId = createBranchId || branches[0]?.id;
           if (!specId || !branchId) throw new Error('Vui lòng chọn chuyên khoa và cơ sở.');
-          return adminCatalogApi.createDoctor({
+          const created = await adminCatalogApi.createDoctor({
             ...(createDoctorUserId ? { userId: createDoctorUserId } : {}),
             fullName: name,
             title: createExtra.trim() || 'Bác sĩ',
             specialtyIds: [specId],
             branchIds: [branchId],
           });
+          // Chuyên khoa/cơ sở liên kết qua endpoint riêng (contract không nhận mảng trong body tạo bác sĩ).
+          await adminCatalogApi.replaceDoctorSpecialties(created.data.id, [specId]);
+          return created;
         }
         case 'services': {
           const specId = createSpecialtyId || specialties[0]?.id;
           if (!code || !specId) throw new Error('Vui lòng nhập mã dịch vụ và chọn chuyên khoa.');
-          return adminCatalogApi.createMedicalService({
+          const created = await adminCatalogApi.createMedicalService({
             code,
             name,
             specialtyId: specId,
             durationMinutes: Number(createDuration) || 20,
             priceVnd: Number(createPrice) || 250000,
           });
+          const initialPrice = Number(createPrice) || 250000;
+          if (initialPrice > 0) {
+            await adminCatalogApi.createServicePrice({
+              medicalServiceId: created.data.id,
+              priceVnd: initialPrice,
+              effectiveFrom: new Date().toISOString().slice(0, 10),
+            });
+          }
+          return created;
         }
       }
     },
