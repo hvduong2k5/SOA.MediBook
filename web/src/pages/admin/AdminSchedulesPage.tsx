@@ -174,9 +174,11 @@ export function AdminSchedulesPage() {
   const effectiveDocId = schedDoctorId || doctors[0]?.id || '';
   const effectiveBranchId = schedBranchId || branches[0]?.id || '';
   const effectiveShift =
-    shifts.find((s) => s.shiftId === schedShiftId) ??
-    shifts.find((s) => s.branchId === effectiveBranchId) ??
-    shifts[0];
+    schedShiftId === '__none__'
+      ? undefined
+      : (shifts.find((s) => s.shiftId === schedShiftId) ??
+        shifts.find((s) => s.branchId === effectiveBranchId) ??
+        shifts[0]);
 
   const specialtiesQuery = useQuery({
     queryKey: ['admin', 'schedules', 'specialties'],
@@ -260,6 +262,7 @@ export function AdminSchedulesPage() {
     setSchedStartTime(formatClockIct(s.startsAt));
     setSchedEndTime(formatClockIct(s.endsAt));
     if (s.shiftId) setSchedShiftId(s.shiftId);
+    else setSchedShiftId('__none__');
     if (s.specialtyId) setSchedSpecialtyId(s.specialtyId);
     setSchedRoomId(s.roomId ?? '');
     setSchedReason('');
@@ -267,8 +270,8 @@ export function AdminSchedulesPage() {
 
   const createScheduleMutation = useMutation({
     mutationFn: async (publishImmediately: boolean) => {
-      if (!effectiveDocId || !effectiveBranchId || !effectiveShift) {
-        throw new Error('Vui lòng chọn bác sĩ, cơ sở và ca làm việc.');
+      if (!effectiveDocId || !effectiveBranchId) {
+        throw new Error('Vui lòng chọn bác sĩ và cơ sở.');
       }
       const created = await providerApi.createSchedule(
         {
@@ -276,7 +279,7 @@ export function AdminSchedulesPage() {
           branchId: effectiveBranchId,
           specialtyId: effectiveSpecialtyId,
           ...(schedRoomId ? { roomId: schedRoomId } : {}),
-          shiftId: effectiveShift.shiftId,
+          ...(effectiveShift?.shiftId ? { shiftId: effectiveShift.shiftId } : {}),
           startsAt: ictDateTimeUtc(schedDate, schedStartTime),
           endsAt: ictDateTimeUtc(schedDate, schedEndTime),
         },
@@ -624,6 +627,7 @@ export function AdminSchedulesPage() {
                     variant="primary"
                     onClick={() => {
                       setSelectedScheduleId(null);
+                      setSchedShiftId('');
                       setSchedReason('');
                       setScheduleFormError(null);
                       setScheduleFormOpen(true);
@@ -779,6 +783,7 @@ export function AdminSchedulesPage() {
                                 aria-label={`Tạo ca ngày ${formatDateVi(day)}`}
                                 onClick={() => {
                                   setSelectedScheduleId(null);
+                                  setSchedShiftId('');
                                   setSchedDate(day);
                                   setSchedReason('');
                                   setScheduleFormError(null);
@@ -1257,7 +1262,7 @@ export function AdminSchedulesPage() {
                   <select
                     id="sched-shift-select"
                     className="ui-input"
-                    value={effectiveShift?.shiftId ?? ''}
+                    value={schedShiftId === '__none__' ? '__none__' : (effectiveShift?.shiftId ?? '')}
                     onChange={(e) => {
                       setSchedShiftId(e.target.value);
                       const nextShift = shifts.find((s) => s.shiftId === e.target.value);
@@ -1267,6 +1272,7 @@ export function AdminSchedulesPage() {
                       }
                     }}
                   >
+                    <option value="__none__">Không gắn ca</option>
                     {shifts.map((s) => (
                       <option key={s.shiftId} value={s.shiftId}>
                         {s.shiftName} ({s.startsAtTime.slice(0, 5)}–{s.endsAtTime.slice(0, 5)})
