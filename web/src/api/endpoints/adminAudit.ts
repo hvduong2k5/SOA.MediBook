@@ -60,15 +60,37 @@ function normalizeList<T>(res: unknown, mapItem: (raw: RawRecord) => T): Paginat
   };
 }
 
+function formatDetailValue(value: unknown): string {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'object') {
+    const text = JSON.stringify(value);
+    return text.length > 40 ? `${text.slice(0, 40)}…` : text;
+  }
+  return String(value);
+}
+
+/**
+ * Audit detail can be a free-text string (most services) or a structured object
+ * (Scheduling policy before/after diffs). Render objects as a readable diff
+ * summary instead of raw JSON that overflows the table.
+ */
 function detailToString(detail: unknown, fallback: string): string {
   if (typeof detail === 'string' && detail) return detail;
   if (detail && typeof detail === 'object') {
-    try {
-      const text = JSON.stringify(detail);
-      return text.length > 160 ? `${text.slice(0, 160)}…` : text;
-    } catch {
-      return fallback;
+    const record = detail as Record<string, unknown>;
+    const before = record.before as Record<string, unknown> | undefined;
+    const after = record.after as Record<string, unknown> | undefined;
+    if (before && after && typeof before === 'object' && typeof after === 'object') {
+      const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+      const diffs = keys
+        .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+        .map((k) => `${k}: ${formatDetailValue(before[k])} → ${formatDetailValue(after[k])}`);
+      return diffs.length > 0 ? diffs.join(' · ') : fallback;
     }
+    const entries = Object.entries(record)
+      .slice(0, 6)
+      .map(([key, value]) => `${key}: ${formatDetailValue(value)}`);
+    return entries.length > 0 ? entries.join(' · ') : fallback;
   }
   return fallback;
 }

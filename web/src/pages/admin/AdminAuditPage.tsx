@@ -444,7 +444,7 @@ export function AdminAuditPage() {
           ) : (
             <>
               <div className="patient-table-wrap">
-                <table className="patient-table">
+                <table className="patient-table audit-table">
                   <thead>
                     <tr>
                       <th>Service</th>
@@ -469,7 +469,7 @@ export function AdminAuditPage() {
                         </td>
                         <td>
                           <div className="audit-action-text">{row.action}</div>
-                          <div className="patient-panel__meta">{row.detail}</div>
+                          <div className="patient-panel__meta audit-detail-text">{row.detail}</div>
                         </td>
                         <td>
                           <StatusBadge label={pageScope} tone="info" />
@@ -617,7 +617,7 @@ export function AdminAuditPage() {
             </div>
             <div className="ui-field">
               <span className="ui-field__label">Audit Reason</span>
-              <p>{detailRow.detail}</p>
+              <p className="audit-detail-full">{detailRow.detail}</p>
             </div>
           </div>
         ) : null}
