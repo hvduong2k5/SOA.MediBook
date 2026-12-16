@@ -118,11 +118,7 @@ export function AffectedAppointmentsSection({
     <section className={embedded ? 'patient-stack' : 'ui-card patient-panel'} aria-label={title}>
       <div className="patient-panel__head">
         <div>
-          {embedded ? (
-            <h3 className="schedule-section-label">{title.toUpperCase()}</h3>
-          ) : (
-            <h2 className="patient-panel__title">{title}</h2>
-          )}
+          {embedded ? null : <h2 className="patient-panel__title">{title}</h2>}
           <span className="patient-panel__meta">
             Sắp xếp theo phát hiện mới nhất · {items.length} lịch hẹn chưa xử lý
           </span>

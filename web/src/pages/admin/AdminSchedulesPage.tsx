@@ -898,37 +898,31 @@ export function AdminSchedulesPage() {
                   <span className="patient-panel__meta">
                     Duyệt hoặc từ chối đơn nghỉ phép chờ xử lý.
                   </span>
-                  <div className="schedule-affected-dropdown-wrap">
-                    <Button variant="secondary" onClick={() => setConflictsOpen((v) => !v)}>
+                  <div>
+                    <Button variant="secondary" onClick={() => setConflictsOpen(true)}>
                       Xem danh sách ảnh hưởng
                     </Button>
-                    {conflictsOpen ? (
-                      <>
-                        <div
-                          className="schedule-affected-backdrop"
-                          aria-hidden="true"
-                          onClick={() => setConflictsOpen(false)}
+                    <Modal
+                      open={conflictsOpen}
+                      onClose={() => setConflictsOpen(false)}
+                      title="Danh sách lịch hẹn bị ảnh hưởng"
+                      className="ui-modal--wide"
+                    >
+                      <div className="patient-stack">
+                        <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
+                          Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ
+                          được phát tới Scheduling Service để đánh dấu xung đột — tuyệt đối không tự
+                          động hủy các confirmed appointment.
+                        </Alert>
+                        <AffectedAppointmentsSection
+                          branchId={filterBranchId || undefined}
+                          doctorId={filterDoctorId || undefined}
+                          canManage={user.permissions.includes('appointment.manage')}
+                          title="Danh sách lịch hẹn bị ảnh hưởng"
+                          embedded
                         />
-                        <div
-                          className="schedule-affected-dropdown"
-                          role="dialog"
-                          aria-label="Appointment bị ảnh hưởng"
-                        >
-                          <Alert tone="warning" title="Slot / lịch hẹn cần rà soát">
-                            Khi Publish hoặc Hủy lịch, sự kiện <code>DoctorScheduleChanged</code> sẽ
-                            được phát tới Scheduling Service để đánh dấu xung đột — tuyệt đối không
-                            tự động hủy các confirmed appointment.
-                          </Alert>
-                          <AffectedAppointmentsSection
-                            branchId={filterBranchId || undefined}
-                            doctorId={filterDoctorId || undefined}
-                            canManage={user.permissions.includes('appointment.manage')}
-                            title="Danh sách lịch hẹn bị ảnh hưởng"
-                            embedded
-                          />
-                        </div>
-                      </>
-                    ) : null}
+                      </div>
+                    </Modal>
                   </div>
                 </div>
                 <div className="patient-table-wrap">
