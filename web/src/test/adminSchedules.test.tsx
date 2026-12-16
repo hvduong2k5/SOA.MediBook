@@ -58,6 +58,17 @@ describe('AdminSchedulesPage (#86)', () => {
     // Icon bút trên ô ca mở popup Biểu mẫu ca / lịch
     const editButtons = await screen.findAllByRole('button', { name: /Chỉnh sửa ca/ });
     expect(editButtons.length).toBeGreaterThan(0);
+
+    // Ô lịch đã hủy không có nút bút chỉnh sửa
+    const cancelledBadges = screen.queryAllByText('CANCELLED');
+    if (cancelledBadges.length > 0) {
+      const wrap = cancelledBadges[0]!.closest('.schedule-cell-wrap');
+      if (wrap) {
+        expect(
+          within(wrap as HTMLElement).queryByRole('button', { name: /Chỉnh sửa ca/ }),
+        ).not.toBeInTheDocument();
+      }
+    }
     await user.click(editButtons[0]!);
     const editDialog = await screen.findByRole('dialog');
     expect(within(editDialog).getByLabelText('startsAt')).toBeInTheDocument();
@@ -101,11 +112,13 @@ describe('AdminSchedulesPage (#86)', () => {
     const user = userEvent.setup();
     renderAdminSchedulesPage();
 
-    // Tab Ca làm việc
+    // Tab Ca làm việc: nút Thêm ca làm việc mở popup tạo ca
     await user.click(await screen.findByRole('tab', { name: 'Ca làm việc' }));
-    await user.type(screen.getByLabelText('Mã ca'), 'SHIFT_NIGHT');
-    await user.type(screen.getByLabelText('Tên ca'), 'Ca đêm');
     await user.click(screen.getByRole('button', { name: '+ Thêm ca làm việc' }));
+    const shiftDialog = await screen.findByRole('dialog');
+    await user.type(within(shiftDialog).getByLabelText('Mã ca'), 'SHIFT_NIGHT');
+    await user.type(within(shiftDialog).getByLabelText('Tên ca'), 'Ca đêm');
+    await user.click(within(shiftDialog).getByRole('button', { name: '+ Thêm ca làm việc' }));
     expect(await screen.findByText('Ca đêm')).toBeInTheDocument();
 
     // Tab Nghỉ phép

@@ -86,6 +86,7 @@ export function AdminSchedulesPage() {
   const [schedReason, setSchedReason] = useState('');
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | null>(null);
   const [scheduleFormOpen, setScheduleFormOpen] = useState(false);
+  const [shiftFormOpen, setShiftFormOpen] = useState(false);
   const [scheduleFormError, setScheduleFormError] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [leaveError, setLeaveError] = useState<string | null>(null);
@@ -174,12 +175,20 @@ export function AdminSchedulesPage() {
 
   const effectiveDocId = schedDoctorId || doctors[0]?.id || '';
   const effectiveBranchId = schedBranchId || branches[0]?.id || '';
+  // Ca thuộc cơ sở đang chọn trong form (mỗi cơ sở có bộ ca mã giống nhau như SHIFT_AM/PM/EVENING).
+  const formShifts = useMemo(
+    () =>
+      activeShifts.filter(
+        (s) => !effectiveBranchId || s.branchId === effectiveBranchId,
+      ),
+    [activeShifts, effectiveBranchId],
+  );
   const effectiveShift =
     schedShiftId === '__none__'
       ? undefined
-      : (activeShifts.find((s) => s.shiftId === schedShiftId) ??
-        activeShifts.find((s) => s.branchId === effectiveBranchId) ??
-        activeShifts[0]);
+      : (formShifts.find((s) => s.shiftId === schedShiftId) ??
+        formShifts.find((s) => s.branchId === effectiveBranchId) ??
+        formShifts[0]);
 
   const specialtiesQuery = useQuery({
     queryKey: ['admin', 'schedules', 'specialties'],
@@ -374,6 +383,7 @@ export function AdminSchedulesPage() {
       );
     },
     onSuccess: async () => {
+      setShiftFormOpen(false);
       setShiftCode('');
       setShiftName('');
       setFeedback({ tone: 'success', text: 'Đã tạo ca làm việc mới.' });
@@ -622,26 +632,11 @@ export function AdminSchedulesPage() {
                     {formatDateVi(addDaysIso(weekStart, 6))}
                   </p>
                 </div>
-                <div className="schedule-panel-head-actions">
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    onClick={() => {
-                      setSelectedScheduleId(null);
-                      setSchedShiftId('');
-                      setSchedReason('');
-                      setScheduleFormError(null);
-                      setScheduleFormOpen(true);
-                    }}
-                  >
-                    + Thêm ca khám
-                  </Button>
-                  <div className="patient-actions-row" aria-label="Chú thích trạng thái lịch">
-                    <StatusBadge label="PUBLISHED" tone="success" />
-                    <StatusBadge label="DRAFT" tone="warning" />
-                    <StatusBadge label="NGHỈ LỄ" tone="neutral" />
-                    <span className="schedule-conflict-legend">● Xung đột</span>
-                  </div>
+                <div className="patient-actions-row" aria-label="Chú thích trạng thái lịch">
+                  <StatusBadge label="PUBLISHED" tone="success" />
+                  <StatusBadge label="DRAFT" tone="warning" />
+                  <StatusBadge label="NGHỈ LỄ" tone="neutral" />
+                  <span className="schedule-conflict-legend">● Xung đột</span>
                 </div>
               </div>
 
@@ -685,7 +680,23 @@ export function AdminSchedulesPage() {
               </div>
 
               {activeTab === 'schedules' ? (
-                schedulesQuery.isPending ? (
+                <>
+                <div className="schedule-add-row">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => {
+                      setSelectedScheduleId(null);
+                      setSchedShiftId('');
+                      setSchedReason('');
+                      setScheduleFormError(null);
+                      setScheduleFormOpen(true);
+                    }}
+                  >
+                    + Thêm ca khám
+                  </Button>
+                </div>
+                {schedulesQuery.isPending ? (
                   <Skeleton height="220px" />
                 ) : schedulesQuery.isError ? (
                   <ErrorState
@@ -747,6 +758,7 @@ export function AdminSchedulesPage() {
                                     }
                                   />
                                 </button>
+                                {s.status !== 'CANCELLED' ? (
                                 <button
                                   type="button"
                                   className="schedule-cell__edit"
@@ -760,6 +772,7 @@ export function AdminSchedulesPage() {
                                 >
                                   ✎
                                 </button>
+                                ) : null}
                                 </div>
                               );
                             })}
@@ -800,15 +813,23 @@ export function AdminSchedulesPage() {
                     })}
                   </div>
                 )
+                }
+                </>
               ) : null}
 
               {activeTab === 'shifts' ? (
                 <div className="patient-stack">
+                  <div className="schedule-add-row">
+                    <Button type="button" variant="primary" onClick={() => setShiftFormOpen(true)}>
+                      + Thêm ca làm việc
+                    </Button>
+                  </div>
                   <div className="patient-table-wrap">
                     <table className="patient-table">
                       <thead>
                         <tr>
                           <th>Mã / Tên ca</th>
+                          <th>Cơ sở</th>
                           <th>Khung giờ</th>
                           <th>Thời lượng slot</th>
                           <th>Trạng thái</th>
@@ -821,6 +842,12 @@ export function AdminSchedulesPage() {
                             <td>
                               <strong>{sh.shiftName}</strong>
                               <div className="patient-panel__meta">{sh.shiftCode}</div>
+                            </td>
+                            <td>
+                              <div>{branchMap.get(sh.branchId)?.name ?? sh.branchId}</div>
+                              <div className="patient-panel__meta">
+                                {branchMap.get(sh.branchId)?.code ?? ''}
+                              </div>
                             </td>
                             <td>
                               {sh.startsAtTime.slice(0, 5)} – {sh.endsAtTime.slice(0, 5)}
@@ -852,75 +879,7 @@ export function AdminSchedulesPage() {
                     </table>
                   </div>
 
-                  <div className="patient-filters">
-                    <div className="ui-field">
-                      <label className="ui-field__label" htmlFor="shift-code-input">
-                        Mã ca
-                      </label>
-                      <input
-                        id="shift-code-input"
-                        className="ui-input"
-                        value={shiftCode}
-                        onChange={(e) => setShiftCode(e.target.value)}
-                        placeholder="VD: SHIFT_EXTRA"
-                      />
-                    </div>
-                    <div className="ui-field">
-                      <label className="ui-field__label" htmlFor="shift-name-input">
-                        Tên ca
-                      </label>
-                      <input
-                        id="shift-name-input"
-                        className="ui-input"
-                        value={shiftName}
-                        onChange={(e) => setShiftName(e.target.value)}
-                        placeholder="VD: Ca tăng cường"
-                      />
-                    </div>
-                    <div className="ui-field">
-                      <label className="ui-field__label" htmlFor="shift-start-input">
-                        Bắt đầu
-                      </label>
-                      <input
-                        id="shift-start-input"
-                        className="ui-input"
-                        value={shiftStart}
-                        onChange={(e) => setShiftStart(e.target.value)}
-                      />
-                    </div>
-                    <div className="ui-field">
-                      <label className="ui-field__label" htmlFor="shift-end-input">
-                        Kết thúc
-                      </label>
-                      <input
-                        id="shift-end-input"
-                        className="ui-input"
-                        value={shiftEnd}
-                        onChange={(e) => setShiftEnd(e.target.value)}
-                      />
-                    </div>
-                    <div className="ui-field">
-                      <label className="ui-field__label" htmlFor="shift-duration-input">
-                        Slot (phút)
-                      </label>
-                      <input
-                        id="shift-duration-input"
-                        className="ui-input"
-                        type="number"
-                        value={shiftDuration}
-                        onChange={(e) => setShiftDuration(e.target.value)}
-                      />
-                    </div>
-                    <div className="patient-filters__action">
-                      <Button
-                        variant="primary"
-                        loading={createShiftMutation.isPending}
-                        onClick={() => createShiftMutation.mutate()}
-                      >
-                        + Thêm ca làm việc
-                      </Button>
-                    </div>
-                  </div>
+
                 </div>
               ) : null}
 
@@ -1189,6 +1148,83 @@ export function AdminSchedulesPage() {
       </div>
 
       <Modal
+        open={shiftFormOpen}
+        onClose={() => setShiftFormOpen(false)}
+        className="ui-modal--wide"
+        title="Thêm ca làm việc"
+      >
+                  <div className="patient-filters">
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="shift-code-input">
+                        Mã ca
+                      </label>
+                      <input
+                        id="shift-code-input"
+                        className="ui-input"
+                        value={shiftCode}
+                        onChange={(e) => setShiftCode(e.target.value)}
+                        placeholder="VD: SHIFT_EXTRA"
+                      />
+                    </div>
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="shift-name-input">
+                        Tên ca
+                      </label>
+                      <input
+                        id="shift-name-input"
+                        className="ui-input"
+                        value={shiftName}
+                        onChange={(e) => setShiftName(e.target.value)}
+                        placeholder="VD: Ca tăng cường"
+                      />
+                    </div>
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="shift-start-input">
+                        Bắt đầu
+                      </label>
+                      <input
+                        id="shift-start-input"
+                        className="ui-input"
+                        value={shiftStart}
+                        onChange={(e) => setShiftStart(e.target.value)}
+                      />
+                    </div>
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="shift-end-input">
+                        Kết thúc
+                      </label>
+                      <input
+                        id="shift-end-input"
+                        className="ui-input"
+                        value={shiftEnd}
+                        onChange={(e) => setShiftEnd(e.target.value)}
+                      />
+                    </div>
+                    <div className="ui-field">
+                      <label className="ui-field__label" htmlFor="shift-duration-input">
+                        Slot (phút)
+                      </label>
+                      <input
+                        id="shift-duration-input"
+                        className="ui-input"
+                        type="number"
+                        value={shiftDuration}
+                        onChange={(e) => setShiftDuration(e.target.value)}
+                      />
+                    </div>
+                    <div className="patient-filters__action">
+                      <Button
+                        variant="primary"
+                        loading={createShiftMutation.isPending}
+                        onClick={() => createShiftMutation.mutate()}
+                      >
+                        + Thêm ca làm việc
+                      </Button>
+                    </div>
+                  </div>
+      </Modal>
+
+      <Modal
         open={scheduleFormOpen}
         onClose={() => setScheduleFormOpen(false)}
         className="ui-modal--wide"
@@ -1274,7 +1310,7 @@ export function AdminSchedulesPage() {
                     }}
                   >
                     <option value="__none__">Không gắn ca</option>
-                    {activeShifts.map((s) => (
+                    {formShifts.map((s) => (
                       <option key={s.shiftId} value={s.shiftId}>
                         {s.shiftName} ({s.startsAtTime.slice(0, 5)}–{s.endsAtTime.slice(0, 5)})
                       </option>
@@ -1438,15 +1474,8 @@ export function AdminSchedulesPage() {
           </Alert>
           {cancelError ? <Alert tone="danger">{cancelError}</Alert> : null}
           <div className="ui-field">
-            <label className="ui-field__label" htmlFor="cancel-schedule-reason">
-              Lý do hủy lịch
-            </label>
-            <input
-              id="cancel-schedule-reason"
-              className="ui-input"
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-            />
+            <span className="ui-field__label">Lý do hủy lịch</span>
+            <p className="schedule-cancel-reason-view">{cancelReason}</p>
           </div>
         </div>
       </Modal>
