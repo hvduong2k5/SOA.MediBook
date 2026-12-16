@@ -86,6 +86,9 @@ export function AdminSchedulesPage() {
   const [schedReason, setSchedReason] = useState('');
   const [selectedScheduleId, setSelectedScheduleId] = useState<string | null>(null);
   const [scheduleFormOpen, setScheduleFormOpen] = useState(false);
+  const [scheduleFormError, setScheduleFormError] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [leaveError, setLeaveError] = useState<string | null>(null);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<DoctorSchedule | null>(null);
   const [cancelReason, setCancelReason] = useState('Điều chỉnh lịch phân công phòng khám');
@@ -241,6 +244,14 @@ export function AdminSchedulesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveShift?.shiftId, selectedScheduleId]);
 
+  // Lỗi trong popup chỉ thuộc popup đó: mở popup mới (hủy lịch / quyết định nghỉ) thì xóa lỗi cũ.
+  useEffect(() => {
+    if (cancelTarget) setCancelError(null);
+  }, [cancelTarget]);
+  useEffect(() => {
+    if (leaveTarget) setLeaveError(null);
+  }, [leaveTarget]);
+
   const selectScheduleCell = (s: DoctorSchedule) => {
     setSelectedScheduleId(s.scheduleId);
     setSchedDoctorId(s.doctorId);
@@ -278,6 +289,7 @@ export function AdminSchedulesPage() {
     },
     onSuccess: async (res) => {
       setScheduleFormOpen(false);
+      setScheduleFormError(null);
       setFeedback({
         tone: 'success',
         text: res.publishImmediately
@@ -287,10 +299,9 @@ export function AdminSchedulesPage() {
       await invalidateAll();
     },
     onError: (err) => {
-      setFeedback({
-        tone: 'danger',
-        text: err instanceof Error ? err.message : 'Không thể lưu lịch bác sĩ.',
-      });
+      const msg = err instanceof Error ? err.message : 'Không thể lưu lịch bác sĩ.';
+      setScheduleFormError(msg);
+      setFeedback({ tone: 'danger', text: msg });
     },
   });
 
@@ -298,6 +309,7 @@ export function AdminSchedulesPage() {
     mutationFn: (schedule: DoctorSchedule) => providerApi.publishSchedule(schedule.scheduleId, schedule.scheduleVersion),
     onSuccess: async () => {
       setScheduleFormOpen(false);
+      setScheduleFormError(null);
       setFeedback({
         tone: 'success',
         text: 'Đã Publish lịch và phát sự kiện DoctorScheduleChanged tới Scheduling.',
@@ -305,10 +317,12 @@ export function AdminSchedulesPage() {
       await invalidateAll();
     },
     onError: async (err) => {
-      setFeedback({ tone: 'danger', text: err instanceof ApiError &&
+      const msg = err instanceof ApiError &&
         (err.code === 'STALE_RESOURCE_VERSION' || err.code === 'RESOURCE_VERSION_REQUIRED')
         ? 'Lịch đã thay đổi. Kiểm tra danh sách mới trước khi phát hành lại.'
-        : err instanceof Error ? err.message : 'Không thể phát hành lịch.' });
+        : err instanceof Error ? err.message : 'Không thể phát hành lịch.';
+      setScheduleFormError(msg);
+      setFeedback({ tone: 'danger', text: msg });
       await invalidateAll();
     },
   });
@@ -328,10 +342,12 @@ export function AdminSchedulesPage() {
       await invalidateAll();
     },
     onError: async (err) => {
-      setFeedback({ tone: 'danger', text: err instanceof ApiError &&
+      const msg = err instanceof ApiError &&
         (err.code === 'STALE_RESOURCE_VERSION' || err.code === 'RESOURCE_VERSION_REQUIRED')
         ? 'Lịch đã thay đổi. Đóng hộp thoại rồi chọn lại lịch từ danh sách mới.'
-        : err instanceof Error ? err.message : 'Không thể hủy lịch.' });
+        : err instanceof Error ? err.message : 'Không thể hủy lịch.';
+      setCancelError(msg);
+      setFeedback({ tone: 'danger', text: msg });
       await invalidateAll();
     },
   });
@@ -395,10 +411,9 @@ export function AdminSchedulesPage() {
       await invalidateAll();
     },
     onError: (err) => {
-      setFeedback({
-        tone: 'danger',
-        text: err instanceof Error ? err.message : 'Không thể xử lý đơn nghỉ phép.',
-      });
+      const msg = err instanceof Error ? err.message : 'Không thể xử lý đơn nghỉ phép.';
+      setLeaveError(msg);
+      setFeedback({ tone: 'danger', text: msg });
     },
   });
 
@@ -610,6 +625,7 @@ export function AdminSchedulesPage() {
                     onClick={() => {
                       setSelectedScheduleId(null);
                       setSchedReason('');
+                      setScheduleFormError(null);
                       setScheduleFormOpen(true);
                     }}
                   >
@@ -733,6 +749,7 @@ export function AdminSchedulesPage() {
                                   title="Chỉnh sửa ca / lịch"
                                   onClick={() => {
                                     selectScheduleCell(s);
+                                    setScheduleFormError(null);
                                     setScheduleFormOpen(true);
                                   }}
                                 >
@@ -764,6 +781,7 @@ export function AdminSchedulesPage() {
                                   setSelectedScheduleId(null);
                                   setSchedDate(day);
                                   setSchedReason('');
+                                  setScheduleFormError(null);
                                   setScheduleFormOpen(true);
                                 }}
                               >
@@ -1170,6 +1188,7 @@ export function AdminSchedulesPage() {
         className="ui-modal--wide"
         title="Biểu mẫu ca / lịch"
       >
+        {scheduleFormError ? <Alert tone="danger">{scheduleFormError}</Alert> : null}
             <section className="ui-card patient-panel">
               <div className="patient-panel__head">
                 <div>
@@ -1410,7 +1429,7 @@ export function AdminSchedulesPage() {
           <Alert tone="warning">
             Hủy lịch nguồn sẽ KHÔNG tự động hủy các confirmed appointment đã đặt.
           </Alert>
-          {feedback?.tone === 'danger' && <Alert tone="danger">{feedback.text}</Alert>}
+          {cancelError ? <Alert tone="danger">{cancelError}</Alert> : null}
           <div className="ui-field">
             <label className="ui-field__label" htmlFor="cancel-schedule-reason">
               Lý do hủy lịch
@@ -1449,6 +1468,7 @@ export function AdminSchedulesPage() {
         }
       >
         <div className="patient-stack">
+          {leaveError ? <Alert tone="danger">{leaveError}</Alert> : null}
           <div className="ui-field">
             <label className="ui-field__label" htmlFor="leave-decision-reason">
               Lý do quyết định

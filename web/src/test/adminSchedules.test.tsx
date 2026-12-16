@@ -75,6 +75,28 @@ describe('AdminSchedulesPage (#86)', () => {
     ).toBeInTheDocument();
   });
 
+  it('lỗi quyết định nghỉ hiện trong popup, popup không tự đóng khi chưa xử lý xong', async () => {
+    const user = userEvent.setup();
+    renderAdminSchedulesPage();
+
+    const approveButtons = await screen.findAllByRole('button', { name: 'Duyệt' });
+    await user.click(approveButtons[0]!);
+    const modal = await screen.findByRole('dialog');
+
+    const reasonInput = within(modal).getByLabelText('Lý do quyết định');
+    await user.clear(reasonInput);
+    await user.click(within(modal).getByRole('button', { name: 'Xác nhận quyết định' }));
+
+    // Lỗi hiện ngay trong popup và popup vẫn mở để sửa/đóng bằng X
+    expect(
+      await within(modal).findByText('Vui lòng nhập lý do phê duyệt / từ chối.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    await user.click(within(modal).getByRole('button', { name: 'Đóng hộp thoại' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('tạo ca làm việc mới, duyệt đơn nghỉ phép với lý do và CRUD ngày lễ', async () => {
     const user = userEvent.setup();
     renderAdminSchedulesPage();
@@ -100,6 +122,7 @@ describe('AdminSchedulesPage (#86)', () => {
     await user.click(screen.getByRole('button', { name: '+ Thêm ngày lễ' }));
     expect(await screen.findByText('Quốc khánh 2/9')).toBeInTheDocument();
   });
+
 
   it('chặn role không phải ADMIN truy cập /admin/schedules', async () => {
     renderAdminSchedulesPage('doctor.demo@medibook.local');
