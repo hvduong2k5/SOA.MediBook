@@ -700,15 +700,20 @@ export function AdminSchedulesPage() {
                                     {formatClockIct(s.startsAt)}–{formatClockIct(s.endsAt)}
                                     {conflict ? <span className="schedule-cell__dot" aria-hidden="true" /> : null}
                                   </span>
-                                  <span className="schedule-cell__meta">
-                                    {s.roomId
-                                      ? `${rooms.find((r) => r.roomId === s.roomId)?.roomCode ?? 'PT'} • `
-                                      : ''}
-                                    {s.specialtyId
-                                      ? (specialtyMap.get(s.specialtyId)?.name ?? 'CK')
-                                      : '—'}
-                                    {' • '}
-                                    {doctorMap.get(s.doctorId)?.fullName ?? ''}
+                                  <span className="schedule-cell__lines">
+                                    <span className="schedule-cell__meta">
+                                      {s.roomId
+                                        ? (rooms.find((r) => r.roomId === s.roomId)?.roomCode ?? 'PT')
+                                        : '—'}
+                                    </span>
+                                    <span className="schedule-cell__meta">
+                                      {s.specialtyId
+                                        ? (specialtyMap.get(s.specialtyId)?.name ?? 'CK')
+                                        : '—'}
+                                    </span>
+                                    <span className="schedule-cell__meta">
+                                      {doctorMap.get(s.doctorId)?.fullName ?? s.doctorId.slice(0, 8)}
+                                    </span>
                                   </span>
                                   <StatusBadge
                                     label={s.status}
