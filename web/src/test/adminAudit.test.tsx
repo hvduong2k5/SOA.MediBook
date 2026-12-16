@@ -25,6 +25,7 @@ function renderAdminAuditPage(email = 'admin.demo@medibook.local') {
         ),
       },
       { path: '/login', element: <div>Login</div> },
+      { path: '/doctor/queue', element: <h1>Hàng đợi được phân công</h1> },
     ],
     { initialEntries: ['/admin/audit'] },
   );
@@ -97,6 +98,8 @@ describe('AdminAuditPage (#89 — F111 & OUT F098–F105/F112)', () => {
 
   it('chặn DOCTOR và PATIENT truy cập /admin/audit', async () => {
     renderAdminAuditPage('doctor.demo@medibook.local');
-    expect(await screen.findByText(/Không có quyền truy cập/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Hàng đợi được phân công' }),
+    ).toBeInTheDocument();
   });
 });

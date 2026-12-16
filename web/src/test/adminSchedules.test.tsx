@@ -26,6 +26,7 @@ function renderAdminSchedulesPage(email = 'admin.demo@medibook.local') {
         ),
       },
       { path: '/login', element: <div>Login</div> },
+      { path: '/doctor/queue', element: <h1>Hàng đợi được phân công</h1> },
     ],
     { initialEntries: ['/admin/schedules'] },
   );
@@ -48,15 +49,27 @@ describe('AdminSchedulesPage (#86)', () => {
       await screen.findByRole('heading', { name: 'Lịch nguồn, nghỉ và ngày lễ' }),
     ).toBeInTheDocument();
     expect(screen.getByText('AD03')).toBeInTheDocument();
-    expect(screen.getByText('Biểu mẫu ca / lịch')).toBeInTheDocument();
     expect(await screen.findByLabelText('Lưới ca khám theo tuần')).toBeInTheDocument();
 
     const conflictCard = screen.getByLabelText('Xung đột lịch');
     await user.click(within(conflictCard).getByRole('button', { name: 'Xem danh sách ảnh hưởng' }));
     expect(within(conflictCard).getByText('Slot / lịch hẹn cần rà soát')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Ngày hiệu lực'), { target: { value: addDaysIso(ictToday(), 28) } });
-    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    // Icon bút trên ô ca mở popup Biểu mẫu ca / lịch
+    const editButtons = await screen.findAllByRole('button', { name: /Chỉnh sửa ca/ });
+    expect(editButtons.length).toBeGreaterThan(0);
+    await user.click(editButtons[0]!);
+    const editDialog = await screen.findByRole('dialog');
+    expect(within(editDialog).getByLabelText('startsAt')).toBeInTheDocument();
+    await user.click(within(editDialog).getByRole('button', { name: 'Đóng hộp thoại' }));
+
+    // Nút Thêm ca khám mở popup tạo lịch mới
+    await user.click(screen.getByRole('button', { name: '+ Thêm ca khám' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Ngày hiệu lực'), {
+      target: { value: addDaysIso(ictToday(), 28) },
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
     expect(
       await screen.findByText(/Đã tạo và Publish lịch bác sĩ \(phát sự kiện DoctorScheduleChanged/),
     ).toBeInTheDocument();
@@ -90,6 +103,8 @@ describe('AdminSchedulesPage (#86)', () => {
 
   it('chặn role không phải ADMIN truy cập /admin/schedules', async () => {
     renderAdminSchedulesPage('doctor.demo@medibook.local');
-    expect(await screen.findByText(/Không có quyền truy cập/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Hàng đợi được phân công' }),
+    ).toBeInTheDocument();
   });
 });

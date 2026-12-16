@@ -25,6 +25,7 @@ function renderAdminPoliciesPage(email = 'admin.demo@medibook.local') {
         ),
       },
       { path: '/login', element: <div>Login</div> },
+      { path: '/patient/dashboard', element: <h1>Dashboard bệnh nhân</h1> },
     ],
     { initialEntries: ['/admin/policies'] },
   );
@@ -100,6 +101,8 @@ describe('AdminPoliciesPage (#87)', () => {
 
   it('chặn role không phải ADMIN truy cập /admin/policies', async () => {
     renderAdminPoliciesPage('patient.demo@medibook.local');
-    expect(await screen.findByText(/Không có quyền truy cập/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Dashboard bệnh nhân' }),
+    ).toBeInTheDocument();
   });
 });

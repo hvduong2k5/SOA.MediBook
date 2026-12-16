@@ -25,6 +25,7 @@ function renderAdminUsersPage(email = 'admin.demo@medibook.local') {
         ),
       },
       { path: '/login', element: <div>Login</div> },
+      { path: '/doctor/queue', element: <h1>Hàng đợi được phân công</h1> },
     ],
     { initialEntries: ['/admin/users'] },
   );
@@ -177,6 +178,8 @@ describe('AdminUsersPage (#84 — F022 & Deferred F007/F008)', () => {
   it('chặn role không phải ADMIN truy cập /admin/users', async () => {
     renderAdminUsersPage('doctor.demo@medibook.local');
 
-    expect(await screen.findByText(/Không có quyền truy cập/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Hàng đợi được phân công' }),
+    ).toBeInTheDocument();
   });
 });

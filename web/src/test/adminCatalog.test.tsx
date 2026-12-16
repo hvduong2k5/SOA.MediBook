@@ -30,6 +30,7 @@ function renderAdminCatalogPage(email = 'admin.demo@medibook.local') {
         ),
       },
       { path: '/login', element: <div>Login</div> },
+      { path: '/reception/queue-board', element: <h1>Bảng hàng đợi & điều phối</h1> },
     ],
     { initialEntries: ['/admin/catalog'] },
   );
@@ -194,6 +195,8 @@ describe('AdminCatalogPage (#85)', () => {
 
   it('chặn role không phải ADMIN truy cập /admin/catalog', async () => {
     renderAdminCatalogPage('reception.demo@medibook.local');
-    expect(await screen.findByText(/Không có quyền truy cập/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Bảng hàng đợi & điều phối' }),
+    ).toBeInTheDocument();
   });
 });

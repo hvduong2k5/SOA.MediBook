@@ -1,6 +1,8 @@
 import { Suspense, lazy } from 'react';
-import { createBrowserRouter, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, Navigate, RouterProvider, useLocation } from 'react-router-dom';
 import { Skeleton } from '@/components';
+import { useAuth } from '@/features/auth/AuthContext';
+import { getDefaultRouteForRole } from '@/features/auth/roles';
 import { RouteGuard } from '@/features/auth/RouteGuard';
 import { HomePage } from '@/pages/HomePage';
 
@@ -130,6 +132,17 @@ function RouteFallback() {
       <Skeleton height="220px" />
     </main>
   );
+}
+
+/** Đường dẫn không tồn tại: đã đăng nhập -> trang chủ của role; chưa đăng nhập -> login. */
+function RoleHomeRedirect() {
+  const { user, isAuthenticated, isInitializing } = useAuth();
+  const location = useLocation();
+  if (isInitializing) return <RouteFallback />;
+  if (!isAuthenticated || !user) {
+    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  }
+  return <Navigate to={getDefaultRouteForRole(user.roles)} replace />;
 }
 
 export function preloadPrimaryRoutes() {
@@ -410,7 +423,7 @@ const router = createBrowserRouter([
       </RouteGuard>
     ),
   },
-  { path: '*', element: <HomePage /> },
+  { path: '*', element: <RoleHomeRedirect /> },
 ]);
 
 export function AppRouter() {
