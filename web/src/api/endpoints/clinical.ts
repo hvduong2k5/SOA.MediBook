@@ -118,6 +118,82 @@ function toArray<T>(res: unknown): T[] {
   return [];
 }
 
+/**
+ * Unwrap the Clinical `{ data, requestId }` envelope. The gateway is a pure
+ * proxy (no unwrapping) and the mock handlers return bare objects, so accept
+ * both shapes. Without this, `getEncounter` fed `{ data }` into the view
+ * mapper and every field (including `id`) came out undefined on the real API.
+ */
+function unwrapData<T>(res: unknown): T {
+  if (res && typeof res === 'object' && !Array.isArray(res) && 'data' in res) {
+    const data = (res as { data?: unknown }).data;
+    if (data !== undefined && data !== null && typeof data === 'object') return data as T;
+  }
+  return res as T;
+}
+
+const DURATION_LINE = /^Thời gian:\s*(.+)$/m;
+
+/**
+ * Map a symptom wire DTO (contract EncounterSymptoms: onsetAt + integer
+ * severity 1–10) onto the UI view model (durationText + MILD/MODERATE/SEVERE
+ * label). Mock fixtures are already in view shape and pass through. The free
+ * -text duration entered in the UI round-trips via a `Thời gian: …` line in
+ * the wire description because the DTO has no durationText field.
+ */
+function toSymptomView(dto: EncounterSymptom & { createdAt?: string }): EncounterSymptom {
+  const rawSeverity: unknown = dto.severity;
+  const severity =
+    rawSeverity === 'MILD' || rawSeverity === 'MODERATE' || rawSeverity === 'SEVERE'
+      ? rawSeverity
+      : typeof rawSeverity === 'number'
+        ? rawSeverity <= 3
+          ? 'MILD'
+          : rawSeverity <= 7
+            ? 'MODERATE'
+            : 'SEVERE'
+        : undefined;
+  let description = dto.description ?? undefined;
+  let durationText = dto.durationText;
+  const line = !durationText && description ? description.match(DURATION_LINE) : null;
+  if (line?.[1] && description) {
+    durationText = line[1].trim();
+    description = description.replace(DURATION_LINE, '').trim() || undefined;
+  }
+  return {
+    symptomId: dto.symptomId,
+    encounterId: dto.encounterId,
+    symptomName: dto.symptomName,
+    durationText: durationText ?? (dto.onsetAt ? dto.onsetAt.slice(0, 10) : undefined),
+    onsetAt: dto.onsetAt ?? null,
+    severity,
+    description,
+    recordedAt: dto.recordedAt ?? dto.createdAt ?? '',
+  };
+}
+
+/**
+ * Map a finding wire DTO (contract ExaminationFindings: bodySystem /
+ * findingName / findingValue / notes) onto the UI view model
+ * (findingArea / findingSummary / vitalSigns). Mock fixtures are already in
+ * view shape and pass through.
+ */
+function toFindingView(dto: EncounterFinding): EncounterFinding {
+  return {
+    findingId: dto.findingId,
+    encounterId: dto.encounterId,
+    findingArea: dto.findingArea ?? dto.bodySystem ?? dto.findingName ?? '',
+    findingSummary: dto.findingSummary ?? dto.notes ?? dto.findingValue ?? '',
+    vitalSigns: dto.vitalSigns ?? dto.findingValue ?? undefined,
+    recordedAt: dto.recordedAt ?? dto.createdAt ?? '',
+    bodySystem: dto.bodySystem,
+    findingName: dto.findingName,
+    findingValue: dto.findingValue,
+    notes: dto.notes,
+    createdAt: dto.createdAt,
+  };
+}
+
 export const clinicalApi = {
   async listMyPublishedEncounters(params?: {
     page?: number;
@@ -152,38 +228,60 @@ export const clinicalApi = {
     if (params?.status) search.set('status', params.status);
     applyPageParams(search, params);
     const qs = search.toString();
-    const res = await apiClient.get<PaginatedResponse<EncounterDto>>(
-      `/api/v1/clinical/encounters${qs ? `?${qs}` : ''}`,
-    );
-    return { ...res, items: (res.items ?? []).map(toEncounterView) };
+    // Real Clinical returns the contract `{ data, meta }` page; the mock
+    // returns `{ items, page, pageSize, total }`. Normalize both — reading
+    // only `items` made the assigned-encounter lists empty on the real API
+    // (prescriptions/workspace pages reported "no encounter assigned").
+    const res = await apiClient.get<unknown>(`/api/v1/clinical/encounters${qs ? `?${qs}` : ''}`);
+    if (Array.isArray(res)) {
+      const items = res.map((d) => toEncounterView(d as EncounterDto));
+      return { items, page: params?.page ?? 1, pageSize: params?.pageSize ?? items.length, total: items.length };
+    }
+    const r = res as { items?: EncounterDto[]; page?: number; pageSize?: number; total?: number; data?: EncounterDto[]; meta?: { page?: number; size?: number; totalElements?: number } };
+    if (Array.isArray(r.items)) {
+      return {
+        items: r.items.map(toEncounterView),
+        page: r.page ?? params?.page ?? 1,
+        pageSize: r.pageSize ?? params?.pageSize ?? r.items.length,
+        total: r.total ?? r.items.length,
+      };
+    }
+    const data = Array.isArray(r.data) ? r.data : [];
+    const items = data.map(toEncounterView);
+    return {
+      items,
+      page: (r.meta?.page ?? 0) + 1,
+      pageSize: r.meta?.size ?? params?.pageSize ?? items.length,
+      total: r.meta?.totalElements ?? items.length,
+    };
   },
 
   async createEncounter(
     body: CreateEncounterRequest,
     idempotencyKey = generateUuid(),
   ): Promise<PublishedEncounter> {
-    const res = await apiClient.post<EncounterDto>('/api/v1/clinical/encounters', body, {
+    const res = await apiClient.post<unknown>('/api/v1/clinical/encounters', body, {
       idempotencyKey,
     });
-    return toEncounterView(res);
+    return toEncounterView(unwrapData<EncounterDto>(res));
   },
 
   async getEncounter(encounterId: string): Promise<PublishedEncounter> {
-    const res = await apiClient.get<EncounterDto>(
+    const res = await apiClient.get<unknown>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}`,
     );
-    return toEncounterView(res);
+    return toEncounterView(unwrapData<EncounterDto>(res));
   },
 
   async updateEncounter(
     encounterId: string,
     body: UpdateEncounterRequest,
   ): Promise<PublishedEncounter> {
-    const res = await apiClient.patch<EncounterDto>(
+    const res = await apiClient.patch<unknown>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}`,
       body,
     );
-    return toEncounterView(res);
+    return toEncounterView(unwrapData<EncounterDto>(res));
   },
 
   listEncounterNotes(encounterId: string): Promise<EncounterNote[]> {
@@ -195,11 +293,11 @@ export const clinicalApi = {
     body: CreateEncounterNoteRequest,
     idempotencyKey = generateUuid(),
   ): Promise<EncounterNote> {
-    return apiClient.post<EncounterNote>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/notes`,
-      body,
-      { idempotencyKey },
-    );
+    return apiClient
+      .post<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/notes`, body, {
+        idempotencyKey,
+      })
+      .then((res) => unwrapData<EncounterNote>(res));
   },
 
   updateEncounterNote(
@@ -207,14 +305,18 @@ export const clinicalApi = {
     noteId: string,
     body: UpdateEncounterNoteRequest,
   ): Promise<EncounterNote> {
-    return apiClient.patch<EncounterNote>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/notes/${encodeURIComponent(noteId)}`,
-      body,
-    );
+    return apiClient
+      .patch<unknown>(
+        `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/notes/${encodeURIComponent(noteId)}`,
+        body,
+      )
+      .then((res) => unwrapData<EncounterNote>(res));
   },
 
   listEncounterSymptoms(encounterId: string): Promise<EncounterSymptom[]> {
-    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/symptoms`).then((res) => toArray<EncounterSymptom>(res));
+    return apiClient
+      .get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/symptoms`)
+      .then((res) => toArray<EncounterSymptom>(res).map(toSymptomView));
   },
 
   createEncounterSymptom(
@@ -222,11 +324,11 @@ export const clinicalApi = {
     body: CreateEncounterSymptomRequest,
     idempotencyKey = generateUuid(),
   ): Promise<EncounterSymptom> {
-    return apiClient.post<EncounterSymptom>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/symptoms`,
-      body,
-      { idempotencyKey },
-    );
+    return apiClient
+      .post<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/symptoms`, body, {
+        idempotencyKey,
+      })
+      .then((res) => toSymptomView(unwrapData<EncounterSymptom>(res)));
   },
 
   updateEncounterSymptom(
@@ -234,14 +336,18 @@ export const clinicalApi = {
     symptomId: string,
     body: UpdateEncounterSymptomRequest,
   ): Promise<EncounterSymptom> {
-    return apiClient.patch<EncounterSymptom>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/symptoms/${encodeURIComponent(symptomId)}`,
-      body,
-    );
+    return apiClient
+      .patch<unknown>(
+        `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/symptoms/${encodeURIComponent(symptomId)}`,
+        body,
+      )
+      .then((res) => toSymptomView(unwrapData<EncounterSymptom>(res)));
   },
 
   listEncounterFindings(encounterId: string): Promise<EncounterFinding[]> {
-    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/findings`).then((res) => toArray<EncounterFinding>(res));
+    return apiClient
+      .get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/findings`)
+      .then((res) => toArray<EncounterFinding>(res).map(toFindingView));
   },
 
   createEncounterFinding(
@@ -249,11 +355,11 @@ export const clinicalApi = {
     body: CreateEncounterFindingRequest,
     idempotencyKey = generateUuid(),
   ): Promise<EncounterFinding> {
-    return apiClient.post<EncounterFinding>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/findings`,
-      body,
-      { idempotencyKey },
-    );
+    return apiClient
+      .post<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/findings`, body, {
+        idempotencyKey,
+      })
+      .then((res) => toFindingView(unwrapData<EncounterFinding>(res)));
   },
 
   updateEncounterFinding(
@@ -261,10 +367,12 @@ export const clinicalApi = {
     findingId: string,
     body: UpdateEncounterFindingRequest,
   ): Promise<EncounterFinding> {
-    return apiClient.patch<EncounterFinding>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/findings/${encodeURIComponent(findingId)}`,
-      body,
-    );
+    return apiClient
+      .patch<unknown>(
+        `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/findings/${encodeURIComponent(findingId)}`,
+        body,
+      )
+      .then((res) => toFindingView(unwrapData<EncounterFinding>(res)));
   },
 
   listEncounterDiagnoses(encounterId: string): Promise<EncounterDiagnosis[]> {
@@ -276,11 +384,11 @@ export const clinicalApi = {
     body: CreateEncounterDiagnosisRequest,
     idempotencyKey = generateUuid(),
   ): Promise<EncounterDiagnosis> {
-    return apiClient.post<EncounterDiagnosis>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/diagnoses`,
-      body,
-      { idempotencyKey },
-    );
+    return apiClient
+      .post<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/diagnoses`, body, {
+        idempotencyKey,
+      })
+      .then((res) => unwrapData<EncounterDiagnosis>(res));
   },
 
   updateEncounterDiagnosis(
@@ -288,10 +396,12 @@ export const clinicalApi = {
     diagnosisId: string,
     body: UpdateEncounterDiagnosisRequest,
   ): Promise<EncounterDiagnosis> {
-    return apiClient.patch<EncounterDiagnosis>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/diagnoses/${encodeURIComponent(diagnosisId)}`,
-      body,
-    );
+    return apiClient
+      .patch<unknown>(
+        `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/diagnoses/${encodeURIComponent(diagnosisId)}`,
+        body,
+      )
+      .then((res) => unwrapData<EncounterDiagnosis>(res));
   },
 
   listTestCatalog(params?: { keyword?: string }): Promise<TestCatalogItem[]> {
@@ -416,11 +526,11 @@ export const clinicalApi = {
     body: CreatePrescriptionRequest,
     idempotencyKey = generateUuid(),
   ): Promise<Prescription> {
-    return apiClient.post<Prescription>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions`,
-      body,
-      { idempotencyKey },
-    );
+    return apiClient
+      .post<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions`, body, {
+        idempotencyKey,
+      })
+      .then((res) => unwrapData<Prescription>(res));
   },
 
   updateEncounterPrescription(
@@ -428,27 +538,31 @@ export const clinicalApi = {
     prescriptionId: string,
     body: UpdatePrescriptionRequest,
   ): Promise<Prescription> {
-    return apiClient.patch<Prescription>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions/${encodeURIComponent(prescriptionId)}`,
-      body,
-    );
+    return apiClient
+      .patch<unknown>(
+        `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions/${encodeURIComponent(prescriptionId)}`,
+        body,
+      )
+      .then((res) => unwrapData<Prescription>(res));
   },
 
   getPrescription(prescriptionId: string): Promise<Prescription> {
-    return apiClient.get<Prescription>(
-      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}`,
-    );
+    return apiClient
+      .get<unknown>(`/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}`)
+      .then((res) => unwrapData<Prescription>(res));
   },
 
   issuePrescription(
     prescriptionId: string,
     idempotencyKey = generateUuid(),
   ): Promise<Prescription> {
-    return apiClient.post<Prescription>(
-      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/issue`,
-      {},
-      { idempotencyKey },
-    );
+    return apiClient
+      .post<unknown>(
+        `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/issue`,
+        {},
+        { idempotencyKey },
+      )
+      .then((res) => unwrapData<Prescription>(res));
   },
 
   async listPrescriptionItems(
@@ -466,21 +580,20 @@ export const clinicalApi = {
     body: CreatePrescriptionItemRequest,
     idempotencyKey = generateUuid(),
   ): Promise<PrescriptionItem> {
-    return apiClient.post<PrescriptionItem>(
-      `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/items`,
-      body,
-      { idempotencyKey },
-    );
+    return apiClient
+      .post<unknown>(`/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/items`, body, {
+        idempotencyKey,
+      })
+      .then((res) => unwrapData<PrescriptionItem>(res));
   },
 
   updatePrescriptionItem(
     itemId: string,
     body: UpdatePrescriptionItemRequest,
   ): Promise<PrescriptionItem> {
-    return apiClient.patch<PrescriptionItem>(
-      `/api/v1/clinical/prescription-items/${encodeURIComponent(itemId)}`,
-      body,
-    );
+    return apiClient
+      .patch<unknown>(`/api/v1/clinical/prescription-items/${encodeURIComponent(itemId)}`, body)
+      .then((res) => unwrapData<PrescriptionItem>(res));
   },
 
   deletePrescriptionItem(itemId: string): Promise<void> {
@@ -498,11 +611,11 @@ export const clinicalApi = {
     body: CreateFollowUpRequest,
     idempotencyKey = generateUuid(),
   ): Promise<FollowUpRecommendation> {
-    return apiClient.post<FollowUpRecommendation>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups`,
-      body,
-      { idempotencyKey },
-    );
+    return apiClient
+      .post<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups`, body, {
+        idempotencyKey,
+      })
+      .then((res) => unwrapData<FollowUpRecommendation>(res));
   },
 
   updateEncounterFollowUp(
@@ -510,10 +623,12 @@ export const clinicalApi = {
     followUpId: string,
     body: UpdateFollowUpRequest,
   ): Promise<FollowUpRecommendation> {
-    return apiClient.patch<FollowUpRecommendation>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups/${encodeURIComponent(followUpId)}`,
-      body,
-    );
+    return apiClient
+      .patch<unknown>(
+        `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups/${encodeURIComponent(followUpId)}`,
+        body,
+      )
+      .then((res) => unwrapData<FollowUpRecommendation>(res));
   },
 
   // No GET /summary operation exists in the contract (#163): compose the
@@ -606,12 +721,12 @@ export const clinicalApi = {
     encounterId: string,
     idempotencyKey = generateUuid(),
   ): Promise<PublishedEncounter> {
-    const res = await apiClient.post<EncounterDto>(
+    const res = await apiClient.post<unknown>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/complete`,
       {},
       { idempotencyKey },
     );
-    return toEncounterView(res);
+    return toEncounterView(unwrapData<EncounterDto>(res));
   },
 
   // Publish returns the published encounter DTO (with recordVersion), not a
@@ -620,12 +735,12 @@ export const clinicalApi = {
     encounterId: string,
     idempotencyKey = generateUuid(),
   ): Promise<PublishedEncounter> {
-    const res = await apiClient.post<EncounterDto>(
+    const res = await apiClient.post<unknown>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/publish`,
       {},
       { idempotencyKey },
     );
-    return toEncounterView(res);
+    return toEncounterView(unwrapData<EncounterDto>(res));
   },
 
   listMedicalRecordVersions(encounterId: string): Promise<MedicalRecordVersion[]> {

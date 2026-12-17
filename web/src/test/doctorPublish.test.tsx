@@ -114,7 +114,7 @@ describe('DoctorPublishPage (#83)', () => {
     // Immutable after publish
     await expect(
       clinicalApi.updateEncounter('a0000000-0000-4000-8000-000000000010', {
-        summary: 'Thử sửa sau publish',
+        chiefComplaint: 'Thử sửa sau publish',
       }),
     ).rejects.toMatchObject({ status: 409, code: 'ENCOUNTER_ALREADY_PUBLISHED' });
 

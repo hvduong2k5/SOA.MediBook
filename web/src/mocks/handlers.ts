@@ -3642,9 +3642,9 @@ export const handlers = [
       );
     }
     const body = (await request.json()) as UpdateEncounterRequest;
-    if (body.chiefComplaint !== undefined) enc.chiefComplaint = body.chiefComplaint;
-    if (body.summary !== undefined) enc.summary = body.summary;
-    if (body.diagnosis !== undefined) enc.diagnosis = body.diagnosis;
+    // Contract PatchMedicalEncountersRequest has no summary/diagnosis fields;
+    // the clinical summary is persisted as a CLINICAL note by the FE.
+    if (body.chiefComplaint !== undefined) enc.chiefComplaint = body.chiefComplaint ?? undefined;
     return HttpResponse.json(enc);
   }),
 
@@ -3922,12 +3922,14 @@ export const handlers = [
         { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
       );
     }
+    // Wire DTO (CreateSymptomDto): onsetAt + integer severity 1–10. Store the
+    // raw wire values; the FE endpoint layer maps them to the view model.
     const created: EncounterSymptom = {
       symptomId: generateUuid(),
       encounterId: enc.id,
       symptomName: body.symptomName.trim(),
-      durationText: body.durationText?.trim() || undefined,
-      severity: body.severity ?? 'MODERATE',
+      onsetAt: body.onsetAt ?? null,
+      severity: (body.severity ?? undefined) as EncounterSymptom['severity'],
       description: body.description?.trim() || undefined,
       recordedAt: new Date().toISOString(),
     };
@@ -3959,9 +3961,11 @@ export const handlers = [
     }
     const body = (await request.json()) as UpdateEncounterSymptomRequest;
     if (body.symptomName !== undefined) symptom.symptomName = body.symptomName.trim();
-    if (body.durationText !== undefined) symptom.durationText = body.durationText.trim();
-    if (body.severity !== undefined) symptom.severity = body.severity;
-    if (body.description !== undefined) symptom.description = body.description.trim();
+    if (body.onsetAt !== undefined) symptom.onsetAt = body.onsetAt;
+    if (body.severity !== undefined) {
+      symptom.severity = (body.severity ?? undefined) as EncounterSymptom['severity'];
+    }
+    if (body.description !== undefined) symptom.description = body.description?.trim() || undefined;
     return HttpResponse.json(symptom);
   }),
 
@@ -3999,7 +4003,10 @@ export const handlers = [
       );
     }
     const body = (await request.json()) as CreateEncounterFindingRequest;
-    if (!body.findingArea?.trim() || !body.findingSummary?.trim()) {
+    // Wire DTO (CreateFindingDto): findingName required; the FE maps the exam
+    // area onto bodySystem/findingName, the result text onto notes and the
+    // vital signs onto findingValue. Store the view shape for the fixtures.
+    if (!body.findingName?.trim() || !body.notes?.trim()) {
       return HttpResponse.json(
         { status: 422, code: 'VALIDATION_ERROR', detail: 'Vùng khám và kết quả khám là bắt buộc.' },
         { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
@@ -4008,9 +4015,9 @@ export const handlers = [
     const created: EncounterFinding = {
       findingId: generateUuid(),
       encounterId: enc.id,
-      findingArea: body.findingArea.trim(),
-      findingSummary: body.findingSummary.trim(),
-      vitalSigns: body.vitalSigns?.trim() || undefined,
+      findingArea: (body.bodySystem?.trim() || body.findingName.trim()),
+      findingSummary: body.notes.trim(),
+      vitalSigns: body.findingValue?.trim() || undefined,
       recordedAt: new Date().toISOString(),
     };
     mockEncounterFindings.push(created);
@@ -4040,9 +4047,10 @@ export const handlers = [
       );
     }
     const body = (await request.json()) as UpdateEncounterFindingRequest;
-    if (body.findingArea !== undefined) finding.findingArea = body.findingArea.trim();
-    if (body.findingSummary !== undefined) finding.findingSummary = body.findingSummary.trim();
-    if (body.vitalSigns !== undefined) finding.vitalSigns = body.vitalSigns.trim();
+    if (body.bodySystem !== undefined) finding.findingArea = (body.bodySystem ?? '').trim();
+    if (body.findingName !== undefined) finding.findingArea = body.findingName.trim();
+    if (body.notes !== undefined) finding.findingSummary = (body.notes ?? '').trim();
+    if (body.findingValue !== undefined) finding.vitalSigns = body.findingValue?.trim() || undefined;
     return HttpResponse.json(finding);
   }),
 

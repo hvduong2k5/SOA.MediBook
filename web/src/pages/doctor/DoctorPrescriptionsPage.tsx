@@ -83,10 +83,13 @@ export function DoctorPrescriptionsPage() {
     [encountersQuery.data?.items],
   );
 
+  // Sidebar entry carries no encounterId: fall back to the doctor's active
+  // encounter (IN_PROGRESS first, then COMPLETED) from the assigned list.
   const activeEncounterId =
     paramEncounterId ??
     searchParams.get('encounterId') ??
     assignedEncounters.find((e) => e.status === 'IN_PROGRESS')?.id ??
+    assignedEncounters.find((e) => e.status === 'COMPLETED')?.id ??
     assignedEncounters[0]?.id ??
     '';
 
@@ -505,7 +508,19 @@ export function DoctorPrescriptionsPage() {
 
       {encounterQuery.isLoading && <Skeleton height="240px" />}
 
-      {!activeEncounterId && !encountersQuery.isLoading && (
+      {encountersQuery.isError && (
+        <ErrorState
+          title="Không thể tải danh sách lần khám được phân công"
+          description={
+            encountersQuery.error instanceof ApiError
+              ? encountersQuery.error.message
+              : 'Không thể tải danh sách encounter được phân công.'
+          }
+          onRetry={() => void encountersQuery.refetch()}
+        />
+      )}
+
+      {!activeEncounterId && !encountersQuery.isLoading && !encountersQuery.isError && (
         <EmptyState title="Chưa chọn lần khám" description="Vui lòng mở encounter được phân công." />
       )}
 

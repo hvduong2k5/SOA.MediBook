@@ -727,10 +727,15 @@ export interface CreateEncounterRequest {
   chiefComplaint?: string;
 }
 
+// Wire shape of PATCH /clinical/encounters/:id (contract
+// PatchMedicalEncountersRequest / UpdateEncounterDto): only chiefComplaint,
+// status, expectedVersion and reason are accepted — there is NO summary or
+// diagnosis field (the clinical summary is persisted as a clinical note).
 export interface UpdateEncounterRequest {
-  chiefComplaint?: string;
-  summary?: string;
-  diagnosis?: string;
+  chiefComplaint?: string | null;
+  status?: PublishedEncounter['status'];
+  expectedVersion?: number;
+  reason?: string;
 }
 
 export interface EncounterSymptom {
@@ -738,16 +743,20 @@ export interface EncounterSymptom {
   encounterId: string;
   symptomName: string;
   durationText?: string;
+  onsetAt?: string | null;
   severity?: 'MILD' | 'MODERATE' | 'SEVERE';
   description?: string;
   recordedAt: string;
 }
 
+// Wire shape of POST/PATCH encounter symptoms (contract
+// CreateEncounterSymptomsRequest / CreateSymptomDto): severity is an integer
+// 1–10 and the onset is an ISO date-time; there is no durationText field.
 export interface CreateEncounterSymptomRequest {
   symptomName: string;
-  durationText?: string;
-  severity?: 'MILD' | 'MODERATE' | 'SEVERE';
-  description?: string;
+  onsetAt?: string | null;
+  severity?: number | null;
+  description?: string | null;
 }
 
 export type UpdateEncounterSymptomRequest = Partial<CreateEncounterSymptomRequest>;
@@ -759,12 +768,24 @@ export interface EncounterFinding {
   findingSummary: string;
   vitalSigns?: string;
   recordedAt: string;
+  // Wire-only fields returned by the real Clinical API.
+  bodySystem?: string | null;
+  findingName?: string;
+  findingValue?: string | null;
+  notes?: string | null;
+  createdAt?: string;
 }
 
+// Wire shape of POST/PATCH encounter findings (contract
+// CreateExaminationFindingsRequest / CreateFindingDto).
 export interface CreateEncounterFindingRequest {
-  findingArea: string;
-  findingSummary: string;
-  vitalSigns?: string;
+  bodySystem?: string | null;
+  findingName: string;
+  findingValue?: string | null;
+  unit?: string | null;
+  referenceRange?: string | null;
+  isAbnormal?: boolean | null;
+  notes?: string | null;
 }
 
 export type UpdateEncounterFindingRequest = Partial<CreateEncounterFindingRequest>;
