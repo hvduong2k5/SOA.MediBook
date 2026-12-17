@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { StrictMode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -7,6 +8,11 @@ import { env } from '@/lib/env';
 import { tokenStore } from '@/api/tokenStore';
 import { AuthProvider } from '@/features/auth/AuthContext';
 import { parseSseChunk } from '@/features/realtime/sseParser';
+import {
+  calcReconnectDelay,
+  parseRateLimitResetMs,
+  parseRetryAfterMs,
+} from '@/features/realtime/backoff';
 import { useRealtimeConnection } from '@/features/realtime/useRealtimeConnection';
 import type { SnapshotTopic } from '@/features/realtime/sseTypes';
 import { EVENT_TOPIC_MAP } from '@/features/realtime/sseTypes';
@@ -95,6 +101,45 @@ describe('parseSseChunk', () => {
         retry: undefined,
       },
     ]);
+  });
+});
+
+describe('reconnect delay', () => {
+  it('parses Retry-After delta-seconds and HTTP dates', () => {
+    expect(parseRetryAfterMs('60')).toBe(60_000);
+    expect(parseRetryAfterMs('1.5')).toBe(1500);
+    expect(parseRetryAfterMs(null)).toBeNull();
+    expect(parseRetryAfterMs('not-a-date')).toBeNull();
+
+    const now = Date.parse('2026-01-01T00:00:00Z');
+    expect(parseRetryAfterMs('Thu, 01 Jan 2026 00:00:30 GMT', now)).toBe(30_000);
+  });
+
+  it('parses X-RateLimit-Reset epoch seconds (and milliseconds)', () => {
+    const now = 1_700_000_000_000;
+    expect(parseRateLimitResetMs(String((now + 45_000) / 1000), now)).toBe(45_000);
+    expect(parseRateLimitResetMs(String(now + 45_000), now)).toBe(45_000);
+    expect(parseRateLimitResetMs('0', now)).toBeNull();
+    expect(parseRateLimitResetMs(undefined, now)).toBeNull();
+  });
+
+  it('never reconnects before the rate-limit window ends', () => {
+    const now = 5_000;
+    const delay = calcReconnectDelay({
+      attempt: 0,
+      baseMs: 1000,
+      jitterMs: 0,
+      rateLimitUntilMs: now + 30_000,
+      nowMs: now,
+    });
+    expect(delay).toBe(30_000);
+  });
+
+  it('keeps growing after a server retry hint instead of pinning to it', () => {
+    const first = calcReconnectDelay({ attempt: 0, baseMs: 1000, jitterMs: 0, retryHintMs: 5000 });
+    const later = calcReconnectDelay({ attempt: 4, baseMs: 1000, jitterMs: 0, retryHintMs: 5000 });
+    expect(first).toBe(5000);
+    expect(later).toBe(16_000);
   });
 });
 
@@ -224,6 +269,102 @@ describe('useRealtimeConnection & RealtimeConnectionBadge', () => {
     await new Promise((r) => setTimeout(r, 60));
     expect(attempts).toBe(1);
     expect(screen.getByText('Mất kết nối')).toBeInTheDocument();
+  });
+
+  it('waits for Retry-After on 429 and shows "Đang đồng bộ lại" without spamming reconnects', async () => {
+    tokenStore.setTokens({
+      accessToken: 'mock-access:patient.demo@medibook.local',
+      refreshToken: 'mock-refresh:patient.demo@medibook.local',
+    });
+
+    let attempts = 0;
+    server.use(
+      http.get(env.VITE_SSE_URL, () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return HttpResponse.json(
+            { status: 429, code: 'REALTIME_RATE_LIMITED', detail: 'Quá giới hạn kết nối realtime.' },
+            {
+              status: 429,
+              headers: {
+                'Content-Type': 'application/problem+json',
+                'Retry-After': '1',
+                'X-RateLimit-Reset': String(Math.ceil(Date.now() / 1000) + 60),
+              },
+            },
+          );
+        }
+        return createSseResponse([': ping\n\n'], true);
+      }),
+    );
+
+    renderWithAuth(<RealtimeHarness backoffBaseMs={10} />);
+
+    await waitFor(() => {
+      expect(attempts).toBe(1);
+    });
+    expect(screen.getByTestId('rt-status')).toHaveTextContent('reconnecting');
+    expect(screen.getByText('Đang đồng bộ lại')).toBeInTheDocument();
+
+    // Retry-After (1s) must win over the 10ms backoff base.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(attempts).toBe(1);
+
+    await waitFor(() => expect(attempts).toBe(2), { timeout: 2000 });
+    await waitFor(() => expect(screen.getByTestId('rt-status')).toHaveTextContent('connected'));
+  });
+
+  it('does not reconnect faster than Retry-After while the server keeps returning 429', async () => {
+    tokenStore.setTokens({
+      accessToken: 'mock-access:patient.demo@medibook.local',
+      refreshToken: 'mock-refresh:patient.demo@medibook.local',
+    });
+
+    let attempts = 0;
+    server.use(
+      http.get(env.VITE_SSE_URL, () => {
+        attempts += 1;
+        return HttpResponse.json(
+          { status: 429, code: 'REALTIME_RATE_LIMITED' },
+          { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '1' } },
+        );
+      }),
+    );
+
+    renderWithAuth(<RealtimeHarness backoffBaseMs={10} />);
+
+    await waitFor(() => expect(attempts).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(attempts).toBe(1);
+
+    await waitFor(() => expect(attempts).toBe(2), { timeout: 1500 });
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(attempts).toBe(2);
+  });
+
+  it('opens a single SSE connection under StrictMode double effects', async () => {
+    tokenStore.setTokens({
+      accessToken: 'mock-access:patient.demo@medibook.local',
+      refreshToken: 'mock-refresh:patient.demo@medibook.local',
+    });
+
+    let attempts = 0;
+    server.use(
+      http.get(env.VITE_SSE_URL, () => {
+        attempts += 1;
+        return createSseResponse([': ping\n\n'], true);
+      }),
+    );
+
+    renderWithAuth(
+      <StrictMode>
+        <RealtimeHarness backoffBaseMs={10} />
+      </StrictMode>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId('rt-status')).toHaveTextContent('connected'));
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(attempts).toBe(1);
   });
 
   it('renders RealtimeConnectionBadge states and last sync time', () => {

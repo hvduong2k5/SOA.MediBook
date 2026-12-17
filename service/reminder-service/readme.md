@@ -82,7 +82,7 @@ npm run test:integration
 | `REMINDER_SSE_MAX_CONNECTIONS` | `500` | Giới hạn stream đồng thời trên mỗi instance |
 | `REMINDER_SSE_MAX_PER_USER` | `3` | Giới hạn stream đồng thời cho một principal trên mỗi instance |
 | `REMINDER_SSE_MAX_PER_IP` | `20` | Giới hạn stream đồng thời từ một địa chỉ IP trên mỗi instance |
-| `REMINDER_SSE_RATE_LIMIT_PER_MINUTE` | `10` | Số lần mở stream tối đa mỗi phút theo principal |
+| `REMINDER_SSE_RATE_LIMIT_PER_MINUTE` | `10` | Số lần mở stream được chấp nhận tối đa mỗi phút theo principal (request bị 429 không tính) |
 | `REMINDER_SSE_MAX_EVENT_BYTES` | `16384` | Kích thước tối đa của projection SSE |
 | `REMINDER_WORKER_ENABLED` | `true` | Tắt due-reminder worker bằng `false` |
 | `REMINDER_WORKER_POLL_MS` | `1000` | Chu kỳ claim job đến hạn |
@@ -113,6 +113,7 @@ Scheduling events may omit `specialtyId` when none is assigned and `roomId` when
 - Subscription yêu cầu permission `realtime.*.subscribe`, permission đọc nguồn và `dataScopes` phù hợp. Patient tự khớp `patientId` claim; doctor khớp `doctorId`; Receptionist khớp `branchIds`; Admin cần `GLOBAL`. Projection được tạo bằng field allowlist trước khi publish.
 - Mỗi instance tạo queue RabbitMQ riêng, exclusive và auto-delete, bind vào exchange fanout `clinic.realtime`; vì vậy một projection được chuyển tới mọi instance đang giữ stream. Event domain chỉ ACK sau khi publish được broker confirm.
 - Hạn mức connection/rate được áp dụng riêng trên từng instance. Token hết hạn sẽ đóng stream. Identity chưa công bố cơ chế thu hồi JWT/introspection, nên việc đóng stream ngay khi token bị thu hồi còn chờ contract đó.
+- Rate giới hạn theo cửa sổ trượt 60 giây cho principal và IP, chỉ ghi nhận các lần mở stream được chấp nhận; request bị từ chối không kéo dài cửa sổ nên client không tự khóa mình bằng retry. Response 429 trả `Retry-After` (thời gian còn lại của cửa sổ rate, hoặc 60 giây khi vượt số connection đồng thời) cùng `X-RateLimit-*`; client phải chờ theo các header này rồi mới reconnect.
 - Response SSE đặt `X-Accel-Buffering: no`; deployment Gateway/reverse proxy vẫn cần giữ header này và tắt buffering cho endpoint.
 - Khi reconnect, client phải tải REST snapshot; stream không lưu lịch sử. RabbitMQ topology hai instance và permission-isolation chưa được kiểm thử tích hợp.
 
