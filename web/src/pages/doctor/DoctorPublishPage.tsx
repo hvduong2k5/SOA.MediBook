@@ -116,12 +116,14 @@ export function DoctorPublishPage() {
 
   const publishMutation = useMutation({
     mutationFn: () => clinicalApi.publishEncounter(activeEncounterId, generateUuid()),
-    onSuccess: (version) => {
+    onSuccess: (published) => {
       setPublishConfirmOpen(false);
       setPublishError(null);
       setFeedback({
         tone: 'success',
-        text: `Đã công bố hồ sơ thành công — Trạng thái PUBLISHED (phiên bản v${version.versionNumber}).`,
+        text: `Đã công bố hồ sơ thành công — Trạng thái PUBLISHED${
+          published.recordVersion ? ` (phiên bản v${published.recordVersion})` : ''
+        }.`,
       });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'encounter-summary', activeEncounterId] });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'encounter-versions', activeEncounterId] });

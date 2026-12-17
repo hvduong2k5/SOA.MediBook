@@ -128,6 +128,7 @@ WITH grants(role_code, permission_code) AS (VALUES
     ('DOCTOR', 'encounter.read.assigned'),
     ('DOCTOR', 'encounter.update.assigned'),
     ('DOCTOR', 'encounter.publish'),
+    ('DOCTOR', 'diagnosis.manage'),
     ('DOCTOR', 'prescription.manage'),
     ('DOCTOR', 'diagnostic.manage'),
     ('DOCTOR', 'queue.read.assigned'),

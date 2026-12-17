@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client';
+import { applyPageParams } from '@/api/pagination';
 import { generateUuid } from '@/lib/correlation';
 import type { PaginatedResponse } from '@/types/common';
 import type {
@@ -44,27 +45,85 @@ import type {
   VerifyTestResultRequest,
 } from '@/api/types';
 
+/**
+ * Contract MedicalEncounters DTOs use `encounterId` (and only IDs for
+ * patient/doctor/branch); the UI view model expects `id` plus display names.
+ * Map centrally so pages never read `undefined` ids (which broke navigation
+ * to /doctor/encounters/undefined and crashed `.id.slice(...)` renders).
+ * Mock fixtures already return the view-model shape (`id`), handled by the
+ * `dto.id ?? dto.encounterId` fallback.
+ */
+interface EncounterDto {
+  encounterId?: string;
+  id?: string;
+  encounterCode?: string | null;
+  patientId: string;
+  patientName?: string;
+  doctorId?: string;
+  doctorName?: string;
+  branchId?: string | null;
+  specialtyId?: string | null;
+  specialtyName?: string;
+  appointmentId?: string | null;
+  queueTicketId?: string | null;
+  ticketCode?: string;
+  status: PublishedEncounter['status'];
+  chiefComplaint?: string | null;
+  summary?: string;
+  diagnosis?: string;
+  startedAt?: string | null;
+  createdAt?: string;
+  visitDate?: string;
+  publishedAt?: string | null;
+  recordVersion?: number;
+}
+
+function toEncounterView(dto: EncounterDto): PublishedEncounter {
+  const startedAt = dto.startedAt ?? dto.createdAt;
+  return {
+    id: dto.id ?? dto.encounterId ?? '',
+    encounterCode: dto.encounterCode ?? undefined,
+    patientId: dto.patientId,
+    patientName: dto.patientName,
+    doctorId: dto.doctorId,
+    doctorName: dto.doctorName ?? '',
+    branchId: dto.branchId ?? undefined,
+    specialtyName: dto.specialtyName,
+    appointmentId: dto.appointmentId ?? null,
+    queueTicketId: dto.queueTicketId ?? null,
+    ticketCode: dto.ticketCode,
+    visitDate: dto.visitDate ?? (startedAt ? startedAt.slice(0, 10) : ''),
+    chiefComplaint: dto.chiefComplaint ?? undefined,
+    summary: dto.summary,
+    diagnosis: dto.diagnosis,
+    status: dto.status,
+    publishedAt: dto.publishedAt ?? '',
+    recordVersion: dto.recordVersion,
+  };
+}
+
 export const clinicalApi = {
   async listMyPublishedEncounters(params?: {
     page?: number;
     pageSize?: number;
   }): Promise<PaginatedResponse<PublishedEncounter>> {
     const search = new URLSearchParams();
-    if (params?.page) search.set('page', String(params.page));
-    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    // UI pages are 1-based, contract is 0-based — convert via the shared helper
+    // (passing page=1 raw made the backend skip the first page entirely).
+    applyPageParams(search, params);
     const qs = search.toString();
     // Clinical returns { data: [...] } for /encounters/me, not the
     // PaginatedResponse { items } shape the pages read; normalize so the
     // dashboard/history counts match the API.
     const res = await apiClient.get<
-      PaginatedResponse<PublishedEncounter> | { data: PublishedEncounter[] }
+      PaginatedResponse<EncounterDto> | { data: EncounterDto[] }
     >(`/api/v1/clinical/encounters/me${qs ? `?${qs}` : ''}`);
-    if ('items' in res) return res;
-    const items = res.data ?? [];
+    if ('items' in res) return { ...res, items: res.items.map(toEncounterView) };
+    const items = (res.data ?? []).map(toEncounterView);
     return { items, page: params?.page ?? 1, pageSize: params?.pageSize ?? items.length, total: items.length };
   },
 
-  listEncounters(params?: {
+  async listEncounters(params?: {
     doctorId?: string;
     patientId?: string;
     status?: string;
@@ -75,37 +134,40 @@ export const clinicalApi = {
     if (params?.doctorId) search.set('doctorId', params.doctorId);
     if (params?.patientId) search.set('patientId', params.patientId);
     if (params?.status) search.set('status', params.status);
-    if (params?.page) search.set('page', String(params.page));
-    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    applyPageParams(search, params);
     const qs = search.toString();
-    return apiClient.get<PaginatedResponse<PublishedEncounter>>(
+    const res = await apiClient.get<PaginatedResponse<EncounterDto>>(
       `/api/v1/clinical/encounters${qs ? `?${qs}` : ''}`,
     );
+    return { ...res, items: (res.items ?? []).map(toEncounterView) };
   },
 
-  createEncounter(
+  async createEncounter(
     body: CreateEncounterRequest,
     idempotencyKey = generateUuid(),
   ): Promise<PublishedEncounter> {
-    return apiClient.post<PublishedEncounter>('/api/v1/clinical/encounters', body, {
+    const res = await apiClient.post<EncounterDto>('/api/v1/clinical/encounters', body, {
       idempotencyKey,
     });
+    return toEncounterView(res);
   },
 
-  getEncounter(encounterId: string): Promise<PublishedEncounter> {
-    return apiClient.get<PublishedEncounter>(
+  async getEncounter(encounterId: string): Promise<PublishedEncounter> {
+    const res = await apiClient.get<EncounterDto>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}`,
     );
+    return toEncounterView(res);
   },
 
-  updateEncounter(
+  async updateEncounter(
     encounterId: string,
     body: UpdateEncounterRequest,
   ): Promise<PublishedEncounter> {
-    return apiClient.patch<PublishedEncounter>(
+    const res = await apiClient.patch<EncounterDto>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}`,
       body,
     );
+    return toEncounterView(res);
   },
 
   listEncounterNotes(encounterId: string): Promise<EncounterNote[]> {
@@ -538,26 +600,30 @@ export const clinicalApi = {
     };
   },
 
-  completeEncounter(
+  async completeEncounter(
     encounterId: string,
     idempotencyKey = generateUuid(),
   ): Promise<PublishedEncounter> {
-    return apiClient.post<PublishedEncounter>(
+    const res = await apiClient.post<EncounterDto>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/complete`,
       {},
       { idempotencyKey },
     );
+    return toEncounterView(res);
   },
 
-  publishEncounter(
+  // Publish returns the published encounter DTO (with recordVersion), not a
+  // MedicalRecordVersion — map it like every other encounter read/write.
+  async publishEncounter(
     encounterId: string,
     idempotencyKey = generateUuid(),
-  ): Promise<MedicalRecordVersion> {
-    return apiClient.post<MedicalRecordVersion>(
+  ): Promise<PublishedEncounter> {
+    const res = await apiClient.post<EncounterDto>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/publish`,
       {},
       { idempotencyKey },
     );
+    return toEncounterView(res);
   },
 
   listMedicalRecordVersions(encounterId: string): Promise<MedicalRecordVersion[]> {
