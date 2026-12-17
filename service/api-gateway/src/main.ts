@@ -179,6 +179,22 @@ app.use(async (request: Request, response: Response) => {
     };
     response.once('close', release);
     response.once('finish', release);
+    // http-proxy only aborts the upstream request on the request's 'aborted'
+    // event, which Node does not emit once a GET response is established. Without
+    // this, a closed SSE stream kept its upstream connection (and the reminder
+    // service's per-user realtime quota) alive until the JWT expired.
+    const onProxyReq = (
+      proxyReq: import('node:http').ClientRequest,
+      _proxyReqRequest: unknown,
+      proxyReqResponse: unknown,
+    ) => {
+      if (proxyReqResponse !== response) return;
+      proxy.off('proxyReq', onProxyReq);
+      response.once('close', () => {
+        if (!response.writableEnded) proxyReq.destroy();
+      });
+    };
+    proxy.on('proxyReq', onProxyReq);
     proxy.web(request, response, { target, proxyTimeout: 0, timeout: 0 });
     return;
   }
