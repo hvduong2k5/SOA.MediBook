@@ -8,6 +8,8 @@ import { RealtimeProjection } from './realtime-projection';
 
 type Stream = { principal: Principal; response: Response; heartbeat: NodeJS.Timeout; expires: NodeJS.Timeout; closed: boolean };
 
+const ATTEMPT_WINDOW_MS = 60_000;
+
 @Injectable()
 export class RealtimeStreamRegistry implements OnModuleDestroy {
   private readonly logger = new Logger(RealtimeStreamRegistry.name);
@@ -24,23 +26,36 @@ export class RealtimeStreamRegistry implements OnModuleDestroy {
     const userKey = `user:${principal.userId}`;
     const ipKey = `ip:${request.ip || request.socket.remoteAddress || 'unknown'}`;
     const now = Date.now();
-    const userAttempts = this.recordAttempt(userKey, now);
-    const ipAttempts = this.recordAttempt(ipKey, now);
-    const userStreams = [...this.streams.values()].filter((stream) => stream.principal.userId === principal.userId).length;
-    const ipStreams = [...this.streams.values()].filter((stream) => (stream as Stream & { ipKey?: string }).ipKey === ipKey).length;
     const maxTotal = this.setting('REMINDER_SSE_MAX_CONNECTIONS', 500);
     const maxPerUser = this.setting('REMINDER_SSE_MAX_PER_USER', 3);
     const maxPerIp = this.setting('REMINDER_SSE_MAX_PER_IP', 20);
     const ratePerMinute = this.setting('REMINDER_SSE_RATE_LIMIT_PER_MINUTE', 10);
-    const limited = this.streams.size >= maxTotal || userStreams >= maxPerUser || ipStreams >= maxPerIp ||
-      userAttempts.length > ratePerMinute || ipAttempts.length > ratePerMinute * 6;
-    response.setHeader('X-RateLimit-Limit', String(ratePerMinute));
-    response.setHeader('X-RateLimit-Remaining', String(Math.max(0, ratePerMinute - userAttempts.length)));
-    response.setHeader('X-RateLimit-Reset', String(Math.ceil((now + 60_000) / 1000)));
-    if (limited) {
-      response.setHeader('Retry-After', '60');
+    const userAttempts = this.recentAttempts(userKey, now);
+    const ipAttempts = this.recentAttempts(ipKey, now);
+    const userStreams = [...this.streams.values()].filter((stream) => stream.principal.userId === principal.userId).length;
+    const ipStreams = [...this.streams.values()].filter((stream) => (stream as Stream & { ipKey?: string }).ipKey === ipKey).length;
+    const rateLimitedByUser = userAttempts.length >= ratePerMinute;
+    const rateLimitedByIp = ipAttempts.length >= ratePerMinute * 6;
+    const rateLimited = rateLimitedByUser || rateLimitedByIp;
+    const connectionLimited = this.streams.size >= maxTotal || userStreams >= maxPerUser || ipStreams >= maxPerIp;
+    const userResetAt = (userAttempts[0] ?? now) + ATTEMPT_WINDOW_MS;
+    const ipResetAt = (ipAttempts[0] ?? now) + ATTEMPT_WINDOW_MS;
+    const retryAfterSeconds = rateLimited
+      ? Math.max(1, Math.ceil(Math.max(
+          rateLimitedByUser ? userResetAt - now : 0,
+          rateLimitedByIp ? ipResetAt - now : 0,
+        ) / 1000))
+      : 60;
+    if (rateLimited || connectionLimited) {
+      this.setRateLimitHeaders(response, ratePerMinute, userAttempts.length, userResetAt);
+      response.setHeader('Retry-After', String(retryAfterSeconds));
       throw new HttpException({ code: 'REALTIME_RATE_LIMITED', message: 'Realtime connection limit exceeded.' }, 429);
     }
+    // Only accepted opens count toward the sliding window: a client stuck in a
+    // 429 retry loop must not keep extending its own lockout.
+    this.recordAttempt(userKey, now);
+    this.recordAttempt(ipKey, now);
+    this.setRateLimitHeaders(response, ratePerMinute, userAttempts.length + 1, userResetAt);
 
     const id = randomUUID();
     const remaining = Math.max(1, principal.expiresAt - now);
@@ -93,16 +108,24 @@ export class RealtimeStreamRegistry implements OnModuleDestroy {
     if (end && !stream.response.writableEnded) stream.response.end();
   }
 
-  private recordAttempt(key: string, now: number): number[] {
+  /** Sliding-window attempts for a key. Does not record a new attempt. */
+  private recentAttempts(key: string, now: number): number[] {
     if (this.attempts.size > 5_000) {
       for (const [candidate, times] of this.attempts) {
-        if (!times.some((at) => at > now - 60_000)) this.attempts.delete(candidate);
+        if (!times.some((at) => at > now - ATTEMPT_WINDOW_MS)) this.attempts.delete(candidate);
       }
     }
-    const live = (this.attempts.get(key) ?? []).filter((at) => at > now - 60_000);
-    live.push(now);
-    this.attempts.set(key, live);
-    return live;
+    return (this.attempts.get(key) ?? []).filter((at) => at > now - ATTEMPT_WINDOW_MS);
+  }
+
+  private recordAttempt(key: string, now: number): void {
+    this.attempts.set(key, [...this.recentAttempts(key, now), now]);
+  }
+
+  private setRateLimitHeaders(response: Response, limit: number, used: number, resetAt: number): void {
+    response.setHeader('X-RateLimit-Limit', String(limit));
+    response.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - used)));
+    response.setHeader('X-RateLimit-Reset', String(Math.ceil(resetAt / 1000)));
   }
 
   private setting(name: string, fallback: number): number {

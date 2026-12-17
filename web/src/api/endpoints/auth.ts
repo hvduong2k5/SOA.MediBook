@@ -1,5 +1,6 @@
 import { apiClient } from '@/api/client';
 import { generateUuid } from '@/lib/correlation';
+import { splitVietnameseName } from '@/lib/vietnameseName';
 import type { DataEnvelope } from '@/types/common';
 import type {
   ChangePasswordRequest,
@@ -25,6 +26,7 @@ export interface ContractRegisterRequest {
   email?: string;
   phone?: string;
   firstName: string;
+  middleName?: string;
   lastName: string;
 }
 
@@ -42,25 +44,16 @@ export function deriveUsername(email: string): string {
   return (base.length >= 3 ? base : `${base}.user`).slice(0, 80);
 }
 
-/** "Nguyen Van An" -> { firstName: "Nguyen Van", lastName: "An" }; single token fills both fields. */
-export function splitFullName(fullName: string): { firstName: string; lastName: string } {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return { firstName: '', lastName: '' };
-  if (parts.length === 1) {
-    const only = parts[0] ?? '';
-    return { firstName: only, lastName: only };
-  }
-  return { firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1] ?? '' };
-}
-
+/** Identity DTO name fields follow the Vietnamese convention: lastName = họ (first token), firstName = tên (last token). */
 export function toContractRegisterRequest(payload: RegisterRequest): ContractRegisterRequest {
-  const { firstName, lastName } = splitFullName(payload.fullName);
+  const { firstName, middleName, lastName } = splitVietnameseName(payload.fullName);
   return {
     username: deriveUsername(payload.email),
     password: payload.password,
     email: payload.email,
     phone: payload.phone,
     firstName,
+    ...(middleName ? { middleName } : {}),
     lastName,
   };
 }

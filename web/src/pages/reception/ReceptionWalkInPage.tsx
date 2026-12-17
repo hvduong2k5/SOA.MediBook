@@ -124,6 +124,8 @@ export function ReceptionWalkInPage() {
     null,
   );
   const inFlightRef = useRef(false);
+  // Explicit choices (row "Chọn" or a just-created profile) must survive list refetches.
+  const pinnedPatientIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -147,10 +149,11 @@ export function ReceptionWalkInPage() {
   const patients = useMemo(() => patientsQuery.data?.items ?? [], [patientsQuery.data?.items]);
 
   useEffect(() => {
-    if (
-      patients.length > 0 &&
-      (!selectedPatientId || !patients.some((p) => p.id === selectedPatientId))
-    ) {
+    if (patients.length === 0) return;
+    // Never replace an explicit selection with patients[0]: the created/selected
+    // patient may not be in the current search result page yet.
+    if (selectedPatientId && selectedPatientId === pinnedPatientIdRef.current) return;
+    if (!selectedPatientId || !patients.some((p) => p.id === selectedPatientId)) {
       setSelectedPatientId(patients[0]!.id);
     }
   }, [patients, selectedPatientId]);
@@ -337,7 +340,11 @@ export function ReceptionWalkInPage() {
       setCreateError(null);
       setCreatePatientKey(generateUuid());
       setCreateForm({ fullName: '', dateOfBirth: '', gender: 'MALE', phone: '', address: '' });
+      pinnedPatientIdRef.current = res.data.id;
       setSelectedPatientId(res.data.id);
+      // Seed the detail query so the new profile is selected immediately even
+      // when it is not part of the current patient list page/search.
+      queryClient.setQueryData(['reception', 'walkin', 'patient-detail', res.data.id], res);
       setFeedback({
         tone: 'success',
         text: `Đã tạo hồ sơ bệnh nhân walk-in: ${res.data.fullName} (${res.data.patientCode}).`,
@@ -621,6 +628,7 @@ export function ReceptionWalkInPage() {
                               size="sm"
                               variant="ghost"
                               onClick={() => {
+                                pinnedPatientIdRef.current = patient.id;
                                 setSelectedPatientId(patient.id);
                                 setWalkInIdempKey(generateUuid());
                               }}

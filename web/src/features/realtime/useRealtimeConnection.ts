@@ -3,7 +3,11 @@ import { env } from '@/lib/env';
 import { useAuth } from '@/features/auth/AuthContext';
 import type { RealtimeStatus } from '@/components/ui/RealtimeConnectionBadge/RealtimeConnectionBadge';
 import { parseSseChunk } from './sseParser';
-import { calcBackoff } from './backoff';
+import {
+  calcReconnectDelay,
+  parseRateLimitResetMs,
+  parseRetryAfterMs,
+} from './backoff';
 import {
   EVENT_TOPIC_MAP,
   KNOWN_EVENT_TYPES,
@@ -41,11 +45,15 @@ export interface UseRealtimeConnectionResult {
  *   header can be sent.
  * - Token is never placed in the query string.
  * - Reconnects with exponential back-off + jitter on network loss.
+ * - On 429/503, waits for Retry-After / X-RateLimit-Reset before reconnecting
+ *   (the 429 window is never extended by retrying into it).
  * - Stops on 401/403 (session-expired path handled by AuthContext).
  * - Deduplicates events by id.
  * - Ignores unknown or malformed frames without throwing UI errors or logging PHI.
  * - After every reconnect, fires onSnapshotInvalidated for all topics
  *   so REST data is refreshed from the server.
+ * - Keeps a single stream per mounted consumer: the StrictMode double effect
+ *   is aborted before its fetch is dispatched (see realtime.test.tsx).
  */
 export function useRealtimeConnection({
   onSnapshotInvalidated,
@@ -61,7 +69,10 @@ export function useRealtimeConnection({
   const abortRef = useRef<AbortController | null>(null);
   const heartbeatRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenIds = useRef<string[]>([]);
-  const retryDelayRef = useRef<number | undefined>(undefined);
+  /** `retry:` hint from the server; a floor for reconnect delays until success. */
+  const retryHintRef = useRef<number | null>(null);
+  /** Absolute time (ms) before which a reconnect would hit the 429 window again. */
+  const rateLimitUntilRef = useRef<number | null>(null);
   const attemptRef = useRef(0);
   const mountedRef = useRef(true);
   const onInvalidatedRef = useRef<OnSnapshotInvalidated | undefined>(onSnapshotInvalidated);
@@ -85,7 +96,7 @@ export function useRealtimeConnection({
 
       // Respect server-requested retry delay
       if (frame.retry !== undefined) {
-        retryDelayRef.current = frame.retry;
+        retryHintRef.current = frame.retry;
       }
 
       // Dedupe by event id (FIFO bounded set)
@@ -150,7 +161,8 @@ export function useRealtimeConnection({
 
         try {
           const token = await getAccessToken();
-          if (!token || cancelled) {
+          if (cancelled) break;
+          if (!token) {
             setStatus('offline');
             break;
           }
@@ -175,12 +187,25 @@ export function useRealtimeConnection({
           }
 
           if (!response.ok || !response.body) {
+            // Honour the server's rate-limit window instead of retrying into it.
+            // `Retry-After` wins because both services make it more precise than
+            // the window-based `X-RateLimit-Reset`.
+            const retryAfterMs = parseRetryAfterMs(response.headers.get('Retry-After'));
+            const resetMs =
+              retryAfterMs === null
+                ? parseRateLimitResetMs(response.headers.get('X-RateLimit-Reset'))
+                : null;
+            const waitMs = Math.max(retryAfterMs ?? 0, resetMs ?? 0);
+            if (waitMs > 0) {
+              rateLimitUntilRef.current = Date.now() + waitMs;
+            }
             throw new Error(`SSE HTTP ${response.status}`);
           }
 
           setStatus('connected');
           attemptRef.current = 0;
-          retryDelayRef.current = undefined;
+          retryHintRef.current = null;
+          rateLimitUntilRef.current = null;
           touchHeartbeat();
 
           // After reconnect, refetch REST snapshots so UI never relies on stale/missed state
@@ -221,9 +246,12 @@ export function useRealtimeConnection({
 
         setStatus('reconnecting');
 
-        const delay =
-          retryDelayRef.current ??
-          calcBackoff(attemptRef.current, backoffBaseMs);
+        const delay = calcReconnectDelay({
+          attempt: attemptRef.current,
+          baseMs: backoffBaseMs,
+          retryHintMs: retryHintRef.current,
+          rateLimitUntilMs: rateLimitUntilRef.current,
+        });
         attemptRef.current += 1;
 
         await new Promise<void>((resolve) => {

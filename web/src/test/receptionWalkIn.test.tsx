@@ -86,6 +86,29 @@ describe('ReceptionWalkInPage (#66)', () => {
     expect(screen.getAllByText('Lê Thị Walk-In').length).toBeGreaterThan(0);
   });
 
+  it('giữ hồ sơ vừa tạo được chọn dù danh sách đang lọc không chứa hồ sơ đó', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('PAT-000104');
+
+    // Lọc danh sách còn đúng bệnh nhân cũ: lần refetch sau khi tạo sẽ không chứa hồ sơ mới.
+    await user.type(screen.getByLabelText('Tìm kiếm bệnh nhân walk-in'), 'PAT-000104');
+    await user.click(screen.getByRole('button', { name: 'Tìm kiếm' }));
+    await waitFor(() => expect(screen.queryByText('PAT-000092')).not.toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: '+ Tạo hồ sơ tối thiểu' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Họ và tên/i), 'Lê Thị Walk-In');
+    await user.type(within(dialog).getByLabelText(/Ngày sinh/i), '1995-04-12');
+    await user.type(within(dialog).getByLabelText(/Số điện thoại/i), '0988777666');
+    await user.click(within(dialog).getByRole('button', { name: 'Tạo hồ sơ' }));
+
+    expect(await screen.findByText(/Đã tạo hồ sơ bệnh nhân walk-in/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const selectedPanel = screen.getByLabelText('Bệnh nhân đang chọn');
+    expect(within(selectedPanel).getByText('Lê Thị Walk-In')).toBeInTheDocument();
+  });
+
   it('tạo phiếu WALK_IN priority 100, không sinh Appointment và in phiếu', async () => {
     const user = userEvent.setup();
     const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
