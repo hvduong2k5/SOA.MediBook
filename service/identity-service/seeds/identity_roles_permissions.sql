@@ -143,6 +143,7 @@ WITH grants(role_code, permission_code) AS (VALUES
     ('RECEPTIONIST', 'account.self.read'),
     ('RECEPTIONIST', 'account.self.update'),
     ('RECEPTIONIST', 'patient.read.assigned'),
+    ('RECEPTIONIST', 'patient.read.all'),
     ('RECEPTIONIST', 'patient.create'),
     ('RECEPTIONIST', 'patient.update.all'),
     ('RECEPTIONIST', 'patient.contact.manage.all'),
