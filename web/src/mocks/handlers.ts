@@ -3550,6 +3550,10 @@ export const handlers = [
       );
     }
     const patient = mockPatientProfiles.find((p) => p.id === body.patientId);
+    // Contract EncounterCreateRequest has no appointmentId: derive it from the ticket.
+    const ticket = body.queueTicketId
+      ? mockQueueBoardTickets.find((t) => t.queueTicketId === body.queueTicketId)
+      : undefined;
     const created: PublishedEncounter = {
       id: generateUuid(),
       encounterCode: `ENC-${1030 + mockPublishedEncounters.length}`,
@@ -3559,11 +3563,11 @@ export const handlers = [
       doctorName: user.fullName,
       branchId: body.branchId ?? user.branchId ?? undefined,
       specialtyName: 'Nội tổng quát',
-      appointmentId: body.appointmentId ?? null,
+      appointmentId: ticket?.appointmentId ?? null,
       queueTicketId: body.queueTicketId ?? null,
       visitDate: localDateOf(new Date()),
       chiefComplaint: body.chiefComplaint,
-      summary: body.summary ?? '',
+      summary: '',
       status: 'IN_PROGRESS',
       publishedAt: '',
     };
