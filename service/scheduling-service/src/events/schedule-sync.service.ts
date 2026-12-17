@@ -82,7 +82,7 @@ export class ScheduleSyncService {
         if (inbox.rowCount === 0) return { outcome: 'DUPLICATE', ...NONE };
 
         const d = e.data;
-        await lockSchedule(client, d.scheduleId);
+        await lockDoctor(client, d.doctorId);
         const stored = await client.query<{ schedule_version: string }>(
           `SELECT schedule_version FROM provider_schedules WHERE schedule_id = $1`,
           [d.scheduleId],
@@ -230,6 +230,20 @@ export class ScheduleSyncService {
     outsideWindowOnly: boolean,
     actorUserId: string | null,
   ): Promise<SyncCounts> {
+    if (!outsideWindowOnly) {
+      // Outbox rows of one decision share created_at, so a replacement schedule can be delivered before the
+      // cancellation of the schedule it replaces. Its slots stay open, owned by the replacement, instead of
+      // being closed by the old schedule.
+      await client.query(
+        `UPDATE slots sl SET provider_schedule_id = ps.schedule_id, room_id = ps.room_id,
+           specialty_id = ps.specialty_id, updated_at = now()
+         FROM provider_schedules ps
+         WHERE sl.provider_schedule_id = $1 AND sl.slot_status = 'OPEN' AND sl.starts_at > now()
+           AND ps.status = 'PUBLISHED' AND ps.schedule_id <> $1 AND ps.doctor_id = sl.doctor_id
+           AND ps.starts_at <= sl.starts_at AND ps.ends_at >= sl.ends_at`,
+        [s.schedule_id],
+      );
+    }
     const target = `sl.provider_schedule_id = $1 AND sl.slot_status = 'OPEN' AND sl.starts_at > now()
       AND (NOT $2::boolean OR sl.starts_at < $3::timestamptz OR sl.ends_at > $4::timestamptz)`;
     const params = [s.schedule_id, outsideWindowOnly, s.starts_at, s.ends_at];
@@ -286,4 +300,12 @@ export class ScheduleSyncService {
 /** Serialises work on one Provider schedule (consumer and REST sync); the copy row may not exist yet. */
 async function lockSchedule(client: PoolClient, scheduleId: string): Promise<void> {
   await client.query(`SELECT pg_advisory_xact_lock(hashtext('provider-schedule:' || $1::text))`, [scheduleId]);
+}
+
+/**
+ * Serialises every schedule event of one doctor: a leave approval and the replacement schedules it creates form
+ * one chain whose events may arrive in any order and are handled concurrently (consumer prefetch > 1).
+ */
+async function lockDoctor(client: PoolClient, doctorId: string): Promise<void> {
+  await client.query(`SELECT pg_advisory_xact_lock(hashtext('provider-doctor:' || $1::text))`, [doctorId]);
 }
