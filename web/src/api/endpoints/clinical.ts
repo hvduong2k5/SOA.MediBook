@@ -102,6 +102,22 @@ function toEncounterView(dto: EncounterDto): PublishedEncounter {
   };
 }
 
+
+/** Normalize sub-resource list shapes ({data,meta} | {items} | plain array) to an array. */
+function toArray<T>(res: unknown): T[] {
+  if (Array.isArray(res)) return res as T[];
+  if (res && typeof res === 'object') {
+    const r = res as { data?: unknown; items?: unknown };
+    if (Array.isArray(r.items)) return r.items as T[];
+    if (Array.isArray(r.data)) return r.data as T[];
+    if (r.data && typeof r.data === 'object') {
+      const inner = (r.data as { items?: unknown }).items;
+      if (Array.isArray(inner)) return inner as T[];
+    }
+  }
+  return [];
+}
+
 export const clinicalApi = {
   async listMyPublishedEncounters(params?: {
     page?: number;
@@ -171,9 +187,7 @@ export const clinicalApi = {
   },
 
   listEncounterNotes(encounterId: string): Promise<EncounterNote[]> {
-    return apiClient.get<EncounterNote[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/notes`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/notes`).then((res) => toArray<EncounterNote>(res));
   },
 
   createEncounterNote(
@@ -200,9 +214,7 @@ export const clinicalApi = {
   },
 
   listEncounterSymptoms(encounterId: string): Promise<EncounterSymptom[]> {
-    return apiClient.get<EncounterSymptom[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/symptoms`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/symptoms`).then((res) => toArray<EncounterSymptom>(res));
   },
 
   createEncounterSymptom(
@@ -229,9 +241,7 @@ export const clinicalApi = {
   },
 
   listEncounterFindings(encounterId: string): Promise<EncounterFinding[]> {
-    return apiClient.get<EncounterFinding[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/findings`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/findings`).then((res) => toArray<EncounterFinding>(res));
   },
 
   createEncounterFinding(
@@ -258,9 +268,7 @@ export const clinicalApi = {
   },
 
   listEncounterDiagnoses(encounterId: string): Promise<EncounterDiagnosis[]> {
-    return apiClient.get<EncounterDiagnosis[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/diagnoses`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/diagnoses`).then((res) => toArray<EncounterDiagnosis>(res));
   },
 
   createEncounterDiagnosis(
@@ -290,15 +298,13 @@ export const clinicalApi = {
     const search = new URLSearchParams();
     if (params?.keyword) search.set('keyword', params.keyword);
     const qs = search.toString();
-    return apiClient.get<TestCatalogItem[]>(
-      `/api/v1/clinical/test-catalog${qs ? `?${qs}` : ''}`,
-    );
+    return apiClient
+      .get<unknown>(`/api/v1/clinical/test-catalog${qs ? `?${qs}` : ''}`)
+      .then((res) => toArray<TestCatalogItem>(res));
   },
 
   listEncounterTestOrders(encounterId: string): Promise<TestOrder[]> {
-    return apiClient.get<TestOrder[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/test-orders`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/test-orders`).then((res) => toArray<TestOrder>(res));
   },
 
   createEncounterTestOrder(
@@ -325,9 +331,7 @@ export const clinicalApi = {
   },
 
   listTestOrderItems(testOrderId: string): Promise<TestOrderItem[]> {
-    return apiClient.get<TestOrderItem[]>(
-      `/api/v1/clinical/test-orders/${encodeURIComponent(testOrderId)}/items`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/test-orders/${encodeURIComponent(testOrderId)}/items`).then((res) => toArray<TestOrderItem>(res));
   },
 
   createTestOrderItem(
@@ -353,9 +357,7 @@ export const clinicalApi = {
   },
 
   listTestResults(itemId: string): Promise<TestResult[]> {
-    return apiClient.get<TestResult[]>(
-      `/api/v1/clinical/test-order-items/${encodeURIComponent(itemId)}/results`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/test-order-items/${encodeURIComponent(itemId)}/results`).then((res) => toArray<TestResult>(res));
   },
 
   createTestResult(
@@ -390,9 +392,7 @@ export const clinicalApi = {
   },
 
   listDiagnosticFiles(resultId: string): Promise<DiagnosticFile[]> {
-    return apiClient.get<DiagnosticFile[]>(
-      `/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/files`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/files`).then((res) => toArray<DiagnosticFile>(res));
   },
 
   createDiagnosticFile(
@@ -408,9 +408,7 @@ export const clinicalApi = {
   },
 
   listEncounterPrescriptions(encounterId: string): Promise<Prescription[]> {
-    return apiClient.get<Prescription[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/prescriptions`).then((res) => toArray<Prescription>(res));
   },
 
   createEncounterPrescription(
@@ -453,10 +451,14 @@ export const clinicalApi = {
     );
   },
 
-  listPrescriptionItems(prescriptionId: string): Promise<PrescriptionItem[]> {
-    return apiClient.get<PrescriptionItem[]>(
+  async listPrescriptionItems(
+    prescriptionId: string | null | undefined,
+  ): Promise<PrescriptionItem[]> {
+    if (!prescriptionId) return [];
+    const res = await apiClient.get<unknown>(
       `/api/v1/clinical/prescriptions/${encodeURIComponent(prescriptionId)}/items`,
     );
+    return toArray<PrescriptionItem>(res);
   },
 
   createPrescriptionItem(
@@ -488,9 +490,7 @@ export const clinicalApi = {
   },
 
   listEncounterFollowUps(encounterId: string): Promise<FollowUpRecommendation[]> {
-    return apiClient.get<FollowUpRecommendation[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/follow-ups`).then((res) => toArray<FollowUpRecommendation>(res));
   },
 
   createEncounterFollowUp(
@@ -528,7 +528,9 @@ export const clinicalApi = {
         clinicalApi.listEncounterNotes(encounterId),
         clinicalApi.listEncounterPrescriptions(encounterId),
         clinicalApi.listEncounterTestOrders(encounterId),
-        clinicalApi.listMedicalRecordVersions(encounterId),
+        // Versions require clinical.audit.read; a 403 there must degrade to
+        // "no versions yet" instead of failing the whole summary/publish page.
+        clinicalApi.listMedicalRecordVersions(encounterId).catch((): MedicalRecordVersion[] => []),
       ]);
 
     const primary = diagnoses.find((d) => d.diagnosisKind === 'PRIMARY') ?? diagnoses[0];
@@ -627,14 +629,10 @@ export const clinicalApi = {
   },
 
   listMedicalRecordVersions(encounterId: string): Promise<MedicalRecordVersion[]> {
-    return apiClient.get<MedicalRecordVersion[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/versions`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/versions`).then((res) => toArray<MedicalRecordVersion>(res));
   },
 
   listClinicalAuditLogs(encounterId: string): Promise<ClinicalAuditLog[]> {
-    return apiClient.get<ClinicalAuditLog[]>(
-      `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/audit-logs`,
-    );
+    return apiClient.get<unknown>(`/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/audit-logs`).then((res) => toArray<ClinicalAuditLog>(res));
   },
 };

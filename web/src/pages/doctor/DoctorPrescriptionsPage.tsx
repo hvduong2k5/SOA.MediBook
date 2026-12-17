@@ -159,12 +159,17 @@ export function DoctorPrescriptionsPage() {
         : 'warning';
 
   const ensurePrescription = async () => {
-    if (activePrescription) return activePrescription.prescriptionId;
+    // Guard: only reuse/create a prescription when we end up with a real id;
+    // never pass an empty/undefined id into create-item/issue calls.
+    if (activePrescription?.prescriptionId) return activePrescription.prescriptionId;
     const created = await clinicalApi.createEncounterPrescription(
       activeEncounterId,
       { instructions: rxInstructions.trim() || undefined },
       generateUuid(),
     );
+    if (!created.prescriptionId) {
+      throw new Error('Không tạo được đơn thuốc: thiếu prescriptionId từ máy chủ.');
+    }
     return created.prescriptionId;
   };
 
