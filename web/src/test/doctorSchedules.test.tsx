@@ -403,10 +403,13 @@ describe('DoctorSchedulesPage (#68)', () => {
       ),
     );
     renderPage('mock-access:doctor.demo@medibook.local');
-    const targetDay = addDaysIso(startOfWeekIso(ictToday()), 4);
-    const addButton = await screen.findByTestId(
-      `schedule-add-${PROVIDER_SCHEDULE_DOCTOR_AN_ID}-${targetDay}`,
+    // Chọn ô "Thêm ca" cuối tuần thay vì một ngày cố định: tuần hiện tại có thể
+    // đã có chip nghỉ phép/ngày đã qua tuỳ theo ngày chạy test.
+    const addButtons = await screen.findAllByTestId(
+      new RegExp(`^schedule-add-${PROVIDER_SCHEDULE_DOCTOR_AN_ID}-`),
     );
+    const addButton = addButtons[addButtons.length - 1]!;
+    const targetDay = addButton.getAttribute('data-testid')!.slice(-10);
     expect(addButton).toHaveTextContent('+ Thêm ca');
     await userEvent.click(addButton);
     expect(screen.getByLabelText('Ngày áp dụng')).toHaveValue(targetDay);
