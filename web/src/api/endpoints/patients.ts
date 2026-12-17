@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client';
 import { applyPageParams, normalizePage } from '@/api/pagination';
 import { generateUuid } from '@/lib/correlation';
+import { joinVietnameseName, splitVietnameseName } from '@/lib/vietnameseName';
 import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
   CreatePatientRequest,
@@ -68,32 +69,8 @@ interface ContractEmergencyDto {
   isPrimary?: boolean;
 }
 
-function splitVietnameseName(fullName: string): {
-  firstName: string;
-  middleName?: string;
-  lastName: string;
-} {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) {
-    return { firstName: '', lastName: '' };
-  }
-  if (parts.length === 1) {
-    return { firstName: parts[0]!, lastName: parts[0]! };
-  }
-  if (parts.length === 2) {
-    return { lastName: parts[0]!, firstName: parts[1]! };
-  }
-  return {
-    lastName: parts[0]!,
-    middleName: parts.slice(1, -1).join(' '),
-    firstName: parts[parts.length - 1]!,
-  };
-}
-
 function toPatientView(raw: ContractPatientDto): PatientProfile {
-  const fullName =
-    raw.fullName?.trim() ||
-    [raw.lastName, raw.middleName, raw.firstName].filter(Boolean).join(' ');
+  const fullName = raw.fullName?.trim() || joinVietnameseName(raw);
   const gender = raw.gender === 'UNKNOWN' ? 'OTHER' : raw.gender;
   const status = raw.status ?? (raw.profileStatus === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE');
   return {

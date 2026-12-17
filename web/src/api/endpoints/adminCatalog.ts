@@ -10,6 +10,7 @@ import {
   toSpecialty,
 } from '@/api/catalogMappers';
 import { generateUuid } from '@/lib/correlation';
+import { splitVietnameseName } from '@/lib/vietnameseName';
 import { updatedAtHeaders } from '@/api/providerVersion';
 import type { DataEnvelope, PaginatedData, PaginatedResponse } from '@/types/common';
 import type {
@@ -45,12 +46,13 @@ function toQuery(params?: Record<string, string | number | boolean | undefined>)
 
 type RawRecord = Record<string, unknown>;
 
-/** Split "Họ ... Tên" the same way the patient endpoint does (lastName = first token). */
+/**
+ * Doctor DTO has no `middleName`, so keep họ + đệm in `lastName` and the given
+ * name in `firstName`: joining [lastName, firstName] restores "Họ Đệm Tên".
+ */
 function splitDoctorName(fullName: string): { firstName: string; lastName: string } {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return { firstName: '', lastName: '' };
-  if (parts.length === 1) return { firstName: parts[0]!, lastName: parts[0]! };
-  return { lastName: parts[0]!, firstName: parts[parts.length - 1]! };
+  const { firstName, middleName, lastName } = splitVietnameseName(fullName);
+  return { firstName, lastName: [lastName, middleName].filter(Boolean).join(' ') };
 }
 
 /** Real Provider returns DoctorDto; MSW fixtures return the FE Doctor shape. Accept both. */

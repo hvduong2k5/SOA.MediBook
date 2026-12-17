@@ -225,7 +225,7 @@ describe('AdminCatalogPage (#85)', () => {
     expect(seen.body).toMatchObject({
       displayName: 'BS Nguyễn Văn Test',
       firstName: 'Test',
-      lastName: 'BS',
+      lastName: 'BS Nguyễn Văn',
       academicTitle: 'Bác sĩ Chuyên khoa I',
     });
     expect(seen.body).not.toHaveProperty('fullName');

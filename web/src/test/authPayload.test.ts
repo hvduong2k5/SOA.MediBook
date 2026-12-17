@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   deriveUsername,
-  splitFullName,
   toContractLoginRequest,
   toContractRegisterRequest,
 } from '@/api/endpoints/auth';
@@ -22,13 +21,6 @@ describe('auth payload mapping (UI -> Identity contract DTO)', () => {
     expect(deriveUsername(`${'a'.repeat(90)}@x.local`)).toHaveLength(80);
   });
 
-  it('splitFullName separates the last token as lastName', () => {
-    expect(splitFullName('Nguyen Van An')).toEqual({ firstName: 'Nguyen Van', lastName: 'An' });
-    expect(splitFullName('  Tran   Thi  Binh ')).toEqual({ firstName: 'Tran Thi', lastName: 'Binh' });
-    expect(splitFullName('An')).toEqual({ firstName: 'An', lastName: 'An' });
-    expect(splitFullName('   ')).toEqual({ firstName: '', lastName: '' });
-  });
-
   it('register maps fullName/email onto the contract DTO without UI-only fields', () => {
     const mapped = toContractRegisterRequest({
       fullName: 'Nguyen Van An',
@@ -41,8 +33,9 @@ describe('auth payload mapping (UI -> Identity contract DTO)', () => {
       password: 'SmokePass123!',
       email: 'Nguyen.An+clinic@example.local',
       phone: '0901234567',
-      firstName: 'Nguyen Van',
-      lastName: 'An',
+      firstName: 'An',
+      middleName: 'Van',
+      lastName: 'Nguyen',
     });
     expect(mapped).not.toHaveProperty('fullName');
   });
