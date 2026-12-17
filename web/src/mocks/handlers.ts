@@ -3750,7 +3750,12 @@ export const handlers = [
     };
     mockClinicalAuditLogs.unshift(audit);
 
-    return HttpResponse.json(version, { status: 201 });
+    // Real Clinical publish returns the published encounter DTO (with
+    // recordVersion), not a MedicalRecordVersion — mirror that shape.
+    return HttpResponse.json(
+      { ...enc, encounterId: enc.id, recordVersion: version.versionNumber },
+      { status: 201 },
+    );
   }),
 
   http.get(`${base}/api/v1/clinical/encounters/:encounterId/versions`, ({ request, params }) => {

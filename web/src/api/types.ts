@@ -716,6 +716,7 @@ export interface PublishedEncounter {
   diagnosis?: string;
   status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS' | 'PENDING_RESULTS' | 'READY_FOR_REVIEW' | 'COMPLETED';
   publishedAt: string;
+  recordVersion?: number;
 }
 
 export interface CreateEncounterRequest {
