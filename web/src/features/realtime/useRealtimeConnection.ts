@@ -149,7 +149,19 @@ export function useRealtimeConnection({
     }
 
     let cancelled = false;
+    // A new principal (login/logout/account switch) starts from a clean slate:
+    // the previous session's backoff attempt, retry hint, rate-limit window and
+    // dedupe ids must not leak into the next stream. Keeping the old 429 wait
+    // here would delay a fresh account by up to a minute for no reason.
     attemptRef.current = 0;
+    retryHintRef.current = null;
+    rateLimitUntilRef.current = null;
+    seenIds.current = [];
+    // Defensive: never leave a stream from the previous effect run alive. The
+    // cleanup below already aborts it, but aborting here as well guarantees a
+    // single stream per consumer even if a future refactor drops the cleanup.
+    abortRef.current?.abort();
+    if (heartbeatRef.current) clearTimeout(heartbeatRef.current);
 
     async function connect() {
       while (!cancelled && mountedRef.current) {
