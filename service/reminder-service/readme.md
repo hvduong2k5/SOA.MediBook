@@ -29,6 +29,10 @@ The APIs support pagination and operational filters. Responses include normalize
 
 SQL baseline tại `reminder_notification.sql` được thực thi bởi migration đầu tiên `src/database/migrations/1764000000000-ReminderNotificationBaseline.ts`. Không chạy SQL file thủ công song song với migration. TypeORM `synchronize` và auto-run migrations đều tắt; schema chỉ đổi qua migration versioned.
 
+Database đã bootstrap từ SQL baseline phải áp đủ chuỗi migration trước khi bật consumer, đặc biệt `1764200000000-ReminderEventAggregateEventVersions` (khóa chính `reminder_event_aggregate_versions` chuyển sang `(aggregate_id, event_type)`). Thiếu migration này, `ON CONFLICT (aggregate_id, event_type)` của event handler lỗi trên mọi event và message sẽ retry rồi vào DLQ. `npm run db:parity` kiểm tra cả khóa chính này chứ không chỉ danh sách cột.
+
+Dữ liệu demo: sau migration, áp `seeds/demo_account_links.sql` để liên kết tài khoản nhận cho bệnh nhân demo (`00000000-0000-4000-8000-000000000201` → user `00000000-0000-4000-8000-000000000101`). Hồ sơ demo được seed thẳng bằng SQL nên không có `consumer.patient.profile.created.v1`; nếu projection trống, mọi event scheduling/clinical của bệnh nhân demo sẽ thất bại với `patient_account_link_not_available` và không tạo được reminder job.
+
 Các bảng: `notification_channels`, `notification_templates`, `notification_preferences`, `opt_outs`, `notifications`, `notification_delivery_logs`, `reminder_jobs`, `reminder_attempts`, `processed_events`, `idempotency_records`, `notification_audit_logs`.
 
 Ràng buộc chính: dedupe processed event theo `(consumer_name, event_id)`; unique reminder target/type/time và idempotency key; unique template channel/code/locale/version; unique opt-out user/channel; notification event-recipient-type unique; inbox index theo recipient/read/created. `outbox_events` không nằm trong schema vì service hiện không publish domain events.

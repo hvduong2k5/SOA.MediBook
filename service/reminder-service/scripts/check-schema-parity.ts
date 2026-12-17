@@ -18,6 +18,20 @@ async function main(): Promise<void> {
         failures.push(`${entity.tableName}: database-only=[${missingInEntity.join(', ')}], entity-only=[${missingInDatabase.join(', ')}]`);
       }
     }
+    // The event handler upserts on (aggregate_id, event_type); a database
+    // bootstrapped from the SQL baseline keeps the legacy aggregate_id-only
+    // primary key until migration 1764200000000 runs, and then every event
+    // fails with "no unique or exclusion constraint matching the ON CONFLICT
+    // specification". Column parity alone cannot detect this.
+    const aggregateVersionKey: Array<{ definition: string }> = await dataSource.query(
+      `SELECT pg_get_constraintdef(constraint_row.oid) AS definition
+       FROM pg_constraint AS constraint_row
+       WHERE constraint_row.conrelid = 'reminder_event_aggregate_versions'::regclass AND constraint_row.contype = 'p'`,
+    );
+    const expectedKey = 'PRIMARY KEY (aggregate_id, event_type)';
+    if (aggregateVersionKey[0]?.definition !== expectedKey) {
+      failures.push(`reminder_event_aggregate_versions: expected ${expectedKey}, found ${aggregateVersionKey[0]?.definition ?? 'none'} (run npm run migration:run)`);
+    }
     if (failures.length) throw new Error(`Entity/schema parity failed:\n${failures.join('\n')}`);
     console.log(`Entity/schema parity OK: ${dataSource.entityMetadatas.length} tables`);
   } finally {
