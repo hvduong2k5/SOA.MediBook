@@ -131,6 +131,8 @@ describe('DoctorAssignedQueuePage (#69)', () => {
     expect(encounterBody).toMatchObject({
       queueTicketId: QUEUE_BOARD_TICKET_A010_ID,
     });
+    // Contract EncounterCreateRequest forbids appointmentId (422 if sent).
+    expect(encounterBody).not.toHaveProperty('appointmentId');
     expect(encounterBody?.['patientId']).toBeTypeOf('string');
   });
 

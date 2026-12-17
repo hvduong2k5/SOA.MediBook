@@ -148,10 +148,12 @@ export function DoctorAssignedQueuePage(): JSX.Element {
       }
       return clinicalApi.createEncounter(
         {
+          // Contract EncounterCreateRequest has no appointmentId
+          // (additionalProperties: false) — sending it made Clinical 422
+          // "property appointmentId should not exist" and blocked the exam flow.
           patientId: ticket.patientId,
           doctorId: ticket.doctorId ?? doctorId ?? undefined,
           branchId: ticket.branchId ?? branchId ?? undefined,
-          appointmentId: ticket.appointmentId ?? undefined,
           queueTicketId: ticket.queueTicketId,
           chiefComplaint: 'Khám trực tiếp tại phòng khám',
         },

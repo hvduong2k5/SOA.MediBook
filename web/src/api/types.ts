@@ -722,10 +722,8 @@ export interface CreateEncounterRequest {
   patientId: string;
   doctorId?: string;
   branchId?: string;
-  appointmentId?: string;
   queueTicketId?: string;
   chiefComplaint?: string;
-  summary?: string;
 }
 
 export interface UpdateEncounterRequest {
