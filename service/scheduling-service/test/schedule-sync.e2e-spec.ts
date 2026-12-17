@@ -290,6 +290,25 @@ describe('Provider schedule sync (#32)', () => {
     ]);
   });
 
+  it('keeps the replacement slots when its event is handled before the leave cancellation', async () => {
+    const s = schedule();
+    await sync.handle(event(s, 'PUBLISHED', 1));
+    // Outbox rows of one decision share created_at and are ordered by random event id, so the replacement can
+    // arrive first; the leave cancellation must not close the slots the replacement covers.
+    const replacement = { ...s, scheduleId: randomUUID(), endsAt: plus(s.startsAt, 30) };
+    await sync.handle(event(replacement, 'PUBLISHED', 1, { replacesScheduleId: s.scheduleId }));
+    const result = await sync.handle(event(s, 'LEAVE_APPROVED', 2));
+    expect(result).toMatchObject({ outcome: 'PROCESSED', generated: 0, cancelled: 2 });
+
+    const slots = await slotsOf(s.doctorId);
+    expect(slots.map((r) => [r.slot_status, r.provider_schedule_id])).toEqual([
+      ['OPEN', replacement.scheduleId],
+      ['OPEN', replacement.scheduleId],
+      ['CANCELLED', s.scheduleId],
+      ['CANCELLED', s.scheduleId],
+    ]);
+  });
+
   describe('POST /api/v1/slots/sync-from-provider-schedule', () => {
     const path = '/api/v1/slots/sync-from-provider-schedule';
     const manager = () => bearer(ctx.config, { roles: ['ADMIN'], permissions: ['slot.manage'] });

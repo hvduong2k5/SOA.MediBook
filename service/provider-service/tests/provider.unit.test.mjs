@@ -5,7 +5,7 @@ import { contract, operations } from "../dist/contract.js";
 import { resources, toWire } from "../dist/resources.js";
 import { ApiError, ApiErrorFilter } from "../dist/http.js";
 import { ProviderService, extractResourceId } from "../dist/provider.service.js";
-import { nextPublishState } from "../dist/outbox/publisher.js";
+import { nextPublishState, OutboxPublisher } from "../dist/outbox/publisher.js";
 
 function makeRequest({
   method = "POST",
@@ -692,5 +692,18 @@ describe("OutboxPublisher nextPublishState (#23)", () => {
     assert.deepEqual(nextPublishState(3), { deadLetter: false, retryInSeconds: 0 });
     assert.deepEqual(nextPublishState(4), { deadLetter: true, retryInSeconds: 30 });
     assert.deepEqual(nextPublishState(7), { deadLetter: true, retryInSeconds: 30 });
+  });
+
+  it("survives an idle client terminated by a database restart", async () => {
+    const { EventEmitter } = await import("node:events");
+    const pool = new EventEmitter(); // stands in for pg.Pool: the publisher only listens for 'error'
+    new OutboxPublisher(pool, "amqp://unused");
+    // Unhandled, this event would exit the worker process and silently stop every Provider event.
+    assert.doesNotThrow(() =>
+      pool.emit(
+        "error",
+        Object.assign(new Error("terminating connection due to administrator command"), { code: "57P01" }),
+      ),
+    );
   });
 });
