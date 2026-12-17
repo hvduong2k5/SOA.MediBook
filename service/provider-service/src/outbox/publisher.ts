@@ -39,7 +39,19 @@ export class OutboxPublisher {
   constructor(
     private readonly pool: Pool,
     private readonly url: string,
-  ) {}
+  ) {
+    // A database restart/failover terminates idle clients and pg emits 'error' on the pool; without a
+    // listener that event exits the worker and the outbox stops publishing for good. The pool already
+    // drops the broken client, so log it and let the next tick reconnect.
+    pool.on("error", (error) =>
+      console.error(
+        JSON.stringify({
+          code: "OUTBOX_DATABASE_CONNECTION_LOST",
+          message: error.message,
+        }),
+      ),
+    );
+  }
 
   private async connect(): Promise<ConfirmChannel> {
     if (this.channel) return this.channel;
