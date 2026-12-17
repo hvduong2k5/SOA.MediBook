@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client';
+import { applyPageParams } from '@/api/pagination';
 import { generateUuid } from '@/lib/correlation';
 import type { PaginatedResponse } from '@/types/common';
 import type {
@@ -107,8 +108,9 @@ export const clinicalApi = {
     pageSize?: number;
   }): Promise<PaginatedResponse<PublishedEncounter>> {
     const search = new URLSearchParams();
-    if (params?.page) search.set('page', String(params.page));
-    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    // UI pages are 1-based, contract is 0-based — convert via the shared helper
+    // (passing page=1 raw made the backend skip the first page entirely).
+    applyPageParams(search, params);
     const qs = search.toString();
     // Clinical returns { data: [...] } for /encounters/me, not the
     // PaginatedResponse { items } shape the pages read; normalize so the
@@ -132,8 +134,7 @@ export const clinicalApi = {
     if (params?.doctorId) search.set('doctorId', params.doctorId);
     if (params?.patientId) search.set('patientId', params.patientId);
     if (params?.status) search.set('status', params.status);
-    if (params?.page) search.set('page', String(params.page));
-    if (params?.pageSize) search.set('pageSize', String(params.pageSize));
+    applyPageParams(search, params);
     const qs = search.toString();
     const res = await apiClient.get<PaginatedResponse<EncounterDto>>(
       `/api/v1/clinical/encounters${qs ? `?${qs}` : ''}`,
