@@ -3,6 +3,9 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import { server } from '@/mocks/server';
+import { env } from '@/lib/env';
 import { clinicalApi } from '@/api/endpoints/clinical';
 import { tokenStore } from '@/api/tokenStore';
 import { AppProviders } from '@/app/providers';
@@ -103,6 +106,47 @@ describe('DoctorPrescriptionsPage (#82)', () => {
         dosage: '2 viên',
       }),
     ).rejects.toMatchObject({ status: 409, code: 'PRESCRIPTION_ALREADY_ISSUED' });
+  });
+
+  it('vào từ sidebar (không kèm encounterId) thì tự chọn encounter IN_PROGRESS được phân công', async () => {
+    renderPrescriptionsPage('/doctor/prescriptions');
+
+    expect(
+      (await screen.findAllByText('Paracetamol 500mg', {}, { timeout: 8000 })).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByText(/ENC-1028/).length).toBeGreaterThan(0);
+  });
+
+  it('listEncounters chuẩn hóa envelope thật {data, meta} + encounterId thành view model id', async () => {
+    tokenStore.setTokens({
+      accessToken: 'mock-access:doctor.demo@medibook.local',
+      refreshToken: 'mock-refresh:doctor.demo@medibook.local',
+    });
+    server.use(
+      http.get(`${env.VITE_API_BASE_URL}/api/v1/clinical/encounters`, () =>
+        HttpResponse.json({
+          data: [
+            {
+              encounterId: 'a0000000-0000-4000-8000-000000000010',
+              encounterCode: 'ENC-1028',
+              patientId: '50000000-0000-4000-8000-000000000001',
+              doctorId: '40000000-0000-4000-8000-000000000001',
+              status: 'IN_PROGRESS',
+              chiefComplaint: 'Đau đầu',
+              createdAt: '2026-12-17T00:00:00.000Z',
+            },
+          ],
+          meta: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
+        }),
+      ),
+    );
+
+    const res = await clinicalApi.listEncounters({ pageSize: 20 });
+
+    expect(res.items).toHaveLength(1);
+    expect(res.items[0]?.id).toBe('a0000000-0000-4000-8000-000000000010');
+    expect(res.items[0]?.status).toBe('IN_PROGRESS');
+    expect(res.total).toBe(1);
   });
 
   it('chặn bác sĩ không được phân công truy cập/tạo đơn thuốc (403 ASSIGNED)', async () => {

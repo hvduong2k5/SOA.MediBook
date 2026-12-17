@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
@@ -103,6 +103,21 @@ function calcAge(dob?: string): string {
   return age >= 0 ? String(age) : '—';
 }
 
+/** UI severity label -> Clinical wire severity (integer 1–10, CreateSymptomDto). */
+const SYMPTOM_SEVERITY_WIRE: Record<'MILD' | 'MODERATE' | 'SEVERE', number> = {
+  MILD: 3,
+  MODERATE: 5,
+  SEVERE: 8,
+};
+
+/** Parse the free-text duration into an ISO date-time when the doctor typed a date; otherwise null. */
+function parseDurationToOnsetAt(durationText: string): string | null {
+  const trimmed = durationText.trim();
+  if (!/^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(trimmed)) return null;
+  const date = new Date(trimmed);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 function formatTimeNow(): string {
   const now = new Date();
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -130,6 +145,11 @@ export function DoctorEncounterPage() {
   // Summary form
   const [chiefComplaint, setChiefComplaint] = useState('');
   const [summaryText, setSummaryText] = useState('');
+  // The clinical summary is persisted as a CLINICAL note (UpdateEncounterDto
+  // has no summary field); track the note created this session so repeat
+  // saves update it instead of duplicating.
+  const [summaryNoteId, setSummaryNoteId] = useState<string | null>(null);
+  const hydratedEncounterRef = useRef<string | null>(null);
 
   // Symptom form
   const [editingSymptomId, setEditingSymptomId] = useState<string | null>(null);
@@ -176,6 +196,7 @@ export function DoctorEncounterPage() {
     paramEncounterId ??
     searchParams.get('encounterId') ??
     assignedEncounters.find((e) => e.status === 'IN_PROGRESS')?.id ??
+    assignedEncounters.find((e) => e.status === 'COMPLETED')?.id ??
     assignedEncounters[0]?.id ??
     '';
 
@@ -218,9 +239,14 @@ export function DoctorEncounterPage() {
   });
 
   useEffect(() => {
-    if (encounter) {
+    // Hydrate the summary form once per encounter. Refetching after a save
+    // must not clobber what the doctor just typed (on the real API the
+    // encounter DTO has no summary text — it lives in the CLINICAL note).
+    if (encounter && hydratedEncounterRef.current !== encounter.id) {
+      hydratedEncounterRef.current = encounter.id;
       setChiefComplaint(encounter.chiefComplaint ?? '');
       setSummaryText(encounter.summary ?? '');
+      setSummaryNoteId(null);
       setIsDirty(false);
     }
   }, [encounter]);
@@ -267,14 +293,40 @@ export function DoctorEncounterPage() {
   };
 
   const updateSummaryMutation = useMutation({
-    mutationFn: () =>
-      clinicalApi.updateEncounter(activeEncounterId, {
-        chiefComplaint: chiefComplaint.trim(),
-        summary: summaryText.trim(),
-      }),
+    mutationFn: async () => {
+      const complaint = chiefComplaint.trim();
+      const summary = summaryText.trim();
+      // UpdateEncounterDto (contract PatchMedicalEncountersRequest) accepts
+      // only chiefComplaint/status/expectedVersion/reason — sending `summary`
+      // fails forbidNonWhitelisted with 422. Persist the clinical summary as
+      // a CLINICAL note instead: the complete-encounter guard accepts a
+      // chief complaint OR >= 1 clinical note, so the publish checklist's
+      // "summary" item passes either way.
+      if (complaint) {
+        await clinicalApi.updateEncounter(activeEncounterId, { chiefComplaint: complaint });
+      }
+      if (summary) {
+        if (summaryNoteId) {
+          await clinicalApi.updateEncounterNote(activeEncounterId, summaryNoteId, {
+            noteType: 'CLINICAL',
+            content: summary,
+          });
+        } else {
+          const created = await clinicalApi.createEncounterNote(
+            activeEncounterId,
+            { noteType: 'CLINICAL', content: summary },
+            generateUuid(),
+          );
+          if (created?.noteId) setSummaryNoteId(created.noteId);
+        }
+      }
+    },
     onSuccess: () => {
       markSaved();
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'encounter', activeEncounterId] });
+      void queryClient.invalidateQueries({
+        queryKey: ['clinical', 'encounter-notes', activeEncounterId],
+      });
     },
     onError: (err) => {
       setFormError(err instanceof ApiError ? err.message : 'Không thể lưu tóm tắt lần khám.');
@@ -283,11 +335,21 @@ export function DoctorEncounterPage() {
 
   const saveSymptomMutation = useMutation({
     mutationFn: () => {
+      // CreateSymptomDto wire shape: onsetAt (ISO date-time) + severity as an
+      // integer 1–10. There is no durationText field and severity is not the
+      // MILD/MODERATE/SEVERE label — sending either fails with 422. A
+      // free-text duration that is not a date round-trips in the description
+      // as a `Thời gian: …` line (parsed back by toSymptomView).
+      const duration = symptomDuration.trim();
+      const onsetAt = parseDurationToOnsetAt(duration);
+      const descriptionParts = [symptomDesc.trim()];
+      if (duration && !onsetAt) descriptionParts.push(`Thời gian: ${duration}`);
+      const description = descriptionParts.filter(Boolean).join('\n');
       const payload = {
         symptomName: symptomName.trim(),
-        durationText: symptomDuration.trim() || undefined,
-        severity: symptomSeverity,
-        description: symptomDesc.trim() || undefined,
+        onsetAt: onsetAt ?? undefined,
+        severity: SYMPTOM_SEVERITY_WIRE[symptomSeverity],
+        description: description || undefined,
       };
       if (editingSymptomId) {
         return clinicalApi.updateEncounterSymptom(activeEncounterId, editingSymptomId, payload);
@@ -312,10 +374,15 @@ export function DoctorEncounterPage() {
 
   const saveFindingMutation = useMutation({
     mutationFn: () => {
+      // CreateFindingDto wire shape: bodySystem / findingName (required) /
+      // findingValue / notes. Map the exam area onto bodySystem + findingName,
+      // the free-text result onto notes (unbounded), and the composed vital
+      // signs onto findingValue; toFindingView maps them back for display.
+      const area = findingArea.trim();
       const payload = {
-        findingArea: findingArea.trim(),
-        findingSummary: findingSummary.trim(),
-        vitalSigns:
+        bodySystem: area || undefined,
+        findingName: area.slice(0, 200),
+        findingValue:
           composeVitalSigns({
             pulse: vitalPulse,
             bloodPressure: vitalBloodPressure,
@@ -323,6 +390,7 @@ export function DoctorEncounterPage() {
             spo2: vitalSpo2,
             remainder: vitalRemainder,
           }) || undefined,
+        notes: findingSummary.trim() || undefined,
       };
       if (editingFindingId) {
         return clinicalApi.updateEncounterFinding(activeEncounterId, editingFindingId, payload);

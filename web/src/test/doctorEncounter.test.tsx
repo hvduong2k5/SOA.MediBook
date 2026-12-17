@@ -3,6 +3,9 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import { server } from '@/mocks/server';
+import { env } from '@/lib/env';
 import { tokenStore } from '@/api/tokenStore';
 import { AppProviders } from '@/app/providers';
 import { RouteGuard } from '@/features/auth/RouteGuard';
@@ -147,6 +150,93 @@ describe('DoctorEncounterPage (#70)', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Lưu ghi chú' }));
     expect(await screen.findByText('Uống nhiều nước ấm')).toBeInTheDocument();
+  });
+
+  it('lưu tóm tắt: PATCH chỉ gửi chiefComplaint, tóm tắt lưu thành CLINICAL note (không gửi summary)', async () => {
+    const user = userEvent.setup();
+    let patchBody: Record<string, unknown> | null = null;
+    let noteBody: Record<string, unknown> | null = null;
+    server.use(
+      http.patch(
+        `${env.VITE_API_BASE_URL}/api/v1/clinical/encounters/:encounterId`,
+        async ({ request, params }) => {
+          patchBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({
+            encounterId: params.encounterId,
+            encounterCode: 'ENC-1028',
+            patientId: 'patient-1',
+            doctorId: 'doctor-1',
+            status: 'IN_PROGRESS',
+            chiefComplaint: patchBody.chiefComplaint,
+          });
+        },
+      ),
+      http.post(
+        `${env.VITE_API_BASE_URL}/api/v1/clinical/encounters/:encounterId/notes`,
+        async ({ request, params }) => {
+          noteBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(
+            {
+              noteId: 'n0000000-0000-4000-8000-000000000099',
+              encounterId: params.encounterId,
+              noteType: noteBody.noteType,
+              content: noteBody.content,
+              createdAt: new Date().toISOString(),
+            },
+            { status: 201 },
+          );
+        },
+      ),
+    );
+    renderEncounterPage();
+    await screen.findByText(/Encounter ENC-1028/);
+
+    const summaryInput = screen.getByLabelText('Tóm tắt lâm sàng');
+    await user.clear(summaryInput);
+    await user.type(summaryInput, 'Bệnh nhân tỉnh, không sốt.');
+    await user.click(screen.getByRole('button', { name: 'Lưu tóm tắt' }));
+
+    expect(await screen.findByText(/Đã lưu lúc/)).toBeInTheDocument();
+    // UpdateEncounterDto forbids `summary` (422 forbidNonWhitelisted on real API).
+    expect(patchBody).toEqual({ chiefComplaint: 'Đau đầu, mệt mỏi kéo dài 2 ngày' });
+    expect(noteBody).toEqual({ noteType: 'CLINICAL', content: 'Bệnh nhân tỉnh, không sốt.' });
+  });
+
+  it('lưu triệu chứng: gửi severity integer + onsetAt/description theo DTO, không gửi durationText/label', async () => {
+    const user = userEvent.setup();
+    let symptomBody: Record<string, unknown> | null = null;
+    server.use(
+      http.post(
+        `${env.VITE_API_BASE_URL}/api/v1/clinical/encounters/:encounterId/symptoms`,
+        async ({ request, params }) => {
+          symptomBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(
+            {
+              symptomId: 's0000000-0000-4000-8000-000000000099',
+              encounterId: params.encounterId,
+              symptomName: symptomBody.symptomName,
+              onsetAt: symptomBody.onsetAt ?? null,
+              severity: symptomBody.severity,
+              description: symptomBody.description,
+              createdAt: new Date().toISOString(),
+            },
+            { status: 201 },
+          );
+        },
+      ),
+    );
+    renderEncounterPage();
+    await screen.findByText(/Encounter ENC-1028/);
+
+    await user.type(screen.getByLabelText('Tên triệu chứng'), 'Ho khan kéo dài');
+    await user.type(screen.getByLabelText('Thời gian'), '3 ngày');
+    await user.click(screen.getByRole('button', { name: 'Lưu nội dung' }));
+
+    expect(await screen.findByText(/Đã lưu lúc/)).toBeInTheDocument();
+    expect(symptomBody).not.toHaveProperty('durationText');
+    expect(symptomBody).toMatchObject({ symptomName: 'Ho khan kéo dài', severity: 5 });
+    // Free-text duration is not an ISO date, so it round-trips in description.
+    expect((symptomBody as unknown as { description?: string }).description).toContain('Thời gian: 3 ngày');
   });
 
   it('cảnh báo unsaved changes khi rời trang và cho phép ở lại', async () => {
