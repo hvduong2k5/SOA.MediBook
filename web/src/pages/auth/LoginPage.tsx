@@ -41,8 +41,16 @@ export function LoginPage() {
     setSubmitError(undefined);
     try {
       const target = await login(values);
+      // Staff always land on their role home after signing in (admin → catalog,
+      // doctor → queue, receptionist → queue board): returning to a stale `from`
+      // page made the post-login destination depend on where the session expired.
+      // Patients keep the deep link (e.g. a booking link) they were sent to.
+      const isStaffHome =
+        target.startsWith('/admin') ||
+        target.startsWith('/doctor') ||
+        target.startsWith('/reception');
       const from = (location.state as { from?: string } | null)?.from;
-      navigate(from && from !== '/login' ? from : target, { replace: true });
+      navigate(!isStaffHome && from && from !== '/login' ? from : target, { replace: true });
     } catch (error) {
       setSubmitError(mapAuthError(error));
     }

@@ -57,6 +57,14 @@ function renderAt(initialPath: string) {
           </RouteGuard>
         ),
       },
+      {
+        path: '/admin/users',
+        element: (
+          <RouteGuard roles={['ADMIN']}>
+            <RoleLandingPage shell="staff" title="Quản trị người dùng & quyền" subtitle="Admin" />
+          </RouteGuard>
+        ),
+      },
     ],
     { initialEntries: [initialPath] },
   );
@@ -119,6 +127,26 @@ describe('Auth flow (#53)', () => {
     await user.click(screen.getByRole('button', { name: 'Tạo tài khoản' }));
 
     expect(await screen.findByText('Email này đã được đăng ký.')).toBeInTheDocument();
+  });
+
+  it('admin hết phiên ở trang Người dùng rồi đăng nhập lại vẫn vào trang Danh mục', async () => {
+    const user = userEvent.setup();
+    renderAt('/admin/users');
+
+    // Chưa đăng nhập: RouteGuard đưa về login kèm state.from = /admin/users
+    expect(await screen.findByRole('heading', { name: 'Đăng nhập' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Email/i), 'admin.demo@medibook.local');
+    await user.type(screen.getByLabelText(/Mật khẩu/i), 'demo-pass-123');
+    await user.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+
+    // Nhân viên luôn về role home, không quay lại trang cũ
+    expect(
+      await screen.findByRole('heading', { name: 'Quản lý cơ sở & danh mục nguồn lực' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Quản trị người dùng & quyền' }),
+    ).not.toBeInTheDocument();
   });
 
   it('guards protected routes and redirects to role home on role mismatch', async () => {
