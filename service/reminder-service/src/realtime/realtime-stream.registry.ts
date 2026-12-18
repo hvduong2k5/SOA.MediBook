@@ -34,7 +34,7 @@ export class RealtimeStreamRegistry implements OnModuleDestroy {
     const ipAttempts = this.recentAttempts(ipKey, now);
     const userStreams = [...this.streams.values()].filter((stream) => stream.principal.userId === principal.userId).length;
     const ipStreams = [...this.streams.values()].filter((stream) => (stream as Stream & { ipKey?: string }).ipKey === ipKey).length;
-    const rateLimitedByUser = userAttempts.length >= ratePerMinute;
+    const rateLimitedByUser = userStreams > 0 && userAttempts.length >= ratePerMinute;
     const rateLimitedByIp = ipAttempts.length >= ratePerMinute * 6;
     const rateLimited = rateLimitedByUser || rateLimitedByIp;
     const connectionLimited = this.streams.size >= maxTotal || userStreams >= maxPerUser || ipStreams >= maxPerIp;
@@ -105,6 +105,15 @@ export class RealtimeStreamRegistry implements OnModuleDestroy {
     clearInterval(stream.heartbeat);
     clearTimeout(stream.expires);
     this.streams.delete(id);
+    // The per-principal sliding window only guards churn while that principal
+    // still holds a stream. When the last one closes (tab reload, account
+    // switch, network drop) the next open is a fresh connection, not an extra
+    // one, so it must not inherit the old window. The per-IP window is kept as
+    // the anti-churn backstop for clients that open/close in a loop.
+    const userKey = `user:${stream.principal.userId}`;
+    if (![...this.streams.values()].some((live) => live.principal.userId === stream.principal.userId)) {
+      this.attempts.delete(userKey);
+    }
     if (end && !stream.response.writableEnded) stream.response.end();
   }
 

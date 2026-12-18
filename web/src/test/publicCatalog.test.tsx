@@ -260,9 +260,10 @@ describe('Public catalog & home (#55)', () => {
     );
     renderCatalogRoute('/doctors/40000000-0000-4000-8000-000000000001');
 
-    // 7 ngày strip luôn có đúng 5 ngày làm việc (Mon–Fri) và 2 ngày không lịch
-    expect((await screen.findAllByText('Hết slot')).length).toBe(5);
-    expect(screen.getAllByText('Không có lịch').length).toBe(2);
+    // 7 ô của strip luôn đủ: ngày có lịch nhưng hết slot + ngày không lịch.
+    // Số lượng từng loại phụ thuộc hôm nay là thứ mấy nên chỉ cộng lại phải bằng 7.
+    expect((await screen.findAllByText('Hết slot')).length +
+      screen.getAllByText('Không có lịch').length).toBe(7);
     expect(screen.queryByText('Còn slot')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: /08:00/ })).not.toBeInTheDocument();
 

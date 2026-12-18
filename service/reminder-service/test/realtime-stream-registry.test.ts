@@ -137,3 +137,40 @@ test('allows reconnecting after the previous stream closed', () => {
     registry.onModuleDestroy();
   }
 });
+
+test('sequential reconnects never exhaust the per-user window', () => {
+  const registry = registryWith({
+    REMINDER_SSE_MAX_PER_USER: '10',
+    REMINDER_SSE_RATE_LIMIT_PER_MINUTE: '3',
+  });
+  try {
+    // Session switching / tab reloads / network drops close the previous stream
+    // before opening the next one: each open is a fresh connection, not churn.
+    for (let round = 0; round < 10; round += 1) {
+      const response = new FakeResponse();
+      registry.open(fakeRequest(), asResponse(response), principal());
+      assert.equal(response.statusCode, 200, `sequential open #${round + 1} must be accepted`);
+      response.emit('close');
+    }
+
+    // While streams stay open, the window still bounds churn per principal.
+    const live = [new FakeResponse(), new FakeResponse(), new FakeResponse()];
+    for (const response of live) {
+      registry.open(fakeRequest(), asResponse(response), principal());
+      assert.equal(response.statusCode, 200);
+    }
+    const churn = new FakeResponse();
+    assert.throws(() => registry.open(fakeRequest(), asResponse(churn), principal()), isRateLimited);
+    const retryAfter = Number(churn.headers.get('retry-after'));
+    assert.ok(retryAfter >= 1 && retryAfter <= 60, `Retry-After must be the remaining window, got ${retryAfter}`);
+    assert.ok(churn.headers.get('x-ratelimit-reset'), 'the 429 response must publish X-RateLimit-Reset');
+
+    // Closing every stream clears the principal window again.
+    for (const response of live) response.emit('close');
+    const afterAllClosed = new FakeResponse();
+    registry.open(fakeRequest(), asResponse(afterAllClosed), principal());
+    assert.equal(afterAllClosed.statusCode, 200);
+  } finally {
+    registry.onModuleDestroy();
+  }
+});

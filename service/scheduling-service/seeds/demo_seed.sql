@@ -24,7 +24,10 @@
 --
 -- Slot grid: 15 minutes (booking_policies.default_slot_duration_minutes, the schedule-sync grid and the
 -- insertSlot default in test/helpers.ts), capacity 1 (schema and booking-policy default), booked_count and
--- reserved_count 0, status OPEN, shift_id/provider_schedule_id NULL (seeded directly, not synced from Provider).
+-- reserved_count 0, status OPEN, shift_id/provider_schedule_id NULL: slots are seeded directly, not synced from
+-- Provider. When a Provider schedule for the same doctor and window is already stored (provider_schedules), the
+-- final UPDATE below adopts the seeded slots inside it; otherwise schedule-sync adopts them on the next
+-- PUBLISHED sync (generateSlots), so a leave approval still closes them.
 -- Two clinic windows per day, 08:00-11:30 and 13:30-17:00 Asia/Ho_Chi_Minh (web mock schedules): 14 + 14 = 28
 -- slots per doctor per full day.
 
@@ -79,3 +82,13 @@ CROSS JOIN LATERAL (
 ) AS grid
 WHERE grid.starts_at > now()
 ON CONFLICT (doctor_id, starts_at) DO NOTHING;
+
+-- Adopt seeded slots into an already stored Provider schedule (demo_seed re-run after schedule events were
+-- consumed). Fresh database: no rows in provider_schedules yet, so this is a no-op and schedule-sync adopts the
+-- orphans on the next PUBLISHED sync instead.
+UPDATE slots sl SET provider_schedule_id = ps.schedule_id, updated_at = now()
+FROM provider_schedules ps
+WHERE sl.provider_schedule_id IS NULL
+  AND sl.doctor_id = ps.doctor_id
+  AND ps.status = 'PUBLISHED'
+  AND sl.starts_at >= ps.starts_at AND sl.starts_at < ps.ends_at;

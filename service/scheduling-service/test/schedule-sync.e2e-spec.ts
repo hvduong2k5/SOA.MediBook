@@ -7,7 +7,7 @@ import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { ScheduleChangedEvent } from '../src/events/schedule-event';
 import { ScheduleSyncService } from '../src/events/schedule-sync.service';
-import { bearer, daysFromNow, idemKey, insertSlot, startApp, TestContext, upsertBookingPolicy } from './helpers';
+import { bearer, daysFromNow, idemKey, insertAppointment, insertSlot, startApp, TestContext, upsertBookingPolicy } from './helpers';
 
 type ChangeType = ScheduleChangedEvent['data']['changeType'];
 
@@ -307,6 +307,68 @@ describe('Provider schedule sync (#32)', () => {
       ['CANCELLED', s.scheduleId],
       ['CANCELLED', s.scheduleId],
     ]);
+  });
+
+  it('adopts orphan slots inside a published window and closes them, with their appointments, on leave approval', async () => {
+    const s = schedule();
+    const patientId = randomUUID();
+    // Slots seeded directly (no provider_schedule_id) on the schedule grid, one with a CONFIRMED appointment.
+    const booked = await insertAppointment(ctx.db, {
+      branchId: s.branchId,
+      doctorId: s.doctorId,
+      startsAt: plus(s.startsAt, 15),
+      patientId,
+    });
+    const before = await insertSlot(ctx.db, { branchId: s.branchId, doctorId: s.doctorId, startsAt: plus(s.startsAt, -15) });
+    const after = await insertSlot(ctx.db, { branchId: s.branchId, doctorId: s.doctorId, startsAt: plus(s.startsAt, 75) });
+    // Starts before the window but overlaps it: closed by the leave, like an in-window orphan.
+    const straddling = await insertSlot(ctx.db, { branchId: s.branchId, doctorId: s.doctorId, startsAt: plus(s.startsAt, -5) });
+
+    // Three slots are generated; the orphan at +15 keeps its row (unique doctor, start) and is adopted.
+    expect(await sync.handle(event(s, 'PUBLISHED', 1))).toMatchObject({ outcome: 'PROCESSED', generated: 3 });
+    const slots = await slotsOf(s.doctorId);
+    expect(slots.map((r) => r.starts_at.toISOString())).toEqual(
+      [-15, -5, 0, 15, 30, 45, 75].map((m) => plus(s.startsAt, m)),
+    );
+    expect(slots.find((r) => r.starts_at.toISOString() === plus(s.startsAt, 15))).toMatchObject({
+      slot_id: booked.slotId,
+      slot_status: 'OPEN',
+      provider_schedule_id: s.scheduleId,
+      booked_count: 1,
+    });
+
+    const leave = await sync.handle(event(s, 'LEAVE_APPROVED', 2));
+    expect(leave).toMatchObject({ outcome: 'PROCESSED', cancelled: 5, affectedAppointments: 1 });
+    const byId = new Map((await slotsOf(s.doctorId)).map((r) => [r.slot_id, r]));
+    expect(byId.get(booked.slotId)).toMatchObject({ slot_status: 'CANCELLED', provider_schedule_id: s.scheduleId });
+    expect(byId.get(straddling)).toMatchObject({ slot_status: 'CANCELLED', provider_schedule_id: s.scheduleId });
+    // Orphans outside the leave window are untouched.
+    expect(byId.get(before)).toMatchObject({ slot_status: 'OPEN', provider_schedule_id: null });
+    expect(byId.get(after)).toMatchObject({ slot_status: 'OPEN', provider_schedule_id: null });
+
+    const affected = await ctx.db.query(
+      `SELECT appointment_id, schedule_id, change_type FROM schedule_affected_appointments WHERE schedule_id = $1`,
+      [s.scheduleId],
+    );
+    expect(affected.rows).toEqual([{ appointment_id: booked.appointmentId, schedule_id: s.scheduleId, change_type: 'LEAVE_APPROVED' }]);
+    // The appointment itself is not cancelled by the leave: the desk resolves it.
+    const appointment = await ctx.db.query(`SELECT status FROM appointments WHERE appointment_id = $1`, [booked.appointmentId]);
+    expect(appointment.rows[0].status).toBe('CONFIRMED');
+  });
+
+  it('keeps an orphan slot open when a replacement PUBLISHED schedule covers it', async () => {
+    const s = schedule();
+    const replacement = { ...s, scheduleId: randomUUID(), endsAt: plus(s.startsAt, 30) };
+    await sync.handle(event(replacement, 'PUBLISHED', 1, { replacesScheduleId: s.scheduleId }));
+    // Seeded after the replacement was stored (demo seed re-run): still unclaimed but the doctor works that window.
+    const covered = await insertSlot(ctx.db, { branchId: s.branchId, doctorId: s.doctorId, startsAt: plus(s.startsAt, 5) });
+    const uncovered = await insertSlot(ctx.db, { branchId: s.branchId, doctorId: s.doctorId, startsAt: plus(s.startsAt, 35) });
+
+    expect(await sync.handle(event(s, 'LEAVE_APPROVED', 2))).toMatchObject({ outcome: 'PROCESSED', cancelled: 1 });
+
+    const byId = new Map((await slotsOf(s.doctorId)).map((r) => [r.slot_id, r]));
+    expect(byId.get(covered)).toMatchObject({ slot_status: 'OPEN', provider_schedule_id: null });
+    expect(byId.get(uncovered)).toMatchObject({ slot_status: 'CANCELLED', provider_schedule_id: s.scheduleId });
   });
 
   describe('POST /api/v1/slots/sync-from-provider-schedule', () => {

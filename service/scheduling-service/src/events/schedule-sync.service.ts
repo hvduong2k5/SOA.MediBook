@@ -195,6 +195,8 @@ export class ScheduleSyncService {
   /**
    * Future slots on the policy grid inside the window. A free slot at the same doctor and start that an earlier
    * schedule cancelled is reopened for this one (partial leave replacement); any other existing slot is left as is.
+   * Slots that exist only because they were seeded or created outside Provider (provider_schedule_id NULL) are
+   * adopted by this schedule so a later leave/cancel closes them too: ownership only, never time, status or bookings.
    */
   private async generateSlots(client: PoolClient, s: ScheduleRow): Promise<number> {
     const p = await client.query<{ default_slot_duration_minutes: number; default_slot_capacity: number }>(
@@ -216,12 +218,19 @@ export class ScheduleSyncService {
        RETURNING slot_id`,
       [s.branch_id, s.doctor_id, s.specialty_id, s.room_id, s.shift_id, s.schedule_id, s.starts_at, s.ends_at, minutes, capacity],
     );
+    await client.query(
+      `UPDATE slots SET provider_schedule_id = $1, updated_at = now()
+       WHERE provider_schedule_id IS NULL AND doctor_id = $2 AND starts_at >= $3 AND starts_at < $4`,
+      [s.schedule_id, s.doctor_id, s.starts_at, s.ends_at],
+    );
     return r.rowCount ?? 0;
   }
 
   /**
-   * Cancels the schedule's future OPEN slots (only those outside its window when `outsideWindowOnly`). Lock order as
-   * in SlotsService.changeStatus: HELD reservations, then slots.
+   * Cancels the schedule's future OPEN slots (only those outside its window when `outsideWindowOnly`). A full
+   * close also cancels unclaimed slots of the same doctor inside the window (seeded or created outside Provider,
+   * provider_schedule_id NULL), unless a replacement PUBLISHED schedule covers them. Lock order as in
+   * SlotsService.changeStatus: HELD reservations, then slots.
    */
   private async closeSlots(
     client: PoolClient,
@@ -244,8 +253,14 @@ export class ScheduleSyncService {
         [s.schedule_id],
       );
     }
-    const target = `sl.provider_schedule_id = $1 AND sl.slot_status = 'OPEN' AND sl.starts_at > now()
-      AND (NOT $2::boolean OR sl.starts_at < $3::timestamptz OR sl.ends_at > $4::timestamptz)`;
+    const target = `sl.slot_status = 'OPEN' AND sl.starts_at > now()
+      AND ((sl.provider_schedule_id = $1
+            AND (NOT $2::boolean OR sl.starts_at < $3::timestamptz OR sl.ends_at > $4::timestamptz))
+        OR (NOT $2::boolean AND sl.provider_schedule_id IS NULL
+            AND sl.starts_at < $4::timestamptz AND sl.ends_at > $3::timestamptz
+            AND NOT EXISTS (SELECT 1 FROM provider_schedules ps
+                            WHERE ps.status = 'PUBLISHED' AND ps.schedule_id <> $1 AND ps.doctor_id = sl.doctor_id
+                              AND ps.starts_at <= sl.starts_at AND ps.ends_at >= sl.ends_at)))`;
     const params = [s.schedule_id, outsideWindowOnly, s.starts_at, s.ends_at];
     await client.query(
       `SELECT r.reservation_id FROM reservations r JOIN slots sl ON sl.slot_id = r.slot_id
@@ -266,8 +281,10 @@ export class ScheduleSyncService {
       [slotIds],
     );
     await client.query(
-      `UPDATE slots SET slot_status = 'CANCELLED', reserved_count = 0, updated_at = now() WHERE slot_id = ANY($1::uuid[])`,
-      [slotIds],
+      `UPDATE slots SET slot_status = 'CANCELLED', reserved_count = 0,
+         provider_schedule_id = COALESCE(provider_schedule_id, $2), updated_at = now()
+       WHERE slot_id = ANY($1::uuid[])`,
+      [slotIds, s.schedule_id],
     );
     // A row resolved earlier is reopened: the appointment was moved to another slot of this schedule, now closed too.
     const affected = await client.query(

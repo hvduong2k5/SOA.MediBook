@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { StrictMode } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { server } from '@/mocks/server';
 import { env } from '@/lib/env';
 import { tokenStore } from '@/api/tokenStore';
-import { AuthProvider } from '@/features/auth/AuthContext';
+import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { parseSseChunk } from '@/features/realtime/sseParser';
 import {
   calcReconnectDelay,
@@ -69,6 +69,54 @@ function renderWithAuth(ui: React.ReactElement) {
       <AuthProvider>{ui}</AuthProvider>
     </QueryClientProvider>,
   );
+}
+
+/** Opens the realtime hook and can log in as another demo account mid-test. */
+function PrincipalSwitchHarness({ backoffBaseMs = 20 }: { backoffBaseMs?: number }) {
+  const { login } = useAuth();
+  const { status } = useRealtimeConnection({ backoffBaseMs });
+  return (
+    <div>
+      <span data-testid="rt-status">{status}</span>
+      <button
+        type="button"
+        onClick={() =>
+          void login({ email: 'doctor.demo@medibook.local', password: 'MediBookDemo123!' })
+        }
+      >
+        switch-account
+      </button>
+    </div>
+  );
+}
+
+/** SSE handler that tracks how many client streams are open at once. */
+function trackedSseHandler(state: { requests: number; active: number }) {
+  return http.get(env.VITE_SSE_URL, ({ request }) => {
+    state.requests += 1;
+    state.active += 1;
+    let closed = false;
+    const release = () => {
+      if (!closed) {
+        closed = true;
+        state.active -= 1;
+      }
+    };
+    // jsdom/MSW does not always propagate fetch abort to the body stream's
+    // cancel(); the request signal is the reliable abort evidence.
+    request.signal.addEventListener('abort', release, { once: true });
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(': ping\n\n'));
+      },
+      cancel: release,
+    });
+    return new HttpResponse(stream, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    });
+  });
 }
 
 describe('parseSseChunk', () => {
@@ -365,6 +413,73 @@ describe('useRealtimeConnection & RealtimeConnectionBadge', () => {
     await waitFor(() => expect(screen.getByTestId('rt-status')).toHaveTextContent('connected'));
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(attempts).toBe(1);
+  });
+
+  it('aborts the previous stream before opening the next one when the principal changes', async () => {
+    tokenStore.setTokens({
+      accessToken: 'mock-access:patient.demo@medibook.local',
+      refreshToken: 'mock-refresh:patient.demo@medibook.local',
+    });
+
+    const state = { requests: 0, active: 0 };
+    server.use(trackedSseHandler(state));
+
+    renderWithAuth(<PrincipalSwitchHarness />);
+
+    await waitFor(() => expect(state.requests).toBe(1));
+    await waitFor(() => expect(screen.getByTestId('rt-status')).toHaveTextContent('connected'));
+    expect(state.active).toBe(1);
+
+    fireEvent.click(screen.getByText('switch-account'));
+
+    await waitFor(() => expect(state.requests).toBe(2));
+    await waitFor(() => expect(screen.getByTestId('rt-status')).toHaveTextContent('connected'));
+    // The old stream was cancelled, so only the new principal's stream is live.
+    expect(state.active).toBe(1);
+  });
+
+  it('does not inherit the previous principal rate-limit window after switching accounts', async () => {
+    tokenStore.setTokens({
+      accessToken: 'mock-access:patient.demo@medibook.local',
+      refreshToken: 'mock-refresh:patient.demo@medibook.local',
+    });
+
+    let requests = 0;
+    server.use(
+      http.get(env.VITE_SSE_URL, () => {
+        requests += 1;
+        if (requests === 1) {
+          return HttpResponse.json(
+            { status: 429, code: 'REALTIME_RATE_LIMITED' },
+            {
+              status: 429,
+              headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '60' },
+            },
+          );
+        }
+        if (requests === 2) {
+          return HttpResponse.json(
+            { status: 503, code: 'DOWNSTREAM_UNAVAILABLE' },
+            { status: 503, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return createSseResponse([': ping\n\n'], true);
+      }),
+    );
+
+    renderWithAuth(<PrincipalSwitchHarness />);
+
+    await waitFor(() => expect(requests).toBe(1));
+    await waitFor(() => expect(screen.getByTestId('rt-status')).toHaveTextContent('reconnecting'));
+
+    fireEvent.click(screen.getByText('switch-account'));
+
+    // The new principal probes immediately, and its retry after a plain 503
+    // must not inherit the old principal's 60s window (that would keep
+    // requests at 2 for a minute).
+    await waitFor(() => expect(requests).toBe(2), { timeout: 2500 });
+    await waitFor(() => expect(requests).toBe(3), { timeout: 2500 });
+    await waitFor(() => expect(screen.getByTestId('rt-status')).toHaveTextContent('connected'));
   });
 
   it('renders RealtimeConnectionBadge states and last sync time', () => {
