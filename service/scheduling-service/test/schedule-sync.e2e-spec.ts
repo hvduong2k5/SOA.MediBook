@@ -167,6 +167,12 @@ describe('Provider schedule sync (#32)', () => {
       .send({ slotId: second.slot_id, patientId })
       .expect(201);
     const appointmentId = booked.body.data.appointmentId;
+    const otherDoctorBooking = await insertAppointment(ctx.db, {
+      branchId: s.branchId,
+      doctorId: randomUUID(),
+      startsAt: plus(s.startsAt, 45),
+      patientId: randomUUID(),
+    });
     // A slot of this schedule that already started is history: left alone.
     const pastSlot = await insertSlot(ctx.db, { branchId: s.branchId, doctorId: s.doctorId, startsAt: daysFromNow(-1, 120) });
     await ctx.db.query(`UPDATE slots SET provider_schedule_id = $2 WHERE slot_id = $1`, [pastSlot, s.scheduleId]);
@@ -195,6 +201,13 @@ describe('Provider schedule sync (#32)', () => {
     expect(reservation.rows[0]).toEqual({ reservation_status: 'RELEASED', cancellation_reason: 'SCHEDULE_CANCELLED' });
     const appointment = await ctx.db.query(`SELECT status FROM appointments WHERE appointment_id = $1`, [appointmentId]);
     expect(appointment.rows[0].status).toBe('CONFIRMED');
+    const otherDoctorSlot = await ctx.db.query(`SELECT slot_status FROM slots WHERE slot_id = $1`, [otherDoctorBooking.slotId]);
+    expect(otherDoctorSlot.rows[0].slot_status).toBe('OPEN');
+    const otherDoctorAffected = await ctx.db.query(
+      `SELECT count(*)::int AS n FROM schedule_affected_appointments WHERE appointment_id = $1 AND schedule_id = $2`,
+      [otherDoctorBooking.appointmentId, s.scheduleId],
+    );
+    expect(otherDoctorAffected.rows[0].n).toBe(0);
     const affected = await ctx.db.query(
       `SELECT appointment_id, schedule_id, branch_id, doctor_id, change_type, resolved_at FROM schedule_affected_appointments
        WHERE schedule_id = $1`,

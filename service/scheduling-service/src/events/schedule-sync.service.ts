@@ -257,11 +257,11 @@ export class ScheduleSyncService {
       AND ((sl.provider_schedule_id = $1
             AND (NOT $2::boolean OR sl.starts_at < $3::timestamptz OR sl.ends_at > $4::timestamptz))
         OR (NOT $2::boolean AND sl.provider_schedule_id IS NULL
-            AND sl.starts_at < $4::timestamptz AND sl.ends_at > $3::timestamptz
+            AND sl.doctor_id = $5::uuid AND sl.starts_at < $4::timestamptz AND sl.ends_at > $3::timestamptz
             AND NOT EXISTS (SELECT 1 FROM provider_schedules ps
                             WHERE ps.status = 'PUBLISHED' AND ps.schedule_id <> $1 AND ps.doctor_id = sl.doctor_id
                               AND ps.starts_at <= sl.starts_at AND ps.ends_at >= sl.ends_at)))`;
-    const params = [s.schedule_id, outsideWindowOnly, s.starts_at, s.ends_at];
+    const params = [s.schedule_id, outsideWindowOnly, s.starts_at, s.ends_at, s.doctor_id];
     await client.query(
       `SELECT r.reservation_id FROM reservations r JOIN slots sl ON sl.slot_id = r.slot_id
        WHERE r.reservation_status = 'HELD' AND ${target} ORDER BY r.reservation_id FOR UPDATE OF r`,
