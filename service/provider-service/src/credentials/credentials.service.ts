@@ -10,6 +10,7 @@ import type { Operation } from "../contract.js";
 import { ApiError } from "../http.js";
 import type { Row } from "../resources.js";
 import { CredentialStorageService } from "./credential-storage.service.js";
+import { CREDENTIAL_VERIFIED } from "./credential-event.js";
 
 type Sql = { query(sql: string, values?: unknown[]): Promise<{ rows: Row[]; rowCount: number | null }> };
 type Context = { principal: Principal; admin: boolean; operation: Operation; correlationId: string };
@@ -262,7 +263,7 @@ export class CredentialsService {
   }
   private async event(client: PoolClient, row: Row, verificationId: string, context: Context) {
     const eventId = randomUUID(), occurredAt = new Date().toISOString();
-    const eventType = "provider.doctor.credential.verified.v1";
+    const eventType = CREDENTIAL_VERIFIED;
     const payload = { eventId, eventType, eventVersion: 1, occurredAt, producer: "PROVIDER_RESOURCE_SERVICE",
       correlationId: context.correlationId, aggregateId: row.credential_id, aggregateVersion: row.credential_version,
       data: { doctorId: row.doctor_id, credentialId: row.credential_id, credentialVersion: row.credential_version, verificationId } };

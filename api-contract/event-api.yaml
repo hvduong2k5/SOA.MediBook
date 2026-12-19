@@ -741,6 +741,7 @@ channels:
     x-producer-service: Provider / Resource Service
     x-consumer-services: []
     x-consumer-queues: []
+    x-publisher-holding-queue: q.provider.credential-verified
     x-delivery-guarantee: at-least-once
     x-idempotency: eventId + credentialId + credentialVersion
     x-publisher-retry-delays-seconds:

@@ -108,6 +108,8 @@ npm run start:worker
 
 Broker local nghe cổng `56739`, user `provider`. Worker phát persistent message lên topic exchange `clinic.events`, routing key `provider.doctor.schedule.changed.v1`. Scheduling cần bind durable queue `q.scheduling.doctor-schedule-changed` trước khi nghiệm thu. Worker cũng phát `provider.doctor.account-linked.v1` (payload `doctorId`, `userId` có thể null khi gỡ liên kết) trong cùng transaction ghi `doctors.user_id` để Reminder duy trì projection tài khoản bác sĩ.
 
+Trước mỗi lần phát `provider.doctor.credential.verified.v1`, worker khai báo durable queue `q.provider.credential-verified` và bind riêng routing key này trên `clinic.events`. Tài khoản worker cần quyền khai báo và bind queue. V1 chưa có consumer nên cần theo dõi số lượng message và dung lượng queue. Khi triển khai consumer sau này, cần xử lý cả backlog trong queue này. Binding mới không tự phát lại event đã vào DLQ hoặc tự cấp quyền nhận lịch.
+
 Seed Provider ghi event `PUBLISHED` cho lịch mẫu trong cùng transaction. Khởi động consumer Scheduling và worker Provider để sinh slot từ các lịch đó.
 
 Worker dùng lease 30 giây, publisher confirm 5 giây và xử lý return khi message thiếu route. Sau lần gửi đầu, worker thử lại sau 5 giây, 30 giây và 5 phút, giữ nguyên event ID. Nếu hết lượt, worker gửi event vào durable queue `dlq.provider.outbox`. Worker giữ bản ghi chờ chuyển DLQ nếu broker vẫn lỗi và ghi `dead_lettered_at` khi broker xác nhận. Log lỗi từng event có event ID, correlation ID và routing key. Bản ghi chưa xử lý quá 5 phút tạo log `OUTBOX_DELAYED`.
@@ -117,7 +119,7 @@ Worker dùng lease 30 giây, publisher confirm 5 giây và xử lý return khi m
 ```powershell
 npm run check:contract
 # Đặt PROVIDER_TEST_DB_URL là URL PostgreSQL có quyền tạo DB test riêng.
-# Đặt PROVIDER_TEST_RABBITMQ_URL để chạy phần kiểm thử broker.
+# Đặt PROVIDER_TEST_RABBITMQ_URL tới broker hoặc vhost riêng cho test vì suite đọc cả queue chứng chỉ và DLQ.
 npm test
 ```
 
