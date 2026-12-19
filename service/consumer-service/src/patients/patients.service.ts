@@ -17,6 +17,8 @@ import {
 } from './patients.dto';
 
 interface PatientRow {
+  phone?: string;
+  address?: string;
   patient_id: string;
   patient_code: string;
   user_id: string | null;
@@ -80,6 +82,13 @@ export class PatientsService {
       );
     }
 
+    const phone = dto.phone?.trim();
+    const address = dto.address?.trim();
+    if ((phone && !principal.permissions.includes('patient.contact.manage.all')) ||
+        (address && !principal.permissions.includes('patient.address.manage.all'))) {
+      throw new ProblemException(HttpStatus.FORBIDDEN, 'DATA_SCOPE_FORBIDDEN',
+        'Không có quyền tạo thông tin liên hệ cho bệnh nhân.');
+    }
     this.validateDateOfBirth(dto.dateOfBirth);
     const trimmedKey = idempotencyKey.trim();
     const principalKey = principal.principalKey;
@@ -190,6 +199,20 @@ export class PatientsService {
         throw err;
       }
 
+      // A walk-in has no scheduling assignment until the ticket is issued.
+      // Initialize only this new profile, within its idempotent transaction.
+      if (phone) {
+        await client.query(
+          `INSERT INTO patient_contacts (patient_id, contact_type, contact_value, is_primary)
+           VALUES ($1, 'PHONE', $2, TRUE)`, [inserted.patient_id, phone],
+        );
+      }
+      if (address) {
+        await client.query(
+          `INSERT INTO patient_addresses (patient_id, address_line, is_primary)
+           VALUES ($1, $2, TRUE)`, [inserted.patient_id, address],
+        );
+      }
       const patientDto = this.toDto(inserted);
 
       await this.insertAudit(client, {
@@ -355,6 +378,12 @@ export class PatientsService {
     const listParams = [...params, size, page * size];
     const rowsRes = await this.db.query<PatientRow>(
       `SELECT p.*
+       ${perms.has('patient.contact.manage.all') ? `,
+         (SELECT contact_value FROM patient_contacts
+          WHERE patient_id = p.patient_id AND contact_type = 'PHONE' AND is_primary) AS phone` : ''}
+       ${perms.has('patient.address.manage.all') ? `,
+         (SELECT address_line FROM patient_addresses
+          WHERE patient_id = p.patient_id AND is_primary) AS address` : ''}
        FROM patients p
        ${whereClause}
        ORDER BY ${orderBy}
@@ -721,7 +750,9 @@ export class PatientsService {
   private toDto(row: PatientRow): PatientDto {
     const dob =
       row.date_of_birth instanceof Date
-        ? row.date_of_birth.toISOString().slice(0, 10)
+        ? // pg decodes SQL DATE as local midnight. UTC conversion can shift the day.
+          [row.date_of_birth.getFullYear(), row.date_of_birth.getMonth() + 1, row.date_of_birth.getDate()]
+            .map((part) => String(part).padStart(2, '0')).join('-')
         : row.date_of_birth
           ? String(row.date_of_birth).slice(0, 10)
           : null;
@@ -734,6 +765,8 @@ export class PatientsService {
       middleName: row.middle_name,
       lastName: row.last_name,
       dateOfBirth: dob,
+      ...(row.phone ? { phone: row.phone } : {}),
+      ...(row.address ? { address: row.address } : {}),
       gender: row.gender,
       profileStatus: row.profile_status,
       note: row.note,

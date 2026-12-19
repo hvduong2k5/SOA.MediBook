@@ -152,7 +152,7 @@ function SummarySteps({ summary }: { summary: ConfirmSummary }) {
           Xác nhận tạo lịch hẹn
         </h3>
         <p className="rb-step__text">
-          Tạo Appointment từ giữ chỗ đã chọn (createSlotReservation → createAppointment).
+          Kiểm tra thông tin bệnh nhân và giờ khám trước khi xác nhận.
           {summary.holdLabel ? ` ${summary.holdLabel}.` : ''}
         </p>
       </li>

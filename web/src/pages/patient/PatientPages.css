@@ -3061,3 +3061,30 @@
   background: var(--color-success);
   transition: width 0.2s ease;
 }
+
+@media (max-width: 600px) {
+  .wizard-stepper-card {
+    padding: var(--space-3);
+  }
+  .wizard-stepper-track {
+    gap: 4px;
+  }
+  .wizard-stepper-item:not([aria-current]) > span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .wizard-stepper-track .wizard-stepper-line {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+  .wizard-stepper-item[aria-current] {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .history-encounter-item {
+    overflow-wrap: anywhere;
+  }
+}

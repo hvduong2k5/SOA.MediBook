@@ -710,9 +710,12 @@ export interface PublishedEncounter {
   appointmentId?: string | null;
   queueTicketId?: string | null;
   ticketCode?: string;
+  specialtyId?: string;
+  startedAt?: string;
   visitDate: string; // YYYY-MM-DD
   chiefComplaint?: string;
   summary?: string;
+  summaryNoteId?: string;
   diagnosis?: string;
   status: 'PUBLISHED' | 'DRAFT' | 'IN_PROGRESS' | 'PENDING_RESULTS' | 'READY_FOR_REVIEW' | 'COMPLETED';
   publishedAt: string;
@@ -793,19 +796,19 @@ export type UpdateEncounterFindingRequest = Partial<CreateEncounterFindingReques
 export interface EncounterNote {
   noteId: string;
   encounterId: string;
-  noteType: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  noteType: 'CLINICAL' | 'PROGRESS' | 'COUNSELING' | 'SUMMARY';
   content: string;
   createdAt: string;
   updatedAt?: string;
 }
 
 export interface CreateEncounterNoteRequest {
-  noteType?: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  noteType?: 'CLINICAL' | 'PROGRESS' | 'COUNSELING' | 'SUMMARY';
   content: string;
 }
 
 export interface UpdateEncounterNoteRequest {
-  noteType?: 'CLINICAL' | 'PROGRESS' | 'COUNSELING';
+  noteType?: 'CLINICAL' | 'PROGRESS' | 'COUNSELING' | 'SUMMARY';
   content?: string;
 }
 
@@ -836,7 +839,7 @@ export interface TestCatalogItem {
   unit?: string;
   referenceRange?: string;
   estimatedMinutes?: number;
-  priceAmount: number;
+  priceAmount?: number | null;
   currency?: string;
   status: 'ACTIVE' | 'INACTIVE';
 }
@@ -935,8 +938,9 @@ export interface DiagnosticFile {
 
 export interface CreateDiagnosticFileRequest {
   fileName: string;
+  objectStorageKey: string;
   contentType: string;
-  sizeBytes: number;
+  fileSizeBytes: number;
 }
 
 export interface Prescription {
@@ -997,6 +1001,7 @@ export interface FollowUpRecommendation {
 }
 
 export interface CreateFollowUpRequest {
+  reminderAt: string;
   recommendedDate?: string;
   recommendedAfterDays?: number;
   specialtyId?: string;

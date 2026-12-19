@@ -21,6 +21,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     (topics: SnapshotTopic[]) => {
       for (const topic of topics) {
         void queryClient.invalidateQueries({ queryKey: [topic] });
+        if (topic === 'appointments') {
+          void queryClient.invalidateQueries({ queryKey: ['reception', 'checkin', 'appointments'] });
+        }
       }
     },
     [queryClient],

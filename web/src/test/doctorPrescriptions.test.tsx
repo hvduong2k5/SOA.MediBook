@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient } from '@tanstack/react-query';
@@ -76,12 +76,15 @@ describe('DoctorPrescriptionsPage (#82)', () => {
     await user.type(screen.getByLabelText('Tên thuốc*'), 'Vitamin C 500mg');
     await user.type(screen.getByLabelText('Liều dùng*'), '1 viên');
     await user.type(screen.getByLabelText('Tần suất*'), '2 lần/ngày');
+    expect(screen.getByLabelText('Số lượng*')).toHaveValue(null);
+    await user.type(screen.getByLabelText('Số lượng*'), '7');
     await user.click(screen.getByRole('button', { name: '+ Thêm vào danh sách' }));
     expect(
       (await screen.findAllByText('Vitamin C 500mg', {}, { timeout: 8000 })).length,
     ).toBeGreaterThan(0);
 
     // Lưu tái khám
+    await user.type(screen.getByLabelText('Khuyến nghị'), '14');
     await user.type(screen.getByLabelText('Điều kiện tái khám'), 'Tái khám sau 2 tuần');
     await user.click(screen.getByRole('button', { name: 'Lưu tái khám' }));
     expect(await screen.findByText('Đã lưu tái khám.')).toBeInTheDocument();
@@ -154,4 +157,31 @@ describe('DoctorPrescriptionsPage (#82)', () => {
 
     expect(await screen.findByText('Không thể truy cập đơn thuốc')).toBeInTheDocument();
   });
+});
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+it('không chuyển hướng dẫn từ đơn đã phát hành sang lượt khám chưa có đơn', async () => {
+  const user = userEvent.setup();
+  const [a, b] = ['visit-a', 'visit-b'];
+  const visits = [a, b].map((id) => ({
+    id, patientId: id, patientName: id, doctorName: 'Bác sĩ', visitDate: '2026-12-19',
+    publishedAt: '', status: 'DRAFT' as const,
+  }));
+  vi.spyOn(clinicalApi, 'listEncounters').mockResolvedValue({ items: visits, page: 1, pageSize: 20, total: 2 });
+  vi.spyOn(clinicalApi, 'getEncounter').mockImplementation(async (id) => visits.find((x) => x.id === id)!);
+  vi.spyOn(clinicalApi, 'listEncounterPrescriptions').mockImplementation(async (id) =>
+    id === a ? [{ prescriptionId: 'rx1', encounterId: a, status: 'ISSUED', instructions: 'Chỉ dùng cho A' }] : []);
+  vi.spyOn(clinicalApi, 'listPrescriptionItems').mockResolvedValue([]);
+  vi.spyOn(clinicalApi, 'listEncounterFollowUps').mockResolvedValue([]);
+  const draft = { prescriptionId: 'new', encounterId: b, status: 'DRAFT' as const };
+  const create = vi.spyOn(clinicalApi, 'createEncounterPrescription').mockResolvedValue(draft);
+  vi.spyOn(clinicalApi, 'updateEncounterPrescription').mockResolvedValue(draft);
+  renderPrescriptionsPage('/doctor/encounters/visit-a/prescriptions');
+  await screen.findByDisplayValue('Chỉ dùng cho A');
+  await user.selectOptions(screen.getByLabelText('Encounter được phân công'), b);
+  const save = await screen.findByRole('button', { name: 'Lưu nháp đơn thuốc' });
+  expect(screen.getByLabelText('Hướng dẫn điều trị chung')).toHaveValue('');
+  await user.click(save);
+  await waitFor(() => expect(create).toHaveBeenCalledWith(b, { instructions: undefined }, expect.any(String)));
 });

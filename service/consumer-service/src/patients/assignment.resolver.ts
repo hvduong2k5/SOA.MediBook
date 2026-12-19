@@ -58,7 +58,7 @@ export class HttpAssignmentResolver implements AssignmentResolver {
     mode: ScopeMode = 'ASSIGNED',
     options?: ScopeResolveOptions,
   ): Promise<boolean> {
-    const ids = await this.getScopedPatientIds(principal, mode, options);
+    const ids = await this.getScopedPatientIds(principal, mode, options, patientId);
     return ids.includes(patientId);
   }
 
@@ -66,6 +66,7 @@ export class HttpAssignmentResolver implements AssignmentResolver {
     principal: Principal,
     mode: ScopeMode = 'ASSIGNED',
     options?: ScopeResolveOptions,
+    requiredPatientId?: string,
   ): Promise<string[]> {
     const baseUrl = process.env.SCHEDULING_SERVICE_URL?.trim();
     if (!baseUrl) {
@@ -97,7 +98,10 @@ export class HttpAssignmentResolver implements AssignmentResolver {
     const cacheKey = `${mode}:${principal.principalKey}:${principal.doctorId ?? ''}:${(effectiveBranchIds ?? []).join(',')}`;
     const now = Date.now();
     const cached = this.cache.get(cacheKey);
-    if (cached && cached.expiresAt > now) {
+    // A new booking can grant scope during the list cache TTL. Ask Scheduling
+    // to confirm a miss before rejecting the newly assigned patient.
+    if (cached && cached.expiresAt > now &&
+        (!requiredPatientId || cached.patientIds.includes(requiredPatientId))) {
       return cached.patientIds;
     }
 

@@ -1,3 +1,4 @@
+import { useTicketLocation } from '@/lib/useTicketLocation';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -72,7 +73,7 @@ function formatDateVi(ymd: string): string {
 function matchesSearch(appointment: Appointment, query: string): boolean {
   if (!query) return true;
   const needle = query.toLowerCase();
-  return [appointment.appointmentCode, appointment.patientName, appointment.patientId]
+  return [appointment.id, appointment.appointmentCode, appointment.patientName, appointment.patientId]
     .filter((value): value is string => Boolean(value))
     .some((value) => value.toLowerCase().includes(needle));
 }
@@ -113,15 +114,17 @@ export function ReceptionCheckInPage() {
 
   const appointmentsQuery = useQuery({
     queryKey: ['reception', 'checkin', 'appointments', user?.branchId, date],
-    queryFn: () => {
-      const { from, to } = ictDayRange(date);
-      return appointmentsApi.listAppointments({
-        branchId: user?.branchId ?? undefined,
-        from,
-        to,
-        page: 1,
-        pageSize: 50,
-      });
+    queryFn: async () => {
+      const range = ictDayRange(date);
+      const params = { branchId: user?.branchId ?? undefined, ...range, pageSize: 50 };
+      const first = await appointmentsApi.listAppointments({ ...params, page: 1 });
+      const items = [...first.items];
+      for (let page = 2; page <= Math.ceil(first.total / (first.pageSize || 50)); page++) {
+        const next = await appointmentsApi.listAppointments({ ...params, page });
+        items.push(...next.items);
+        if (!next.items.length) break;
+      }
+      return { ...first, items };
     },
     enabled: Boolean(user?.branchId && date),
   });
@@ -257,7 +260,7 @@ export function ReceptionCheckInPage() {
     setIdentityVerified(false);
     setScheduleVerified(false);
     setIdempotencyKey(generateUuid());
-  }, [selectedId]);
+  }, [selectedId, selectedAppointment?.scheduledAt, selectedAppointment?.doctorId]);
 
   useEffect(() => {
     const ticketId = selectedAppointment?.queueTicketId;
@@ -280,6 +283,14 @@ export function ReceptionCheckInPage() {
   }, [selectedAppointment?.queueTicketId]);
 
   const activeTicket = checkInResult?.queueTicket ?? existingTicket;
+  const { roomName: ticketRoomName } = useTicketLocation(activeTicket);
+  const selectedPatientId = selectedAppointment?.patientId;
+  const selectedPatient = useQuery({
+    queryKey: ['patients', 'detail', selectedPatientId],
+    queryFn: () => patientsApi.getPatient(selectedPatientId!),
+    enabled: Boolean(selectedPatientId && !selectedAppointment?.patientName),
+  });
+  const patientLabel = selectedAppointment?.patientName ?? selectedPatient.data?.data.fullName ?? 'Bệnh nhân';
   const minutesLate =
     selectedAppointment !== null ? minutesSinceStart(selectedAppointment) : 0;
   const graceExceeded = minutesLate > GRACE_MINUTES;
@@ -322,8 +333,9 @@ export function ReceptionCheckInPage() {
         } catch {
           // Không tải được check-in cũ: rơi xuống thông báo chung.
         }
+        void appointmentsQuery.refetch();
         setCheckInError(
-          'Lịch hẹn đã được check-in trước đó. Tải lại danh sách để xem phiếu số thứ tự.',
+          'Trạng thái lịch đã thay đổi. Vui lòng kiểm tra lại lịch trước khi tiếp nhận.',
         );
         return;
       }
@@ -432,6 +444,7 @@ export function ReceptionCheckInPage() {
   const handleSearchSubmit = (event: FormEvent) => {
     event.preventDefault();
     setSearch(searchInput.trim());
+    void appointmentsQuery.refetch();
   };
 
   const handleResetSearch = () => {
@@ -442,19 +455,22 @@ export function ReceptionCheckInPage() {
     setRoomFilter('all');
   };
 
+  const eligible = selectedAppointment && !selectedAppointment.queueTicketId &&
+    (selectedAppointment.status === 'PENDING' || selectedAppointment.status === 'CONFIRMED');
+
   const criteria = selectedAppointment
     ? [
         {
           key: 'patient',
           label: 'Đúng bệnh nhân',
-          detail: 'Khớp hồ sơ trong lịch hẹn',
-          ok: Boolean(selectedAppointment.patientId),
+          detail: identityVerified ? 'Đã đối chiếu giấy tờ' : 'Cần đối chiếu giấy tờ',
+          ok: Boolean(selectedAppointment.patientId) && identityVerified,
         },
         {
           key: 'schedule',
           label: 'Đúng lịch hẹn',
           detail: `${selectedAppointment.appointmentCode ?? selectedAppointment.id} · ${selectedAppointment.startTime}${selectedAppointment.endTime ? `–${selectedAppointment.endTime}` : ''}`,
-          ok: selectedAppointment.scheduledDate === date,
+          ok: Boolean(eligible) && selectedAppointment.scheduledDate === date && scheduleVerified,
         },
         {
           key: 'branch',
@@ -502,13 +518,25 @@ export function ReceptionCheckInPage() {
     isVerified &&
     isManualVerified &&
     !graceExceeded &&
+    !appointmentsQuery.isError &&
     !checkInMutation.isPending &&
     !activeTicket;
 
-  const handleOpenConfirm = () => {
-    if (!canConfirmCheckIn) return;
+  const handleOpenConfirm = async () => {
+    if (!canConfirmCheckIn || !selectedAppointment) return;
     setCheckInError(null);
     setTicketError(null);
+    const refreshed = await appointmentsQuery.refetch();
+    const latest = refreshed.data?.items.find((item) => item.id === selectedAppointment.id);
+    if (refreshed.isError || !latest || latest.queueTicketId ||
+        latest.status !== selectedAppointment.status ||
+        latest.scheduledAt !== selectedAppointment.scheduledAt ||
+        latest.doctorId !== selectedAppointment.doctorId) {
+      setTicketError('Không thể xác nhận lịch hiện tại. Hãy kiểm tra lại thông tin tiếp nhận.');
+      setIdentityVerified(false);
+      setScheduleVerified(false);
+      return;
+    }
     setConfirmOpen(true);
   };
 
@@ -718,7 +746,7 @@ export function ReceptionCheckInPage() {
                   <strong>
                     {selectedAppointment.appointmentCode ?? selectedAppointment.id}
                   </strong>{' '}
-                  · {selectedAppointment.patientName ?? 'Bệnh nhân'} ·{' '}
+                  · {patientLabel} ·{' '}
                   {formatDateVi(selectedAppointment.scheduledDate)}{' '}
                   {selectedAppointment.startTime}
                   {selectedAppointment.endTime ? `–${selectedAppointment.endTime}` : ''}
@@ -745,7 +773,7 @@ export function ReceptionCheckInPage() {
                     </thead>
                     <tbody>
                       <tr>
-                        <td>{selectedAppointment.patientName ?? 'Bệnh nhân'}</td>
+                        <td>{patientLabel}</td>
                         <td>
                           {selectedAppointment.startTime}
                           {selectedAppointment.endTime
@@ -782,7 +810,7 @@ export function ReceptionCheckInPage() {
                 title="3. Xác minh danh tính và giờ hẹn"
                 subtitle={
                   selectedAppointment
-                    ? `${selectedAppointment.patientName ?? 'Bệnh nhân'} · ${
+                    ? `${patientLabel} · ${
                         selectedAppointment.branchName ?? 'Cơ sở được phân công'
                       }`
                     : 'Chọn lịch hẹn để bắt đầu xác minh'
@@ -798,6 +826,8 @@ export function ReceptionCheckInPage() {
                   <StatusBadge label="Quá grace period" tone="danger" />
                 ) : isLateWithinGrace ? (
                   <StatusBadge label="Trong grace period" tone="warning" />
+                ) : selectedAppointment && !eligible ? (
+                  <StatusBadge label={STATUS_META[selectedAppointment.status].label} tone="neutral" />
                 ) : isVerified ? (
                   <StatusBadge label="Sẵn sàng check-in" tone="success" />
                 ) : (
@@ -808,7 +838,7 @@ export function ReceptionCheckInPage() {
               {graceExceeded && (
                 <Alert tone="warning" title="Đã quá 15 phút grace period">
                   Bệnh nhân đến sau thời gian grace nên không thể check-in theo lịch.{' '}
-                  <Link to="/reception/queue">Tiếp nhận walk-in</Link> để giữ chỗ trong hàng đợi.
+                  <Link to="/reception/walk-in">Tiếp nhận walk-in</Link> để giữ chỗ trong hàng đợi.
                 </Alert>
               )}
 
@@ -827,6 +857,7 @@ export function ReceptionCheckInPage() {
                       <input
                         id="checkin-verify-identity"
                         type="checkbox"
+                        disabled={!eligible}
                         checked={identityVerified}
                         onChange={(event) => setIdentityVerified(event.target.checked)}
                       />
@@ -839,6 +870,7 @@ export function ReceptionCheckInPage() {
                       <input
                         id="checkin-verify-schedule"
                         type="checkbox"
+                        disabled={!eligible}
                         checked={scheduleVerified}
                         onChange={(event) => setScheduleVerified(event.target.checked)}
                       />
@@ -847,9 +879,7 @@ export function ReceptionCheckInPage() {
                   </div>
 
                   <Alert tone="info" title="Lưu ý trạng thái lịch">
-                    Trạng thái CONFIRMED chỉ có nghĩa lịch đã được xác nhận, chưa đồng nghĩa
-                    WAITING trong hàng đợi. WAITING chỉ xuất hiện sau khi check-in phát hành
-                    số thứ tự.
+                    Bệnh nhân vào hàng đợi sau khi được cấp số thứ tự.
                   </Alert>
                 </>
               )}
@@ -901,7 +931,7 @@ export function ReceptionCheckInPage() {
                   {walkInSuggested && (
                     <>
                       {' '}
-                      <Link to="/reception/queue">Tiếp nhận walk-in</Link>
+                      <Link to="/reception/walk-in">Tiếp nhận walk-in</Link>
                     </>
                   )}
                 </Alert>
@@ -922,8 +952,7 @@ export function ReceptionCheckInPage() {
                 {checkInMutation.isPending ? 'Đang check-in…' : 'Xác nhận thao tác'}
               </Button>
               <p className="reception-checkin-panel__note">
-                Yêu cầu gửi kèm <code>Idempotency-Key</code> để tránh tạo trùng số thứ tự khi
-                bấm nhiều lần.
+                Hệ thống sẽ tránh cấp trùng số thứ tự khi bạn nhấn nhiều lần.
               </p>
 
               {activeTicket && (
@@ -940,13 +969,13 @@ export function ReceptionCheckInPage() {
                     }`}
                   </p>
                   <p className="reception-checkin-ticket__room">
-                    {activeTicket.roomName ?? 'Chưa xếp phòng'}
+                    {ticketRoomName ?? 'Chưa xếp phòng'}
                   </p>
                   <div className="reception-checkin-ticket__actions">
                     <Button type="button" variant="outline" onClick={() => window.print()}>
                       In phiếu số thứ tự
                     </Button>
-                    <Button type="button" variant="ghost" onClick={() => navigate('/reception/queue')}>
+                    <Button type="button" variant="ghost" onClick={() => navigate('/reception/queue-board')}>
                       Xem hàng đợi realtime
                     </Button>
                   </div>
@@ -960,9 +989,9 @@ export function ReceptionCheckInPage() {
         <div className="reception-print-sheet" aria-hidden="true">
           <h2>Phiếu số thứ tự — MediBook</h2>
           <p>Số thứ tự: {activeTicket.ticketCode}</p>
-          <p>Bệnh nhân: {selectedAppointment?.patientName ?? 'Bệnh nhân'}</p>
+          <p>Bệnh nhân: {patientLabel}</p>
           <p>Bác sĩ: {selectedAppointment?.doctorName ?? activeTicket.doctorName}</p>
-          <p>Phòng: {activeTicket.roomName ?? 'Chưa xếp phòng'}</p>
+          <p>Phòng: {ticketRoomName ?? 'Chưa xếp phòng'}</p>
           <p>
             Vị trí:{' '}
             {activeTicket.position !== null
@@ -1015,7 +1044,7 @@ export function ReceptionCheckInPage() {
                 </thead>
                 <tbody>
                   <tr>
-                    <td>{selectedAppointment.patientName ?? 'Bệnh nhân'}</td>
+                    <td>{patientLabel}</td>
                     <td>
                       {selectedAppointment.startTime}
                       {selectedAppointment.endTime
@@ -1068,8 +1097,7 @@ export function ReceptionCheckInPage() {
             </Alert>
 
             <p className="reception-checkin-panel__note">
-              Yêu cầu gửi kèm <code>Idempotency-Key</code> để tránh tạo trùng số thứ tự khi
-              bấm nhiều lần.
+              Hệ thống sẽ tránh cấp trùng số thứ tự khi bạn nhấn nhiều lần.
             </p>
           </div>
         )}
@@ -1105,7 +1133,7 @@ export function ReceptionCheckInPage() {
           Phiếu{' '}
           <strong>{activeTicket?.ticketCode ?? ''}</strong>
           {selectedAppointment
-            ? ` · ${selectedAppointment.patientName ?? 'Bệnh nhân'}`
+            ? ` · ${patientLabel}`
             : ''}{' '}
           sẽ chuyển sang trạng thái{' '}
           <strong>{reasonAction === 'late' ? 'LATE' : 'NO_SHOW'}</strong>. Lý do bắt buộc

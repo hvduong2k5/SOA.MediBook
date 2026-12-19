@@ -51,7 +51,7 @@ function renderDiagnosticsPage(
 }
 
 describe('DoctorDiagnosticsPage (#71)', () => {
-  it('hiển thị danh mục xét nghiệm, danh sách chỉ định, tệp đính kèm và placeholder LIS', async () => {
+  it('hiển thị danh mục xét nghiệm, danh sách chỉ định, tệp đính kèm và hướng dẫn xác minh', async () => {
     renderDiagnosticsPage();
 
     expect(
@@ -76,7 +76,7 @@ describe('DoctorDiagnosticsPage (#71)', () => {
     expect(screen.getByLabelText('Khoảng tham chiếu')).toBeInTheDocument();
     expect(screen.getByLabelText('Trạng thái')).toBeInTheDocument();
     expect(screen.getByLabelText('Nhận xét chuyên môn')).toBeInTheDocument();
-    expect(screen.getByText(/Không tự tạo LIS integration/)).toBeInTheDocument();
+    expect(screen.getByText(/Kiểm tra thông tin xét nghiệm trước khi xác minh/)).toBeInTheDocument();
     expect(screen.queryByText(/Đang chọn:/)).not.toBeInTheDocument();
   });
 
@@ -116,8 +116,10 @@ describe('DoctorDiagnosticsPage (#71)', () => {
     await screen.findByText('KQ_DuongHuyet_241126.pdf', undefined, { timeout: 4000 });
 
     // Đính kèm tệp mới
-    await user.type(screen.getByLabelText('Tên tệp đính kèm'), 'KQ_BoSung.pdf');
-    await user.click(screen.getByRole('button', { name: 'Tải lên' }));
+    const file = new File(['test'], 'KQ_BoSung.pdf', { type: 'application/pdf' });
+    await user.upload(screen.getByLabelText('Tệp đối chiếu'), file);
+    await user.type(screen.getByLabelText('Khóa lưu trữ'), 'demo/KQ_BoSung.pdf');
+    await user.click(screen.getByRole('button', { name: 'Liên kết tệp' }));
     expect(await screen.findByText('KQ_BoSung.pdf')).toBeInTheDocument();
 
     // Xác minh kết quả với confirm

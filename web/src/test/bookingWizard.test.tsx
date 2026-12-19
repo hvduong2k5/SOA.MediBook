@@ -171,7 +171,7 @@ describe('BookAppointmentPage wizard (#58)', () => {
     // Rapid double click
     await user.dblClick(finalBtn);
 
-    expect(await screen.findByText(/apt-e2e-1/)).toBeInTheDocument();
+    expect(await screen.findByText(/APT-20261201-0001/)).toBeInTheDocument();
     expect(convertCalls).toBe(1);
     expect(convertIdemKey).toBeTruthy();
   });

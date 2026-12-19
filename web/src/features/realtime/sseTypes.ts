@@ -32,7 +32,7 @@ export type OnSnapshotInvalidated = (topics: SnapshotTopic[]) => void;
 /** Map: SSE event type → snapshot topics to invalidate. */
 export const EVENT_TOPIC_MAP: Record<SseEventType, SnapshotTopic[]> = {
   'appointment.updated': ['appointments'],
-  'queue.ticket.updated': ['queue-tickets'],
+  'queue.ticket.updated': ['queue-tickets', 'appointments'],
   'queue.ticket.called': ['queue-tickets'],
   'queue.board.updated': ['queue-tickets'],
   'doctor.status.updated': ['queue-tickets'],

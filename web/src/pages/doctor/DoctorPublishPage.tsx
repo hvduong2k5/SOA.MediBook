@@ -1,5 +1,7 @@
-import { useMemo, useState } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { patientsApi } from '@/api/endpoints/patients';
+import { useEncounterSelection } from './useEncounterSelection';
+import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { clinicalApi } from '@/api/endpoints/clinical';
@@ -39,6 +41,13 @@ function formatDateTimeVi(iso?: string): string {
 }
 
 export function DoctorPublishPage() {
+  const selection = useEncounterSelection();
+  return <DoctorPublishForm key={selection.activeEncounterId} {...selection} />;
+}
+
+function DoctorPublishForm({
+  activeEncounterId, assignedEncounters, encountersQuery,
+}: ReturnType<typeof useEncounterSelection>) {
   usePageMeta(
     'Hoàn tất & công bố hồ sơ',
     'Kiểm tra checklist dữ liệu tối thiểu, hoàn tất lần khám và công bố phiên bản hồ sơ cho bệnh nhân.',
@@ -47,8 +56,6 @@ export function DoctorPublishPage() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const { encounterId: paramEncounterId } = useParams<{ encounterId?: string }>();
-  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
@@ -57,25 +64,6 @@ export function DoctorPublishPage() {
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
     null,
   );
-
-  const encountersQuery = useQuery({
-    queryKey: ['clinical', 'encounters', 'assigned', user?.doctorId],
-    queryFn: () =>
-      clinicalApi.listEncounters({ doctorId: user?.doctorId ?? undefined, pageSize: 20 }),
-    enabled: Boolean(user),
-  });
-
-  const assignedEncounters = useMemo(
-    () => encountersQuery.data?.items ?? [],
-    [encountersQuery.data?.items],
-  );
-
-  const activeEncounterId =
-    paramEncounterId ??
-    searchParams.get('encounterId') ??
-    assignedEncounters.find((e) => e.status === 'IN_PROGRESS' || e.status === 'COMPLETED')?.id ??
-    assignedEncounters[0]?.id ??
-    '';
 
   const summaryQuery = useQuery({
     queryKey: ['clinical', 'encounter-summary', activeEncounterId],
@@ -157,15 +145,22 @@ export function DoctorPublishPage() {
     setPublishError(null);
   };
 
-  const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
+  const navItems = user ? getNavItemsForRole(user, location.pathname, activeEncounterId) : [];
   const summary = summaryQuery.data;
   const encounter = summary?.encounter;
+  const patientId = encounter?.patientId;
+  const patient = useQuery({
+    queryKey: ['clinical', 'encounter-patient', patientId],
+    queryFn: () => patientsApi.getPatient(patientId!),
+    enabled: Boolean(patientId && !encounter?.patientName),
+  });
+  const patientLabel = patient.data?.data.fullName ?? encounter?.patientName ?? patientId;
   const checklist = summary?.checklist ?? [];
   const isPublished = encounter?.status === 'PUBLISHED';
 
   const encounterOptions = assignedEncounters.map((e) => ({
     value: e.id,
-    label: `${e.encounterCode ?? e.id.slice(0, 8)} · ${e.patientName ?? 'Bệnh nhân'}`,
+    label: `${e.encounterCode ?? e.id.slice(0, 8)} · ${(e.id === activeEncounterId ? patientLabel : e.patientName) ?? e.patientId}`,
   }));
   if (
     activeEncounterId &&
@@ -174,16 +169,11 @@ export function DoctorPublishPage() {
   ) {
     encounterOptions.unshift({
       value: encounter.id,
-      label: `${encounter.encounterCode ?? encounter.id.slice(0, 8)} · ${encounter.patientName ?? 'Bệnh nhân'}`,
+      label: `${encounter.encounterCode ?? encounter.id.slice(0, 8)} · ${patientLabel}`,
     });
   }
 
-  const summaryText =
-    encounter?.summary?.trim() ||
-    encounter?.chiefComplaint?.trim() ||
-    (summary && summary.notesCount > 0
-      ? `Đã ghi nhận ${summary.notesCount} ghi chú chuyên môn.`
-      : 'Chưa có tóm tắt lần khám.');
+  const summaryText = encounter?.summary?.trim() || 'Chưa có tóm tắt cho bệnh nhân.';
   const primaryDiagnosisText =
     summary?.primaryDiagnosis ?? encounter?.diagnosis ?? 'Chưa có chẩn đoán';
 

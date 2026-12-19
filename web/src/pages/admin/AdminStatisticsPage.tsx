@@ -1,3 +1,4 @@
+import { catalogApi } from '@/api/endpoints/catalog';
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -195,6 +196,19 @@ export function AdminStatisticsPage() {
   });
   const branches = branchesQuery.data?.items ?? [];
 
+  const doctors = useQuery({
+    queryKey: ['catalog', 'doctors', 'directory'],
+    queryFn: () => catalogApi.listDoctors({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+  const specialties = useQuery({
+    queryKey: ['catalog', 'specialties', 'directory'],
+    queryFn: () => catalogApi.listSpecialties({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+  const doctorName = (id?: string | null) => doctors.data?.items.find((d) => d.id === id)?.fullName;
+  const specialtyName = (id?: string | null) => specialties.data?.items.find((s) => s.id === id)?.name;
+
   const patientsTotal = (patientsQuery.data ?? []).reduce((sum, r) => sum + r.patientCount, 0);
   const appointmentsTotal = (appointmentsDailyQuery.data?.items ?? []).reduce(
     (sum, r) => sum + r.totalAppointments,
@@ -278,7 +292,7 @@ export function AdminStatisticsPage() {
       onLogout={logout}
       topbarRight={<RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />}
     >
-      <div className="patient-page">
+      <div className="patient-page statistics-page">
         <PageHeader
           breadcrumbs={[{ label: 'Administration' }, { label: 'Thống kê vận hành' }]}
           title="Thống kê vận hành"
@@ -480,7 +494,7 @@ export function AdminStatisticsPage() {
                   {appointmentsDailyQuery.data.items.map((row) => (
                     <tr key={`${row.date}-${row.branchId ?? 'all'}`}>
                       <td>{row.date}</td>
-                      <td>{row.branchId ?? '—'}</td>
+                      <td>{branches.find((b) => b.id === row.branchId)?.name ?? row.branchId ?? '—'}</td>
                       <td>{row.totalAppointments}</td>
                       <td>
                         {Object.entries(row.byStatus)
@@ -531,7 +545,7 @@ export function AdminStatisticsPage() {
                     {queueDailyQuery.data.items.map((row) => (
                       <tr key={`${row.date}-${row.branchId ?? 'all'}`}>
                         <td>{row.date}</td>
-                        <td>{row.branchId ?? '—'}</td>
+                        <td>{branches.find((b) => b.id === row.branchId)?.name ?? row.branchId ?? '—'}</td>
                         <td>{row.totalTickets}</td>
                         <td>{row.completedTickets}</td>
                         <td>{row.noShowTickets}</td>
@@ -611,8 +625,8 @@ export function AdminStatisticsPage() {
                     {noShowsQuery.data.items.map((row) => (
                       <tr key={`${row.date}-${row.branchId ?? 'all'}-${row.doctorId ?? 'all'}`}>
                         <td>{row.date}</td>
-                        <td>{row.branchId ?? '—'}</td>
-                        <td>{row.doctorId ?? '—'}</td>
+                        <td>{branches.find((b) => b.id === row.branchId)?.name ?? row.branchId ?? '—'}</td>
+                        <td>{doctorName(row.doctorId) ?? row.doctorId ?? '—'}</td>
                         <td>{row.appointmentCount}</td>
                         <td>{row.noShowCount}</td>
                         <td>{`${(row.noShowRate * 100).toFixed(1)}%`}</td>
@@ -644,7 +658,7 @@ export function AdminStatisticsPage() {
               <>
                 <StatsHBars
                   items={completedByDoctorQuery.data.items.map((row) => ({
-                    label: `${row.doctorId.slice(0, 8)}…`,
+                    label: doctorName(row.doctorId) ?? `${row.doctorId.slice(0, 8)}…`,
                     value: row.completedCount,
                     display: `${row.completedCount} lượt`,
                   }))}
@@ -660,8 +674,8 @@ export function AdminStatisticsPage() {
                 <tbody>
                   {completedByDoctorQuery.data.items.map((row) => (
                     <tr key={`${row.doctorId}-${row.specialtyId ?? 'all'}`}>
-                      <td>{row.doctorId}</td>
-                      <td>{row.specialtyId ?? '—'}</td>
+                      <td>{doctorName(row.doctorId) ?? row.doctorId}</td>
+                      <td>{specialtyName(row.specialtyId) ?? row.specialtyId ?? '—'}</td>
                       <td>{row.completedCount}</td>
                     </tr>
                   ))}

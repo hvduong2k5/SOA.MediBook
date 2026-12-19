@@ -232,6 +232,7 @@ describe('Outbox events (#32)', () => {
       appointmentId: a.appointmentId,
       patientId: a.patientId,
       doctorId,
+      branchId,
       startsAt: at(second).starts_at.toISOString(),
       cancelledAt: expect.any(String),
       cancelledByUserId: deskUser,

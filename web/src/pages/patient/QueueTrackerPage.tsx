@@ -1,3 +1,4 @@
+import { useTicketLocation } from '@/lib/useTicketLocation';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -75,22 +76,24 @@ export function QueueTrackerPage() {
 
   const ticket = detailQuery.data?.data ?? activeTicketFromList;
 
+  const { roomName, doctorName, loading } = useTicketLocation(ticket);
+
   // Notify via Toast + Badge when ticket transitions to CALLED without auto-navigating
   useEffect(() => {
-    if (!ticket) return;
+    if (!ticket || loading) return;
     if (prevStatusRef.current !== 'CALLED' && ticket.status === 'CALLED') {
       setToasts((prev) => [
         ...prev,
         {
           id: `called-${ticket.queueTicketId}-${Date.now()}`,
           title: `Đã gọi số ${ticket.ticketCode}!`,
-          description: `Mời bạn vào ${ticket.roomName ?? 'phòng khám'} (${ticket.doctorName ?? 'Bác sĩ'}).`,
+          description: roomName ? `Mời bạn vào ${roomName}${doctorName ? ' · ' + doctorName : ''}.` : 'Liên hệ quầy tiếp đón để được hướng dẫn đến phòng khám.',
           tone: 'warning',
         },
       ]);
     }
     prevStatusRef.current = ticket.status;
-  }, [ticket]);
+  }, [ticket, roomName, doctorName, loading]);
 
   if (!user) return null;
 
@@ -149,8 +152,9 @@ export function QueueTrackerPage() {
       {ticket?.status === 'CALLED' && (
         <div className="auth-card__alert">
           <Alert tone="warning">
-            Đã gọi số <strong>{ticket.ticketCode}</strong>! Mời bạn di chuyển đến{' '}
-            <strong>{ticket.roomName ?? 'phòng khám'}</strong>.
+            Đã gọi số <strong>{ticket.ticketCode}</strong>!{' '}
+            {roomName ? <>Mời bạn di chuyển đến <strong>{roomName}</strong>.</>
+              : loading ? 'Đang tìm phòng khám…' : 'Vui lòng hỏi quầy tiếp đón về phòng khám.'}
           </Alert>
         </div>
       )}
@@ -193,24 +197,24 @@ export function QueueTrackerPage() {
               <div>
                 <span className="queue-metric__label">Vị trí chờ hiện tại</span>
                 <span className="queue-metric__value">
-                  {ticket.position !== null ? `#${ticket.position}` : 'Đang cập nhật'}
+                  {ticket.status !== 'WAITING' ? '—' : ticket.position !== null ? `#${ticket.position}` : 'Đang cập nhật'}
                 </span>
               </div>
               <div>
                 <span className="queue-metric__label">Thời gian chờ dự kiến</span>
                 <span className="queue-metric__value">
-                  {ticket.estimatedWaitMinutes !== null
+                  {ticket.status !== 'WAITING' ? '—' : ticket.estimatedWaitMinutes !== null
                     ? `${ticket.estimatedWaitMinutes} phút`
                     : 'Đang cập nhật'}
                 </span>
               </div>
               <div>
                 <span className="queue-metric__label">Phòng khám</span>
-                <span className="queue-metric__value">{ticket.roomName ?? '—'}</span>
+                <span className="queue-metric__value">{roomName ?? 'Chờ quầy xác nhận'}</span>
               </div>
               <div>
                 <span className="queue-metric__label">Bác sĩ phụ trách</span>
-                <span className="queue-metric__value">{ticket.doctorName ?? '—'}</span>
+                <span className="queue-metric__value">{doctorName ?? 'Chờ phân công'}</span>
               </div>
             </div>
 

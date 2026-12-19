@@ -1,7 +1,9 @@
+import { useEncounterSelection } from './useEncounterSelection';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
+import { patientsApi } from '@/api/endpoints/patients';
 import { catalogApi } from '@/api/endpoints/catalog';
 import { clinicalApi } from '@/api/endpoints/clinical';
 import type { PrescriptionItem } from '@/api/types';
@@ -31,6 +33,13 @@ import '../patient/PatientPages.css';
 import './DoctorPrescriptionsPage.css';
 
 export function DoctorPrescriptionsPage() {
+  const selection = useEncounterSelection();
+  return <DoctorPrescriptionsForm key={selection.activeEncounterId} {...selection} />;
+}
+
+function DoctorPrescriptionsForm({
+  activeEncounterId, assignedEncounters, encountersQuery,
+}: ReturnType<typeof useEncounterSelection>) {
   usePageMeta(
     'Đơn thuốc & tái khám',
     'Bác sĩ kê đơn thuốc, chỉnh sửa trước khi phát hành và đề xuất lịch tái khám.',
@@ -39,8 +48,6 @@ export function DoctorPrescriptionsPage() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const { encounterId: paramEncounterId } = useParams<{ encounterId?: string }>();
-  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
@@ -56,11 +63,12 @@ export function DoctorPrescriptionsPage() {
   const [medDosage, setMedDosage] = useState('');
   const [medFrequency, setMedFrequency] = useState('');
   const [medDuration, setMedDuration] = useState('5');
-  const [medQuantity, setMedQuantity] = useState('10');
+  const [medQuantity, setMedQuantity] = useState('');
   const [medUsage, setMedUsage] = useState('');
 
   // Follow-up form
   const [followUpAfterDays, setFollowUpAfterDays] = useState('');
+  const [reminderTime, setReminderTime] = useState('08:00');
   const [followUpDate, setFollowUpDate] = useState('');
   const [followUpSpecialty, setFollowUpSpecialty] = useState('');
   const [followUpNotes, setFollowUpNotes] = useState('');
@@ -71,32 +79,17 @@ export function DoctorPrescriptionsPage() {
   const [issueError, setIssueError] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
 
-  const encountersQuery = useQuery({
-    queryKey: ['clinical', 'encounters', 'assigned', user?.doctorId],
-    queryFn: () =>
-      clinicalApi.listEncounters({ doctorId: user?.doctorId ?? undefined, pageSize: 20 }),
-    enabled: Boolean(user),
-  });
-
-  const assignedEncounters = useMemo(
-    () => encountersQuery.data?.items ?? [],
-    [encountersQuery.data?.items],
-  );
-
-  // Sidebar entry carries no encounterId: fall back to the doctor's active
-  // encounter (IN_PROGRESS first, then COMPLETED) from the assigned list.
-  const activeEncounterId =
-    paramEncounterId ??
-    searchParams.get('encounterId') ??
-    assignedEncounters.find((e) => e.status === 'IN_PROGRESS')?.id ??
-    assignedEncounters.find((e) => e.status === 'COMPLETED')?.id ??
-    assignedEncounters[0]?.id ??
-    '';
-
   const encounterQuery = useQuery({
     queryKey: ['clinical', 'encounter', activeEncounterId],
     queryFn: () => clinicalApi.getEncounter(activeEncounterId),
     enabled: Boolean(activeEncounterId),
+  });
+
+  const patientId = encounterQuery.data?.patientId;
+  const patientQuery = useQuery({
+    queryKey: ['clinical', 'encounter-patient', patientId],
+    queryFn: () => patientsApi.getPatient(patientId!),
+    enabled: Boolean(patientId),
   });
 
   const specialtiesQuery = useQuery({
@@ -183,7 +176,7 @@ export function DoctorPrescriptionsPage() {
     setMedDosage('');
     setMedFrequency('');
     setMedDuration('5');
-    setMedQuantity('10');
+    setMedQuantity('');
     setMedUsage('');
   };
 
@@ -196,7 +189,7 @@ export function DoctorPrescriptionsPage() {
         dosage: medDosage.trim() || undefined,
         frequency: medFrequency.trim() || undefined,
         durationDays: Number(medDuration) || undefined,
-        quantity: Number(medQuantity) || undefined,
+        quantity: Number(medQuantity),
         usageInstruction: medUsage.trim() || undefined,
       };
       if (editingItemId) {
@@ -205,12 +198,7 @@ export function DoctorPrescriptionsPage() {
       return clinicalApi.createPrescriptionItem(rxId, payload, generateUuid());
     },
     onSuccess: () => {
-      setEditingItemId(null);
-      setMedName('');
-      setMedStrength('');
-      setMedDosage('');
-      setMedFrequency('');
-      setMedUsage('');
+      clearItemForm();
       setFeedback({ tone: 'success', text: 'Đã lưu thuốc vào đơn.' });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'prescriptions', activeEncounterId] });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'prescription-items'] });
@@ -258,11 +246,18 @@ export function DoctorPrescriptionsPage() {
 
   const saveFollowUpMutation = useMutation({
     mutationFn: async () => {
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+      const target = new Date(today + 'T00:00:00Z');
+      target.setUTCDate(target.getUTCDate() + Number(followUpAfterDays));
+      const date = followUpDate || target.toISOString().slice(0, 10);
+      const reminderAt = date + 'T' + reminderTime + ':00+07:00';
       const fuPayload = {
-        recommendedDate: followUpDate || undefined,
+        recommendedDate: date,
         recommendedAfterDays: Number(followUpAfterDays) || undefined,
-        specialtyName: followUpSpecialty || undefined,
-        instructions: followUpNotes.trim() || undefined,
+        instructions: [
+          followUpSpecialty && `Chuyên khoa: ${followUpSpecialty}`,
+          followUpNotes.trim(),
+        ].filter(Boolean).join('\n') || undefined,
       };
       if (activeFollowUp) {
         return clinicalApi.updateEncounterFollowUp(
@@ -271,7 +266,7 @@ export function DoctorPrescriptionsPage() {
           fuPayload,
         );
       }
-      return clinicalApi.createEncounterFollowUp(activeEncounterId, fuPayload, generateUuid());
+      return clinicalApi.createEncounterFollowUp(activeEncounterId, { ...fuPayload, reminderAt }, generateUuid());
     },
     onSuccess: () => {
       setFeedback({ tone: 'success', text: 'Đã lưu tái khám.' });
@@ -343,12 +338,24 @@ export function DoctorPrescriptionsPage() {
       setFeedback({ tone: 'danger', text: 'Tần suất là bắt buộc.' });
       return;
     }
+    if (!Number.isFinite(Number(medQuantity)) || Number(medQuantity) <= 0) {
+      setFeedback({ tone: 'danger', text: 'Nhập số lượng thuốc lớn hơn 0.' });
+      return;
+    }
     saveItemMutation.mutate();
   };
 
   const handleSaveFollowUp = () => {
     if (!followUpAfterDays && !followUpDate && !followUpSpecialty && !followUpNotes.trim()) {
       setFeedback({ tone: 'danger', text: 'Chưa có thông tin tái khám để lưu.' });
+      return;
+    }
+    if (!followUpDate && (!Number.isInteger(Number(followUpAfterDays)) || Number(followUpAfterDays) < 1)) {
+      setFeedback({ tone: 'danger', text: 'Nhập ngày tái khám hoặc số ngày sau lượt khám.' });
+      return;
+    }
+    if (!activeFollowUp && (!reminderTime || (followUpDate && Date.parse(followUpDate + 'T' + reminderTime + ':00+07:00') <= Date.now()))) {
+      setFeedback({ tone: 'danger', text: 'Chọn thời gian nhắc tái khám trong tương lai.' });
       return;
     }
     saveFollowUpMutation.mutate();
@@ -370,7 +377,7 @@ export function DoctorPrescriptionsPage() {
     setMedDosage(item.dosage ?? '');
     setMedFrequency(item.frequency ?? '');
     setMedDuration(String(item.durationDays ?? 5));
-    setMedQuantity(String(item.quantity ?? 10));
+    setMedQuantity(String(item.quantity ?? ''));
     setMedUsage(item.usageInstruction ?? '');
   };
 
@@ -379,7 +386,7 @@ export function DoctorPrescriptionsPage() {
     navigate('/login');
   };
 
-  const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
+  const navItems = user ? getNavItemsForRole(user, location.pathname, activeEncounterId) : [];
   const encounter = encounterQuery.data;
   const specialties = (specialtiesQuery.data?.items ?? []).filter((s) => s.status === 'ACTIVE');
 
@@ -390,6 +397,7 @@ export function DoctorPrescriptionsPage() {
       render: (item) => {
         const sub = [
           item.strength,
+          `SL: ${item.quantity ?? 'Chưa nhập'}`,
           item.durationDays ? `${item.durationDays} ngày` : undefined,
         ]
           .filter(Boolean)
@@ -474,14 +482,14 @@ export function DoctorPrescriptionsPage() {
                 }
                 options={assignedEncounters.map((enc) => ({
                   value: enc.id,
-                  label: `${enc.encounterCode ?? enc.id.slice(0, 8)} • ${enc.patientName ?? 'Bệnh nhân'} (${enc.status})`,
+                  label: `${enc.encounterCode ?? enc.id.slice(0, 8)} • ${enc.patientName ?? enc.patientId.slice(0, 8)} (${enc.status})`,
                 }))}
               />
             </FormField>
             {encounter && (
               <p className="drx__encounter-meta">
                 Mã đợt khám: <strong>{encounter.encounterCode ?? encounter.id.slice(0, 8)}</strong>
-                {' | '}Bệnh nhân: <strong>{encounter.patientName ?? 'Bệnh nhân'}</strong>
+                {' | '}Bệnh nhân: <strong>{patientQuery.data?.data.fullName ?? encounter.patientName ?? encounter.patientId}</strong>
               </p>
             )}
           </div>
@@ -524,7 +532,12 @@ export function DoctorPrescriptionsPage() {
         <EmptyState title="Chưa chọn lần khám" description="Vui lòng mở encounter được phân công." />
       )}
 
-      {encounter && (
+      {(prescriptionsQuery.isLoading || followUpsQuery.isLoading) && <Skeleton height="240px" />}
+      {(prescriptionsQuery.isError || followUpsQuery.isError) && (
+        <ErrorState title="Không thể tải đơn thuốc hoặc lịch tái khám"
+          onRetry={() => { void prescriptionsQuery.refetch(); void followUpsQuery.refetch(); }} />
+      )}
+      {encounter && prescriptionsQuery.isSuccess && followUpsQuery.isSuccess && (
         <div className="drx__grid">
           {/* Cột trái: Thông tin đơn thuốc */}
           <section className="patient-panel drx__card" aria-label="Thông tin đơn thuốc">
@@ -594,6 +607,10 @@ export function DoctorPrescriptionsPage() {
                       value={medDuration}
                       onChange={(e) => setMedDuration(e.target.value)}
                     />
+                  </FormField>
+                  <FormField id="rx-med-quantity" label="Số lượng" required>
+                    <Input id="rx-med-quantity" type="number" min={0.01} step={0.01}
+                      value={medQuantity} onChange={(e) => setMedQuantity(e.target.value)} />
                   </FormField>
                   <FormField id="rx-med-usage" label="Hướng dẫn sử dụng">
                     <Input
@@ -687,7 +704,7 @@ export function DoctorPrescriptionsPage() {
                       type="number"
                       min={1}
                       value={followUpAfterDays}
-                      onChange={(e) => setFollowUpAfterDays(e.target.value)}
+                      onChange={(e) => { setFollowUpAfterDays(e.target.value); setFollowUpDate(''); }}
                       placeholder="Nhập số ngày"
                     />
                   </FormField>
@@ -696,11 +713,17 @@ export function DoctorPrescriptionsPage() {
                       id="followup-date"
                       type="date"
                       value={followUpDate}
-                      onChange={(e) => setFollowUpDate(e.target.value)}
+                      onChange={(e) => { setFollowUpDate(e.target.value); setFollowUpAfterDays(''); }}
                     />
                   </FormField>
                 </div>
 
+                {!activeFollowUp && (
+                  <FormField id="followup-time" label="Giờ nhắc vào ngày tái khám (giờ Việt Nam)">
+                    <Input id="followup-time" type="time" value={reminderTime}
+                      onChange={(e) => setReminderTime(e.target.value)} />
+                  </FormField>
+                )}
                 <FormField id="followup-specialty" label="Chuyên khoa">
                   <Select
                     id="followup-specialty"
@@ -754,7 +777,7 @@ export function DoctorPrescriptionsPage() {
                       )}
                       <Button
                         type="button"
-                        disabled={items.length === 0 || issueMutation.isPending}
+                        disabled={items.length === 0 || items.some((item) => !item.quantity) || issueMutation.isPending}
                         onClick={() => {
                           setIssueError(null);
                           setIssueOpen(true);
@@ -785,6 +808,11 @@ export function DoctorPrescriptionsPage() {
         onConfirm={() => issueMutation.mutate()}
         error={issueError}
       >
+        <ul>
+          {items.map((item) => (
+            <li key={item.prescriptionItemId}>{item.medicationName} · Số lượng {item.quantity ?? 'Chưa nhập'}</li>
+          ))}
+        </ul>
         <Alert tone="warning">
           Sau khi phát hành (ISSUED), đơn thuốc sẽ bị khóa và không thể thêm, sửa hoặc xóa thuốc.
         </Alert>

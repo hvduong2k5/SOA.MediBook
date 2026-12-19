@@ -152,7 +152,7 @@ describe('DoctorEncounterPage (#70)', () => {
     expect(await screen.findByText('Uống nhiều nước ấm')).toBeInTheDocument();
   });
 
-  it('lưu tóm tắt: PATCH chỉ gửi chiefComplaint, tóm tắt lưu thành CLINICAL note (không gửi summary)', async () => {
+  it('lưu tóm tắt: PATCH chỉ gửi chiefComplaint, tóm tắt lưu thành SUMMARY note (không gửi summary)', async () => {
     const user = userEvent.setup();
     let patchBody: Record<string, unknown> | null = null;
     let noteBody: Record<string, unknown> | null = null;
@@ -199,7 +199,7 @@ describe('DoctorEncounterPage (#70)', () => {
     expect(await screen.findByText(/Đã lưu lúc/)).toBeInTheDocument();
     // UpdateEncounterDto forbids `summary` (422 forbidNonWhitelisted on real API).
     expect(patchBody).toEqual({ chiefComplaint: 'Đau đầu, mệt mỏi kéo dài 2 ngày' });
-    expect(noteBody).toEqual({ noteType: 'CLINICAL', content: 'Bệnh nhân tỉnh, không sốt.' });
+    expect(noteBody).toEqual({ noteType: 'SUMMARY', content: 'Bệnh nhân tỉnh, không sốt.' });
   });
 
   it('lưu triệu chứng: gửi severity integer + onsetAt/description theo DTO, không gửi durationText/label', async () => {
@@ -237,6 +237,15 @@ describe('DoctorEncounterPage (#70)', () => {
     expect(symptomBody).toMatchObject({ symptomName: 'Ho khan kéo dài', severity: 5 });
     // Free-text duration is not an ISO date, so it round-trips in description.
     expect((symptomBody as unknown as { description?: string }).description).toContain('Thời gian: 3 ngày');
+  });
+
+  it('lưu nháp cả chẩn đoán đã nhập cùng tóm tắt', async () => {
+    const user = userEvent.setup();
+    renderEncounterPage();
+    await user.type(await screen.findByLabelText('Tóm tắt lâm sàng'), 'Tóm tắt nháp');
+    await user.type(screen.getByLabelText('Tên chẩn đoán'), 'Chẩn đoán kiểm thử nháp');
+    await user.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    expect(await screen.findByText(/Chẩn đoán kiểm thử nháp/)).toBeInTheDocument();
   });
 
   it('cảnh báo unsaved changes khi rời trang và cho phép ở lại', async () => {

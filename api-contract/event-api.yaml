@@ -1942,6 +1942,10 @@ components:
           type: string
           description: ID bác sĩ
           format: uuid
+        branchId:
+          type: string
+          format: uuid
+          description: Cơ sở của lịch bị hủy, dùng để cập nhật quầy đúng chi nhánh.
         startsAt:
           type: string
           description: Giờ khám dự kiến

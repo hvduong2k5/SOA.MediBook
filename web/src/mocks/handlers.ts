@@ -3643,7 +3643,7 @@ export const handlers = [
     }
     const body = (await request.json()) as UpdateEncounterRequest;
     // Contract PatchMedicalEncountersRequest has no summary/diagnosis fields;
-    // the clinical summary is persisted as a CLINICAL note by the FE.
+    // the clinical summary is persisted as a SUMMARY note by the FE.
     if (body.chiefComplaint !== undefined) enc.chiefComplaint = body.chiefComplaint ?? undefined;
     return HttpResponse.json(enc);
   }),
@@ -3850,6 +3850,10 @@ export const handlers = [
       createdAt: new Date().toISOString(),
     };
     mockEncounterNotes.push(created);
+    if (created.noteType === 'SUMMARY') {
+      enc.summaryNoteId = created.noteId;
+      enc.summary = created.content;
+    }
     return HttpResponse.json(created, { status: 201 });
   }),
 
@@ -3879,6 +3883,10 @@ export const handlers = [
     if (body.noteType !== undefined) note.noteType = body.noteType;
     if (body.content !== undefined) note.content = body.content.trim();
     note.updatedAt = new Date().toISOString();
+    if (note.noteType === 'SUMMARY') {
+      enc.summaryNoteId = note.noteId;
+      enc.summary = note.content;
+    }
     return HttpResponse.json(note);
   }),
 
@@ -4329,7 +4337,7 @@ export const handlers = [
       testNameSnapshot: cat.testName,
       unitSnapshot: cat.unit,
       referenceRangeSnapshot: cat.referenceRange,
-      priceSnapshot: cat.priceAmount,
+      priceSnapshot: cat.priceAmount ?? undefined,
       status: 'REQUESTED',
       createdAt: new Date().toISOString(),
     };
@@ -4521,7 +4529,7 @@ export const handlers = [
       testResultId: String(params.resultId),
       fileName: body.fileName.trim(),
       contentType: body.contentType,
-      sizeBytes: body.sizeBytes,
+      sizeBytes: body.fileSizeBytes,
       uploadedAt: new Date().toISOString(),
     };
     mockDiagnosticFiles.push(created);

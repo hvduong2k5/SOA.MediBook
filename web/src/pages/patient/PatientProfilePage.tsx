@@ -67,7 +67,6 @@ export function PatientProfilePage() {
   const [fullName, setFullName] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [gender, setGender] = useState<'MALE' | 'FEMALE' | 'OTHER'>('MALE');
-  const [phone, setPhone] = useState('');
 
   // Tab 2: New contact form
   const [contactType, setContactType] = useState<'PHONE' | 'EMAIL'>('PHONE');
@@ -125,6 +124,7 @@ export function PatientProfilePage() {
     enabled: Boolean(patientId),
   });
 
+  const primaryPhone = contactsQuery.data?.items.find((item) => item.type === 'PHONE' && item.isPrimary);
   const profile = patientDetailQuery.data?.data ?? meQuery.data?.data;
 
   useEffect(() => {
@@ -132,16 +132,14 @@ export function PatientProfilePage() {
     setFullName(profile.fullName ?? '');
     setDateOfBirth(profile.dateOfBirth ?? '');
     setGender(profile.gender ?? 'MALE');
-    setPhone(profile.phone ?? '');
   }, [profile]);
 
   const updateProfileMutation = useMutation({
     mutationFn: () =>
       patientsApi.updatePatient(patientId, {
         fullName: fullName.trim(),
-        dateOfBirth: dateOfBirth || undefined,
+        dateOfBirth: dateOfBirth !== profile?.dateOfBirth ? dateOfBirth || undefined : undefined,
         gender,
-        phone: phone.trim() || undefined,
       }),
     onSuccess: (res) => {
       queryClient.setQueryData(['patients', 'me'], res);
@@ -443,7 +441,6 @@ export function PatientProfilePage() {
     setFullName(profile.fullName ?? '');
     setDateOfBirth(profile.dateOfBirth ?? '');
     setGender(profile.gender ?? 'MALE');
-    setPhone(profile.phone ?? '');
     setFeedback(null);
   };
 
@@ -600,9 +597,12 @@ export function PatientProfilePage() {
                     <FormField id="profile-phone" label="Số điện thoại chính">
                       <Input
                         id="profile-phone"
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
+                        value={primaryPhone?.value ?? profile?.phone ?? ''}
+                        readOnly
                       />
+                      <Button type="button" variant="ghost" onClick={() => setActiveTab('contacts')}>
+                        Quản lý số điện thoại
+                      </Button>
                     </FormField>
                   </div>
 

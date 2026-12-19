@@ -47,6 +47,8 @@ const STATUS_META: Record<AppointmentStatus, { label: string; tone: BadgeTone }>
 function mapAppointmentActionError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
+      case 'INVALID_STATE_TRANSITION':
+        return 'Lịch hẹn đã đổi trạng thái. Hãy đóng cửa sổ và kiểm tra lại lịch.';
       case 'SLOT_ALREADY_BOOKED':
         return 'Khung giờ mới đã có người đặt. Vui lòng chọn khung giờ khác.';
       case 'RESCHEDULE_DEADLINE_PASSED':
@@ -186,6 +188,9 @@ export function AppointmentsPage() {
       }
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      }
       setFeedback({ tone: 'danger', text: mapAppointmentActionError(err) });
       void rescheduleSlotsQuery.refetch();
     },
@@ -201,6 +206,9 @@ export function AppointmentsPage() {
       void queryClient.invalidateQueries({ queryKey: ['appointments'] });
     },
     onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['appointments'] });
+      }
       setFeedback({ tone: 'danger', text: mapAppointmentActionError(err) });
     },
   });
@@ -230,7 +238,7 @@ export function AppointmentsPage() {
   };
 
   const canModify = (apt: Appointment) =>
-    apt.status === 'PENDING' || apt.status === 'CONFIRMED';
+    !apt.queueTicketId && (apt.status === 'PENDING' || apt.status === 'CONFIRMED');
 
   const openReschedule = (apt: Appointment) => {
     setFeedback(null);
@@ -328,7 +336,7 @@ export function AppointmentsPage() {
         )}
       </div>
 
-      {feedback && (
+      {feedback && !rescheduleTarget && !cancelTarget && (
         <div className="auth-card__alert">
           <Alert tone={feedback.tone}>{feedback.text}</Alert>
         </div>
@@ -349,10 +357,9 @@ export function AppointmentsPage() {
                   { value: '', label: 'Tất cả trạng thái' },
                   { value: 'CONFIRMED', label: 'Đã xác nhận' },
                   { value: 'PENDING', label: 'Chờ xác nhận' },
-                  { value: 'CHECKED_IN', label: 'Đã check-in' },
                   { value: 'COMPLETED', label: 'Hoàn tất' },
                   { value: 'CANCELLED', label: 'Đã hủy' },
-                  { value: 'NO_SHOW', label: 'Vắng mặt (NO_SHOW)' },
+                  { value: 'EXPIRED', label: 'Quá hạn check-in' },
                 ]}
               />
             </FormField>
@@ -500,10 +507,12 @@ export function AppointmentsPage() {
                     </div>
                   </div>
 
+                  {canModify(detailQuery.data.data) && (
                   <div className="appointments-guidance">
                     Vui lòng có mặt trước giờ hẹn 15 phút tại quầy tiếp đón để hoàn tất thủ tục
                     check-in.
                   </div>
+                  )}
 
                   {canModify(detailQuery.data.data) && (
                     <div className="patient-item-actions">
@@ -582,6 +591,7 @@ export function AppointmentsPage() {
         }
       >
         <div className="auth-form">
+          {feedback?.tone === 'danger' && <Alert tone="danger">{feedback.text}</Alert>}
           <FormField id="reschedule-date" label="Ngày khám mới">
             <DatePicker
               id="reschedule-date"
@@ -643,6 +653,7 @@ export function AppointmentsPage() {
         }
       >
         <form onSubmit={handleCancelSubmit} className="auth-form" noValidate>
+          {feedback?.tone === 'danger' && <Alert tone="danger">{feedback.text}</Alert>}
           <Alert tone="warning">
             Lưu ý chính sách hủy lịch: vui lòng hủy trước giờ khám theo quy định của phòng khám.
           </Alert>
