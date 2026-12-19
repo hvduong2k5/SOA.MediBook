@@ -43,7 +43,6 @@ export class QueueEventsConsumer implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly db: DatabaseService) {}
 
   async onModuleInit(): Promise<void> {
-    await this.ensureInboxTable();
     if (process.env.CLINICAL_CONSUMER_ENABLED === 'true') {
       await this.startConsuming();
     }
@@ -51,20 +50,6 @@ export class QueueEventsConsumer implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy(): Promise<void> {
     await this.stopConsuming();
-  }
-
-  async ensureInboxTable(): Promise<void> {
-    await this.db.query(`
-      CREATE TABLE IF NOT EXISTS inbox_messages (
-        event_id          UUID PRIMARY KEY,
-        consumer_name     VARCHAR(120) NOT NULL,
-        event_type        VARCHAR(180) NOT NULL,
-        received_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
-        processed_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-        processing_status VARCHAR(32) NOT NULL DEFAULT 'PROCESSED',
-        error_message     TEXT
-      );
-    `);
   }
 
   async startConsuming(): Promise<void> {

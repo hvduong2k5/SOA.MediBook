@@ -45,7 +45,7 @@ Các database độc lập về quyền sở hữu. UUID như patient_id, doctor
 | Consumer Service                | consumer_db              | consumer.sql              | 7 bảng / 80 cột   | Quản lý hồ sơ hành chính bệnh nhân, thông tin liên hệ, địa chỉ, người liên hệ khẩn cấp và audit hồ sơ.                                        |
 | Provider / Resource Service     | provider_db              | provider_resource.sql     | 15 bảng           | Quản lý bệnh viện, cơ sở, chuyên khoa, phòng, bác sĩ, phân công, dịch vụ, giá, ca, lịch làm việc, nghỉ phép và ngày nghỉ.                     |
 | Scheduling & Queue Service      | scheduling_queue_db      | scheduling_queue.sql      | 15 bảng / 170 cột | Sở hữu slot đã phát hành, reservation, appointment, check-in, queue ticket, phân công lượt, lịch sử và trạng thái vận hành hàng đợi.          |
-| Clinical Service                | clinical_db              | clinical.sql              | 17 bảng / 164 cột | Sở hữu medical encounter, ghi chú, triệu chứng, findings, diagnosis, xét nghiệm, kết quả, prescription, follow-up, version và clinical audit. |
+| Clinical Service                | clinical_db              | clinical.sql              | 18 bảng / 178 cột | Sở hữu medical encounter, ghi chú, triệu chứng, findings, diagnosis, xét nghiệm, kết quả, prescription, follow-up, version, clinical audit và inbox event. |
 | Reminder & Notification Service | reminder_notification_db | reminder_notification.sql | 11 bảng | Quản lý channels/templates, inbox/preferences/opt-outs, delivery logs, reminder jobs, dedupe, idempotency và audit. |
 
 # 2. Quy tắc quan hệ và đồng bộ liên service
@@ -493,7 +493,7 @@ Provider cung cấp lịch làm việc qua API hoặc event. Scheduling & Queue 
 | Database       | clinical_db                                                                                                               |
 | SQL file       | clinical.sql                                                                                                              |
 | Phạm vi sở hữu | Sở hữu medical encounter, ghi chú, triệu chứng, findings, diagnosis, xét nghiệm, kết quả, prescription, follow-up, version và clinical audit. |
-| Số bảng / cột  | 17 / 172 (thống nhất theo `clinical.sql` và ADR-002)                                                                      |
+| Số bảng / cột  | 18 / 178 (theo `clinical.sql`)                                                                                             |
 
 ### Danh sách bảng
 
@@ -515,7 +515,8 @@ Provider cung cấp lịch làm việc qua API hoặc event. Scheduling & Queue 
 | 14    | medical_record_versions    | Phiên bản hồ sơ bệnh án (`UNIQUE (encounter_id, version_number)`)                           |
 | 15    | clinical_audit_logs        | Audit đọc/ghi dữ liệu PHI (metadata không chứa nội dung PHI)                                |
 | 16    | outbox_events              | Transactional outbox phát domain event                                                       |
-| 17    | idempotency_records        | Lưu khóa idempotency (unique triple + TTL 48h) cho POST giao dịch                           |
+| 17    | inbox_messages             | Inbox dedupe event đã nhận trước khi ACK RabbitMQ                                           |
+| 18    | idempotency_records        | Lưu khóa idempotency (unique triple + TTL 48h) cho POST giao dịch                           |
 
 *(Ghi chú: Theo ADR-002, không tạo `prescription_histories` và `clinical_note_attachments`; lịch sử thay đổi được quản lý qua `medical_record_versions` + `clinical_audit_logs`, tệp đính kèm qua `diagnostic_files`.)*
 

@@ -1,5 +1,5 @@
 -- Clinical Service
--- Database: clinical_db (17 tables)
+-- Database: clinical_db (18 tables)
 -- Owns medical encounters, clinical notes, diagnoses, basic lab orders/results and prescriptions.
 -- patient_id, doctor_id, queue_ticket_id and user_id are external UUID references; no cross-service FKs.
 
@@ -365,6 +365,19 @@ CREATE INDEX IF NOT EXISTS ix_outbox_ready
     WHERE published_at IS NULL;
 CREATE INDEX IF NOT EXISTS ix_outbox_aggregate_version
     ON outbox_events (aggregate_type, aggregate_id, aggregate_version);
+
+-- Inbox records prevent duplicate processing of consumed events.
+CREATE TABLE IF NOT EXISTS inbox_messages (
+    event_id          UUID PRIMARY KEY,
+    consumer_name     VARCHAR(120) NOT NULL,
+    event_type        VARCHAR(180) NOT NULL,
+    received_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    processed_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    processing_status VARCHAR(32) NOT NULL DEFAULT 'PROCESSED',
+    error_message     TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_inbox_consumer_time
+    ON inbox_messages (consumer_name, processed_at DESC);
 
 -- Idempotency records for mutating requests (createEncounter, createTestOrder, createTestResult, createFollowUp).
 -- Enforces unique triple (principal_key, operation_scope, idempotency_key) with 48h TTL.
