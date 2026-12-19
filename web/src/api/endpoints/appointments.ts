@@ -1,3 +1,4 @@
+import { ictDayRange } from '@/lib/booking';
 import { apiClient } from '@/api/client';
 import { generateUuid } from '@/lib/correlation';
 import { formatClockIct, ictDateOf } from '@/lib/clinicTime';
@@ -41,7 +42,8 @@ function toAppointmentView(dto: AppointmentDto): Appointment {
     endTime: dto.endTime,
     source: dto.source,
     reason: dto.reason,
-    status: dto.status,
+    status: dto.queueTicketId && (dto.status === 'PENDING' || dto.status === 'CONFIRMED')
+      ? 'CHECKED_IN' : dto.status,
     queueTicketId: dto.queueTicketId,
   };
 }
@@ -98,7 +100,11 @@ export const appointmentsApi = {
     const search = new URLSearchParams();
     applyPageParams(search, params);
     if (params?.status) search.set('status', params.status);
-    if (params?.date) search.set('date', params.date);
+    if (params?.date) {
+      const { from, to } = ictDayRange(params.date);
+      search.set('from', from);
+      search.set('to', to);
+    }
     if (params?.patientId) search.set('patientId', params.patientId);
     if (params?.branchId) search.set('branchId', params.branchId);
     if (params?.from) search.set('from', params.from);

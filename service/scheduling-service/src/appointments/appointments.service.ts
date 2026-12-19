@@ -200,6 +200,7 @@ export class AppointmentsService {
           appointmentId,
           patientId: cancelled.patient_id,
           doctorId: cancelled.doctor_id,
+          branchId: cancelled.branch_id,
           startsAt: cancelled.scheduled_at.toISOString(),
           cancelledAt: cancelled.cancelled_at!.toISOString(),
           cancelledByUserId: principal.userId,

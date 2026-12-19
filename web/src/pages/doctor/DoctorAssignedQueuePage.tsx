@@ -145,6 +145,17 @@ export function DoctorAssignedQueuePage(): JSX.Element {
     mutationFn: async (ticket: QueueTicket) => {
       if (ticket.status !== 'IN_PROGRESS') {
         await queueApi.startQueueTicket(ticket.queueTicketId);
+      } else {
+        // Reopen the exact visit. Only retry creation if the initial start was interrupted.
+        for (let page = 1; ; page++) {
+          const visits = await clinicalApi.listEncounters({
+            doctorId: ticket.doctorId ?? doctorId ?? undefined,
+            patientId: ticket.patientId, page, pageSize: 50,
+          });
+          const existing = visits.items.find((visit) => visit.queueTicketId === ticket.queueTicketId);
+          if (existing) return existing;
+          if (!visits.items.length || page * (visits.pageSize || 50) >= visits.total) break;
+        }
       }
       return clinicalApi.createEncounter(
         {
@@ -163,6 +174,7 @@ export function DoctorAssignedQueuePage(): JSX.Element {
     onSuccess: (created) => {
       setActionError(null);
       invalidateSnapshot();
+      void queryClient.invalidateQueries({ queryKey: ['clinical', 'encounters', 'assigned'] });
       navigate(`/doctor/encounters/${created.id}`);
     },
     onError: (error: unknown) => {
@@ -473,8 +485,7 @@ export function DoctorAssignedQueuePage(): JSX.Element {
               </table>
             </div>
             <div className="dqb__note" data-testid="queue-algorithm-spec">
-              Thứ tự hàng đợi do Scheduling quyết định (priority_score DESC, checked_in_at ASC,
-              ticket_number ASC); giao diện không tự tính ưu tiên.
+              Hệ thống xếp lượt theo mức ưu tiên, thời điểm tiếp nhận và số phiếu.
             </div>
           </section>
         </div>

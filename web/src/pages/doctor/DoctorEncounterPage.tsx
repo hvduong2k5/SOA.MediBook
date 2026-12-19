@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useBlocker, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useEncounterSelection } from './useEncounterSelection';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useBlocker, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { clinicalApi } from '@/api/endpoints/clinical';
@@ -124,6 +125,13 @@ function formatTimeNow(): string {
 }
 
 export function DoctorEncounterPage() {
+  const selection = useEncounterSelection();
+  return <DoctorEncounterForm key={selection.activeEncounterId} {...selection} />;
+}
+
+function DoctorEncounterForm({
+  activeEncounterId, assignedEncounters, encountersQuery,
+}: ReturnType<typeof useEncounterSelection>) {
   usePageMeta(
     'Workspace lần khám',
     'Bác sĩ ghi nhận triệu chứng, khám lâm sàng, chẩn đoán và ghi chú trong lần khám được phân công.',
@@ -132,8 +140,6 @@ export function DoctorEncounterPage() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const { encounterId: paramEncounterId } = useParams<{ encounterId?: string }>();
-  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
@@ -180,26 +186,6 @@ export function DoctorEncounterPage() {
   const [noteType, setNoteType] = useState<'CLINICAL' | 'PROGRESS' | 'COUNSELING'>('CLINICAL');
   const [noteContent, setNoteContent] = useState('');
 
-  // List assigned encounters for selector
-  const encountersQuery = useQuery({
-    queryKey: ['clinical', 'encounters', 'assigned', user?.doctorId],
-    queryFn: () => clinicalApi.listEncounters({ doctorId: user?.doctorId ?? undefined, pageSize: 20 }),
-    enabled: Boolean(user),
-  });
-
-  const assignedEncounters = useMemo(
-    () => encountersQuery.data?.items ?? [],
-    [encountersQuery.data?.items],
-  );
-
-  const activeEncounterId =
-    paramEncounterId ??
-    searchParams.get('encounterId') ??
-    assignedEncounters.find((e) => e.status === 'IN_PROGRESS')?.id ??
-    assignedEncounters.find((e) => e.status === 'COMPLETED')?.id ??
-    assignedEncounters[0]?.id ??
-    '';
-
   const encounterQuery = useQuery({
     queryKey: ['clinical', 'encounter', activeEncounterId],
     queryFn: () => clinicalApi.getEncounter(activeEncounterId),
@@ -239,14 +225,12 @@ export function DoctorEncounterPage() {
   });
 
   useEffect(() => {
-    // Hydrate the summary form once per encounter. Refetching after a save
-    // must not clobber what the doctor just typed (on the real API the
-    // encounter DTO has no summary text — it lives in the CLINICAL note).
+    // Hydrate once per encounter so a refetch will not overwrite pending edits.
     if (encounter && hydratedEncounterRef.current !== encounter.id) {
       hydratedEncounterRef.current = encounter.id;
       setChiefComplaint(encounter.chiefComplaint ?? '');
       setSummaryText(encounter.summary ?? '');
-      setSummaryNoteId(null);
+      setSummaryNoteId(encounter.summaryNoteId ?? null);
       setIsDirty(false);
     }
   }, [encounter]);
@@ -265,7 +249,7 @@ export function DoctorEncounterPage() {
   // Warn on in-app route navigation with unsaved changes
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
-      isDirty && currentLocation.pathname !== nextLocation.pathname,
+      isDirty && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search),
   );
 
   const markDirty = () => {
@@ -296,25 +280,23 @@ export function DoctorEncounterPage() {
     mutationFn: async () => {
       const complaint = chiefComplaint.trim();
       const summary = summaryText.trim();
-      // UpdateEncounterDto (contract PatchMedicalEncountersRequest) accepts
-      // only chiefComplaint/status/expectedVersion/reason — sending `summary`
-      // fails forbidNonWhitelisted with 422. Persist the clinical summary as
-      // a CLINICAL note instead: the complete-encounter guard accepts a
-      // chief complaint OR >= 1 clinical note, so the publish checklist's
-      // "summary" item passes either way.
+      if (!summary && summaryNoteId) {
+        throw new Error('Không thể lưu bản tóm tắt đã xóa trống.');
+      }
+      // Only SUMMARY notes are eligible for the patient-facing summary.
       if (complaint) {
         await clinicalApi.updateEncounter(activeEncounterId, { chiefComplaint: complaint });
       }
       if (summary) {
         if (summaryNoteId) {
           await clinicalApi.updateEncounterNote(activeEncounterId, summaryNoteId, {
-            noteType: 'CLINICAL',
+            noteType: 'SUMMARY',
             content: summary,
           });
         } else {
           const created = await clinicalApi.createEncounterNote(
             activeEncounterId,
-            { noteType: 'CLINICAL', content: summary },
+            { noteType: 'SUMMARY', content: summary },
             generateUuid(),
           );
           if (created?.noteId) setSummaryNoteId(created.noteId);
@@ -323,13 +305,14 @@ export function DoctorEncounterPage() {
     },
     onSuccess: () => {
       markSaved();
+      void queryClient.invalidateQueries({ queryKey: ['clinical', 'encounter-summary', activeEncounterId] });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'encounter', activeEncounterId] });
       void queryClient.invalidateQueries({
         queryKey: ['clinical', 'encounter-notes', activeEncounterId],
       });
     },
     onError: (err) => {
-      setFormError(err instanceof ApiError ? err.message : 'Không thể lưu tóm tắt lần khám.');
+      setFormError(err instanceof Error ? err.message : 'Không thể lưu tóm tắt lần khám.');
     },
   });
 
@@ -480,49 +463,39 @@ export function DoctorEncounterPage() {
     submitSummary();
   };
 
-  // Footer "Lưu nháp": persist the encounter-level draft (chief complaint + summary).
-  const handleSaveDraft = () => {
-    submitSummary();
-  };
-
-  // Footer "Lưu thông tin khám": save every section that currently has content,
-  // in order, reusing the same per-section mutations/validation as the forms.
+  // Both footer actions persist all populated sections without publishing.
   const handleSaveAll = async () => {
+    // Validate partially filled sections before the first request marks anything saved.
+    if ((editingSymptomId || symptomDuration.trim() || symptomDesc.trim()) && !symptomName.trim()) {
+      setFormError('Tên triệu chứng là bắt buộc.');
+      return;
+    }
+    const hasFinding = editingFindingId || [findingArea, findingSummary, vitalPulse, vitalBloodPressure,
+      vitalTemperature, vitalSpo2, vitalRemainder].some((field) => field.trim());
+    if (hasFinding && (!findingArea.trim() || !findingSummary.trim())) {
+      setFormError('Vùng khám và kết quả khám lâm sàng là bắt buộc.');
+      return;
+    }
+    if ((editingDiagnosisId || diagnosisCode.trim() || diagnosisNotes.trim()) && !diagnosisName.trim()) {
+      setFormError('Tên chẩn đoán là bắt buộc.');
+      return;
+    }
+    if (editingNoteId && !noteContent.trim()) {
+      setFormError('Nội dung ghi chú không được để trống.');
+      return;
+    }
     setFormError(null);
     try {
       if (chiefComplaint.trim() || summaryText.trim()) {
         await updateSummaryMutation.mutateAsync();
       }
-      if (editingSymptomId || symptomName.trim()) {
-        if (!symptomName.trim()) {
-          setFormError('Tên triệu chứng là bắt buộc.');
-          return;
-        }
-        await saveSymptomMutation.mutateAsync();
-      }
-      if (editingFindingId || findingArea.trim() || findingSummary.trim()) {
-        if (!findingArea.trim() || !findingSummary.trim()) {
-          setFormError('Vùng khám và kết quả khám lâm sàng là bắt buộc.');
-          return;
-        }
-        await saveFindingMutation.mutateAsync();
-      }
-      if (editingDiagnosisId || diagnosisName.trim()) {
-        if (!diagnosisName.trim()) {
-          setFormError('Tên chẩn đoán là bắt buộc.');
-          return;
-        }
-        await saveDiagnosisMutation.mutateAsync();
-      }
-      if (editingNoteId || noteContent.trim()) {
-        if (!noteContent.trim()) {
-          setFormError('Nội dung ghi chú không được để trống.');
-          return;
-        }
-        await saveNoteMutation.mutateAsync();
-      }
+      if (symptomName.trim()) await saveSymptomMutation.mutateAsync();
+      if (hasFinding) await saveFindingMutation.mutateAsync();
+      if (diagnosisName.trim()) await saveDiagnosisMutation.mutateAsync();
+      if (noteContent.trim()) await saveNoteMutation.mutateAsync();
     } catch {
-      // Each mutation's onError already surfaces its message via formError.
+      setIsDirty(true);
+      setSaveLabel('Chưa lưu hết thay đổi');
     }
   };
 
@@ -622,6 +595,7 @@ export function DoctorEncounterPage() {
 
   const editNote = (item: EncounterNote) => {
     setEditingNoteId(item.noteId);
+    if (item.noteType === 'SUMMARY') return;
     setNoteType(item.noteType);
     setNoteContent(item.content);
     markDirty();
@@ -632,9 +606,10 @@ export function DoctorEncounterPage() {
     navigate('/login');
   };
 
-  const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
+  const navItems = user ? getNavItemsForRole(user, location.pathname, activeEncounterId) : [];
   const showAllSections = activeFilter === 'all';
   const isSectionVisible = (tab: WorkspaceTab) => showAllSections || activeFilter === tab;
+  const regularNotes = (notesQuery.data ?? []).filter((note) => note.noteType !== 'SUMMARY');
   const isAnySavePending =
     updateSummaryMutation.isPending ||
     saveSymptomMutation.isPending ||
@@ -676,7 +651,7 @@ export function DoctorEncounterPage() {
                 }}
                 options={assignedEncounters.map((enc) => ({
                   value: enc.id,
-                  label: `${enc.encounterCode ?? enc.id.slice(0, 8)} • ${enc.patientName ?? 'Bệnh nhân'} (${enc.status})`,
+                  label: `${enc.encounterCode ?? enc.id.slice(0, 8)} • ${enc.patientName ?? enc.patientId.slice(0, 8)} (${enc.status})`,
                 }))}
               />
             </div>
@@ -1202,10 +1177,10 @@ export function DoctorEncounterPage() {
                         hasListError={notesQuery.isError}
                         listErrorText="Không thể tải danh sách ghi chú."
                         onListRetry={() => void notesQuery.refetch()}
-                        isListEmpty={(notesQuery.data ?? []).length === 0}
+                        isListEmpty={regularNotes.length === 0}
                         emptyText="Chưa có ghi chú nào."
                         listLabel="Danh sách ghi chú"
-                        listChildren={(notesQuery.data ?? []).map((item) => (
+                        listChildren={regularNotes.map((item) => (
                           <div key={item.noteId} className="reception-availability-card">
                             <div className="reception-availability-card__top">
                               <strong>{item.noteType}</strong>
@@ -1285,7 +1260,7 @@ export function DoctorEncounterPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={handleSaveDraft}
+                  onClick={() => void handleSaveAll()}
                   disabled={isAnySavePending}
                 >
                   Lưu nháp

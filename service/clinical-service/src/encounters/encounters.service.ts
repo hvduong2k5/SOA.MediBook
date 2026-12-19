@@ -332,7 +332,17 @@ export class EncountersService {
       metadata: { status: row.status },
     });
 
-    return this.toDto(row);
+    const summary = await this.db.query<{ content: string; note_id: string }>(
+      `SELECT content, note_id FROM clinical_notes
+       WHERE encounter_id = $1 AND note_type = 'SUMMARY'
+       ORDER BY updated_at DESC, note_id DESC LIMIT 1`,
+      [encounterId],
+    );
+    return {
+      ...this.toDto(row),
+      summary: summary.rows[0]?.content,
+      summaryNoteId: summary.rows[0]?.note_id,
+    };
   }
 
   async updateEncounter(
@@ -495,7 +505,10 @@ export class EncountersService {
       await client.query(
         `INSERT INTO medical_record_versions (
           encounter_id, version_number, snapshot, version_reason, created_by_user_id
-        ) VALUES ($1, $2, $3::jsonb, $4, $5)`,
+        ) VALUES ($1, $2, $3::jsonb || jsonb_strip_nulls(jsonb_build_object(
+          'summary', (SELECT content FROM clinical_notes WHERE encounter_id = $1 AND note_type = 'SUMMARY'
+                      ORDER BY updated_at DESC, note_id DESC LIMIT 1)
+        )), $4, $5)`,
         [
           encounterId,
           nextVersion,

@@ -175,3 +175,7 @@ Quá 15 phút: đánh dấu appointment `EXPIRED` và ghi lịch sử `NO_SHOW`.
 | `clinical_db` | `migrations/outbox/005_clinical_outbox.sql` | `clinical.*` |
 
 Mỗi migration tạo `outbox_events` với lease claim; app phải commit business data + outbox row cùng transaction. Publisher chỉ set `published_at` sau RabbitMQ publisher confirm. Crash sau confirm có thể tạo duplicate; consumer dedupe theo `eventId`.
+
+### Cập nhật quầy sau khi hủy lịch
+
+`scheduling.appointment.cancelled.v1` mang thêm `data.branchId` từ lịch bị hủy để Reminder định tuyến `appointment.updated` cho nhân viên đúng chi nhánh. Trường này tùy chọn để vẫn nhận được sự kiện cũ.

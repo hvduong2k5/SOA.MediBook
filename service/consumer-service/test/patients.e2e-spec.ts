@@ -136,7 +136,7 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
     const recepToken = signToken({
       sub: receptionistUserId,
       roles: ['RECEPTIONIST'],
-      permissions: ['patient.create', 'patient.read.all'],
+      permissions: ['patient.create', 'patient.read.all', 'patient.contact.manage.all', 'patient.address.manage.all'],
     });
 
     // 400 missing Idempotency-Key
@@ -162,6 +162,9 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
       lastName: 'Phạm',
       gender: 'MALE',
       note: 'Walk-in E2E test',
+      phone: '0900000189',
+      address: '12 Đường Kiểm Thử',
+      dateOfBirth: '1996-08-12',
     };
     const idemKey = `idem-create-${Date.now()}`;
     const createRes = await request(app.getHttpServer())
@@ -182,6 +185,18 @@ describe('Consumer Service - Patients Profile API (#12) E2E', () => {
       .send(payload);
     expect(retryRes.status).toBe(201);
     expect(retryRes.body.data.patientId).toBe(createRes.body.data.patientId);
+
+    expect(retryRes.body.data.dateOfBirth).toBe('1996-08-12');
+    const contacts = await db.query(
+      'SELECT contact_value FROM patient_contacts WHERE patient_id = $1 AND is_primary',
+      [createRes.body.data.patientId],
+    );
+    const addresses = await db.query(
+      'SELECT address_line FROM patient_addresses WHERE patient_id = $1 AND is_primary',
+      [createRes.body.data.patientId],
+    );
+    expect(contacts.rows).toEqual([{ contact_value: payload.phone }]);
+    expect(addresses.rows).toEqual([{ address_line: payload.address }]);
 
     // Reuse same key with different payload -> 409
     const conflictRes = await request(app.getHttpServer())

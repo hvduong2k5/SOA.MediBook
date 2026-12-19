@@ -251,7 +251,7 @@ describe('ReceptionBookingPage (#64)', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(demoPatient.fullName)).toBeInTheDocument();
-    expect(within(dialog).getByText(/createSlotReservation/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Kiểm tra thông tin bệnh nhân và giờ khám/)).toBeInTheDocument();
     const confirmButton = within(dialog).getByRole('button', { name: 'Xác nhận lịch' });
     expect(confirmButton).toBeEnabled();
     await user.dblClick(confirmButton);

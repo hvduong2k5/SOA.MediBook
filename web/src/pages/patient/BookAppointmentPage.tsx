@@ -320,7 +320,7 @@ export function BookAppointmentPage() {
       {bookedAppointment ? (
         <section className="patient-panel" aria-label="Đặt lịch thành công">
           <Alert tone="success">
-            Đặt lịch thành công! Mã lịch hẹn: <strong>{bookedAppointment.id}</strong>
+            Đặt lịch thành công! Mã lịch hẹn: <strong>{bookedAppointment.appointmentCode ?? bookedAppointment.id}</strong>
           </Alert>
           <div className="wizard-summary">
             <div className="wizard-summary__row">
@@ -366,7 +366,7 @@ export function BookAppointmentPage() {
                       : '';
                 return (
                   <Fragment key={s.num}>
-                    <li className={`wizard-stepper-item ${stateClass}`.trim()}>
+                    <li aria-current={step === s.num ? 'step' : undefined} className={`wizard-stepper-item ${stateClass}`.trim()}>
                       <span className="wizard-stepper-circle">{s.num}</span>
                       <span>{s.label}</span>
                     </li>
@@ -570,7 +570,7 @@ export function BookAppointmentPage() {
                   </div>
 
                   <p className="patient-list-item__meta">
-                    Kiểm tra lại thông tin ở mục Tóm tắt đặt lịch bên phải trước khi xác nhận.
+                    Kiểm tra lại thông tin ở mục Tóm tắt đặt lịch trước khi xác nhận.
                   </p>
 
                   <FormField id="booking-reason" label="Lý do khám / Triệu chứng (tùy chọn)">
@@ -691,7 +691,7 @@ export function BookAppointmentPage() {
 
               {step >= 3 && (
                 <p className="booking-security-note">
-                  <span aria-hidden="true">🛡</span> Yêu cầu gửi kèm Idempotency-Key an toàn
+                  <span aria-hidden="true">🛡</span> Hệ thống sẽ tránh tạo lịch trùng khi bạn nhấn nhiều lần.
                 </p>
               )}
             </aside>

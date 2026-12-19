@@ -94,3 +94,7 @@ Xem contract tag `Clinical` và ma trận mục 9.
 - [ ] Thiết kế audit pipeline.
 - [ ] Xác định feature mới thuộc mức MUST / SHOULD / OUT theo demo-scope.md.
 - [ ] Triển khai outbox migration `clinical_outbox.sql` và publisher confirm logic.
+
+## Đồng bộ giao diện và API
+
+Chi tiết lượt khám trả `summary` và `summaryNoteId` từ ghi chú `SUMMARY` mới nhất. Các loại ghi chú khác không thay thế tóm tắt. Bản công bố lưu nội dung tóm tắt tại thời điểm ký. Tạo lịch tái khám cần `reminderAt` kèm múi giờ. Giao diện đề xuất 08 giờ ngày tái khám theo giờ Việt Nam và cho phép đổi giờ trước khi tạo. API đính kèm chỉ nhận thông tin của tệp đã có trong kho, gồm `fileName`, `objectStorageKey`, `contentType` và `fileSizeBytes`.

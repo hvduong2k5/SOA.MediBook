@@ -820,7 +820,8 @@ export class PrescriptionsService {
   private toFollowUpDto(r: Record<string, unknown>) {
     const recDate =
       r.recommended_date instanceof Date
-        ? r.recommended_date.toISOString().slice(0, 10)
+        ? [r.recommended_date.getFullYear(), r.recommended_date.getMonth() + 1, r.recommended_date.getDate()]
+            .map((part) => String(part).padStart(2, '0')).join('-')
         : r.recommended_date
           ? String(r.recommended_date).slice(0, 10)
           : null;

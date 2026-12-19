@@ -124,11 +124,12 @@ describe('ReceptionCheckInPage (#65) — tra cứu & xác minh', () => {
     expect(within(panel).getByText('Đúng bệnh nhân')).toBeInTheDocument();
     expect(within(panel).getByText('Đúng lịch hẹn')).toBeInTheDocument();
     expect(within(panel).getByText('Đúng cơ sở')).toBeInTheDocument();
-    expect(within(panel).getByText('Sẵn sàng check-in')).toBeInTheDocument();
+    expect(within(panel).queryByText('Sẵn sàng check-in')).not.toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeDisabled();
 
     await user.click(screen.getByLabelText(/Đã đối chiếu CCCD\/BHYT/));
     await user.click(screen.getByLabelText(/Đúng lịch hẹn và cơ sở khám/));
+    expect(within(panel).getByText('Sẵn sàng check-in')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeEnabled();
   });
 
@@ -280,7 +281,7 @@ describe('ReceptionCheckInPage (#65) — grace, trễ & không đến', () => {
     expect(within(panel).getByRole('button', { name: 'Xác nhận thao tác' })).toBeDisabled();
     expect(within(panel).getByRole('link', { name: 'Tiếp nhận walk-in' })).toHaveAttribute(
       'href',
-      '/reception/queue',
+      '/reception/walk-in',
     );
   });
 

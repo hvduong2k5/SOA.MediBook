@@ -1,5 +1,6 @@
+import { useEncounterSelection } from './useEncounterSelection';
 import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import { clinicalApi } from '@/api/endpoints/clinical';
@@ -55,6 +56,13 @@ function formatDateOnlyVi(iso?: string): string {
 }
 
 export function DoctorDiagnosticsPage() {
+  const selection = useEncounterSelection();
+  return <DoctorDiagnosticsForm key={selection.activeEncounterId} {...selection} />;
+}
+
+function DoctorDiagnosticsForm({
+  activeEncounterId, assignedEncounters, encountersQuery,
+}: ReturnType<typeof useEncounterSelection>) {
   usePageMeta(
     'Chỉ định & kết quả xét nghiệm',
     'Bác sĩ chỉ định xét nghiệm từ danh mục, nhập và xác minh kết quả xét nghiệm.',
@@ -63,8 +71,6 @@ export function DoctorDiagnosticsPage() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const { encounterId: paramEncounterId } = useParams<{ encounterId?: string }>();
-  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { status: realtimeStatus, lastSyncAt } = useRealtime();
 
@@ -78,7 +84,8 @@ export function DoctorDiagnosticsPage() {
   const [resultReferenceRange, setResultReferenceRange] = useState('');
   const [resultFlag, setResultFlag] = useState<ResultFlag | ''>('');
   const [resultSummary, setResultSummary] = useState('');
-  const [newFileName, setNewFileName] = useState('');
+  const [storedFile, setStoredFile] = useState<File | null>(null);
+  const [objectStorageKey, setObjectStorageKey] = useState('');
   const [verifyOpen, setVerifyOpen] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ tone: 'success' | 'danger'; text: string } | null>(
@@ -86,25 +93,6 @@ export function DoctorDiagnosticsPage() {
   );
 
   // Load assigned encounters to resolve active encounter
-  const encountersQuery = useQuery({
-    queryKey: ['clinical', 'encounters', 'assigned', user?.doctorId],
-    queryFn: () =>
-      clinicalApi.listEncounters({ doctorId: user?.doctorId ?? undefined, pageSize: 20 }),
-    enabled: Boolean(user),
-  });
-
-  const assignedEncounters = useMemo(
-    () => encountersQuery.data?.items ?? [],
-    [encountersQuery.data?.items],
-  );
-
-  const activeEncounterId =
-    paramEncounterId ??
-    searchParams.get('encounterId') ??
-    assignedEncounters.find((e) => e.status === 'IN_PROGRESS')?.id ??
-    assignedEncounters[0]?.id ??
-    '';
-
   const encounterQuery = useQuery({
     queryKey: ['clinical', 'encounter', activeEncounterId],
     queryFn: () => clinicalApi.getEncounter(activeEncounterId),
@@ -194,6 +182,11 @@ export function DoctorDiagnosticsPage() {
     }
   }, [activeResult, selectedItem]);
 
+  useEffect(() => {
+    setObjectStorageKey('');
+    setStoredFile(null);
+  }, [activeResult?.testResultId]);
+
   const isVerified = Boolean(
     activeResult?.verifiedAt || activeResult?.resultStatus === 'FINAL',
   );
@@ -208,13 +201,14 @@ export function DoctorDiagnosticsPage() {
           generateUuid(),
         );
         targetOrderId = order.testOrderId;
-        setSelectedOrderId(targetOrderId);
+
       }
       const createdItem = await clinicalApi.createTestOrderItem(
         targetOrderId,
         { testCatalogId: cat.testCatalogId },
         generateUuid(),
       );
+      setSelectedOrderId(targetOrderId);
       return createdItem;
     },
     onSuccess: (createdItem) => {
@@ -224,6 +218,8 @@ export function DoctorDiagnosticsPage() {
         text: `Đã thêm chỉ định ${createdItem.testNameSnapshot} (${createdItem.testCodeSnapshot ?? ''}).`,
       });
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'test-orders', activeEncounterId] });
+      queryClient.setQueryData<TestOrderItem[]>(['clinical', 'test-order-items', createdItem.testOrderId],
+        (previous = []) => [...previous.filter((item) => item.testOrderItemId !== createdItem.testOrderItemId), createdItem]);
       void queryClient.invalidateQueries({ queryKey: ['clinical', 'test-order-items'] });
     },
     onError: (err) => {
@@ -299,14 +295,16 @@ export function DoctorDiagnosticsPage() {
       clinicalApi.createDiagnosticFile(
         activeResult!.testResultId,
         {
-          fileName: newFileName.trim(),
-          contentType: 'application/pdf',
-          sizeBytes: 102400,
+          fileName: storedFile!.name,
+          objectStorageKey: objectStorageKey.trim(),
+          contentType: storedFile!.type || 'application/dicom',
+          fileSizeBytes: storedFile!.size,
         },
         generateUuid(),
       ),
     onSuccess: () => {
-      setNewFileName('');
+      setObjectStorageKey('');
+      setStoredFile(null);
       setFeedback({ tone: 'success', text: 'Đã đính kèm tệp kết quả.' });
       void queryClient.invalidateQueries({
         queryKey: ['clinical', 'diagnostic-files', activeResult?.testResultId],
@@ -335,8 +333,14 @@ export function DoctorDiagnosticsPage() {
 
   const handleAttachFile = () => {
     if (!activeResult) return;
-    if (!newFileName.trim()) {
-      setFeedback({ tone: 'danger', text: 'Vui lòng nhập tên tệp đính kèm.' });
+    if (!storedFile || !objectStorageKey.trim()) {
+      setFeedback({ tone: 'danger', text: 'Chọn tệp đối chiếu và nhập khóa lưu trữ.' });
+      return;
+    }
+    if (storedFile.size < 1 || storedFile.size > 10 * 1024 * 1024 ||
+        !(['application/pdf', 'image/png', 'image/jpeg', 'application/dicom'].includes(storedFile.type) ||
+          (!storedFile.type && /\.dcm$/i.test(storedFile.name)))) {
+      setFeedback({ tone: 'danger', text: 'Chỉ nhận PDF, PNG, JPEG hoặc DICOM, tối đa 10 MB và không rỗng.' });
       return;
     }
     attachFileMutation.mutate();
@@ -360,11 +364,7 @@ export function DoctorDiagnosticsPage() {
     setVerifyOpen(false);
     setVerifyError(null);
     setFeedback(null);
-    if (paramEncounterId) {
-      navigate(`/doctor/encounters/${nextEncounterId}/diagnostics`);
-    } else {
-      navigate(`/doctor/diagnostics?encounterId=${encodeURIComponent(nextEncounterId)}`);
-    }
+    navigate(`/doctor/encounters/${nextEncounterId}/diagnostics`);
   };
 
   const handleOrderRowKeyDown = (e: KeyboardEvent<HTMLTableRowElement>, itemId: string) => {
@@ -379,7 +379,7 @@ export function DoctorDiagnosticsPage() {
     navigate('/login');
   };
 
-  const navItems = user ? getNavItemsForRole(user, location.pathname) : [];
+  const navItems = user ? getNavItemsForRole(user, location.pathname, activeEncounterId) : [];
   const encounter = encounterQuery.data;
 
   const encounterOptions = assignedEncounters.map((enc) => ({
@@ -503,8 +503,8 @@ export function DoctorDiagnosticsPage() {
                     <div>
                       <strong>{cat.testName}</strong>
                       <div className="diag__meta">
-                        {cat.testCode} • {cat.category} • {cat.estimatedMinutes ?? 30} phút •{' '}
-                        {cat.priceAmount.toLocaleString('vi-VN')} đ
+                        {cat.testCode} • {cat.category} • {cat.estimatedMinutes ? `${cat.estimatedMinutes} phút` : 'Chưa có thời gian dự kiến'} •{' '}
+                        {cat.priceAmount == null ? 'Chưa có giá' : `${cat.priceAmount.toLocaleString('vi-VN')} đ`}
                       </div>
                     </div>
                     <Button
@@ -690,6 +690,18 @@ export function DoctorDiagnosticsPage() {
                     </Alert>
                   )}
 
+                  {activeResult && !isVerified && (
+                    <FormField id="diag-file" label="Tệp đối chiếu"
+                      hint="Chỉ liên kết tệp đã có trên kho. Chọn bản sao để lấy tên, loại và dung lượng. Nội dung tệp không được tải lên.">
+                      <Input type="file" id="diag-file" accept=".pdf,.png,.jpg,.jpeg,.dcm"
+                        key={activeResult.testResultId}
+                        onChange={(e) => {
+                          setStoredFile(e.target.files?.[0] ?? null);
+                          e.target.value = '';
+                        }} />
+                      {storedFile && <span>{storedFile.name} · {storedFile.size} byte</span>}
+                    </FormField>
+                  )}
                   <AttachmentField
                     title="Tệp đính kèm"
                     items={(filesQuery.data ?? []).map((file) => ({
@@ -699,11 +711,12 @@ export function DoctorDiagnosticsPage() {
                     }))}
                     emptyText="Chưa có tệp đính kèm."
                     isLoading={filesQuery.isLoading}
-                    fileName={newFileName}
-                    onFileNameChange={setNewFileName}
+                    fileName={objectStorageKey}
+                    onFileNameChange={setObjectStorageKey}
                     onAttach={handleAttachFile}
-                    attachLabel="Tải lên"
-                    fileNamePlaceholder="Nhập tên tệp đính kèm"
+                    attachLabel="Liên kết tệp"
+                    fileNameLabel="Khóa lưu trữ"
+                    fileNamePlaceholder="Nhập khóa tệp trên kho lưu trữ"
                     disabled={isVerified || !activeResult || attachFileMutation.isPending}
                     showAttachControls={!isVerified}
                     hint={
@@ -714,8 +727,7 @@ export function DoctorDiagnosticsPage() {
                   />
 
                   <Alert tone="info">
-                    Không tự tạo LIS integration — kết quả do nhân sự được cấp quyền nhập thủ công
-                    trên hệ thống này; chỉ đồng bộ qua LIS khi được cấu hình chính thức.
+                    Kiểm tra thông tin xét nghiệm trước khi xác minh kết quả.
                   </Alert>
 
                   <div className="diag__footer">

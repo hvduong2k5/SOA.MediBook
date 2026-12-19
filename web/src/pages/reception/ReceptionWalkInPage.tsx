@@ -848,11 +848,11 @@ export function ReceptionWalkInPage() {
               <div className="appointments-detail-meta">
                 <div className="reception-kv">
                   <span>Bác sĩ</span>
-                  <strong>{activeTicket.doctorName ?? '—'}</strong>
+                  <strong>{activeTicket.doctorName ?? doctors.find((doctor) => doctor.id === activeTicket.doctorId)?.fullName ?? '—'}</strong>
                 </div>
                 <div className="reception-kv">
                   <span>Phòng khám</span>
-                  <strong>{activeTicket.roomName ?? '—'}</strong>
+                  <strong>{activeTicket.roomName ?? roomNameById.get(activeTicket.roomId ?? '') ?? '—'}</strong>
                 </div>
                 <div className="reception-kv">
                   <span>Vị trí hàng đợi</span>
@@ -924,7 +924,7 @@ export function ReceptionWalkInPage() {
                     </td>
                     <td>{ticket.priorityScore ?? 100}</td>
                     <td>
-                      {ticket.doctorName ?? '—'} · {ticket.roomName ?? '—'}
+                      {ticket.doctorName ?? doctors.find((doctor) => doctor.id === ticket.doctorId)?.fullName ?? '—'} · {ticket.roomName ?? roomNameById.get(ticket.roomId ?? '') ?? '—'}
                     </td>
                     <td>
                       <StatusBadge label={ticket.status} tone="warning" />

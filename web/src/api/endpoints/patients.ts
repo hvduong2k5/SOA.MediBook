@@ -163,6 +163,8 @@ export const patientsApi = {
     const nameParts = splitVietnameseName(payload.fullName);
     const body = {
       ...nameParts,
+      ...(payload.phone?.trim() ? { phone: payload.phone.trim() } : {}),
+      ...(payload.address?.trim() ? { address: payload.address.trim() } : {}),
       ...(payload.userId ? { userId: payload.userId } : {}),
       ...(payload.dateOfBirth ? { dateOfBirth: payload.dateOfBirth } : {}),
       ...(payload.gender ? { gender: payload.gender } : {}),
@@ -170,34 +172,7 @@ export const patientsApi = {
     const res = await apiClient.post<DataEnvelope<ContractPatientDto>>('/api/v1/patients', body, {
       idempotencyKey,
     });
-    const created = toPatientView(res.data);
-
-    if (created.id && payload.phone?.trim()) {
-      try {
-        await patientsApi.createContact(created.id, {
-          type: 'PHONE',
-          value: payload.phone.trim(),
-          isPrimary: true,
-        });
-        created.phone = payload.phone.trim();
-      } catch {
-        // Keep created patient response even if follow-up contact creation fails
-      }
-    }
-    if (created.id && payload.address?.trim()) {
-      try {
-        await patientsApi.createAddress(created.id, {
-          line1: payload.address.trim(),
-          city: 'TP. Hồ Chí Minh',
-          isPrimary: true,
-        });
-        created.address = payload.address.trim();
-      } catch {
-        // Keep created patient response even if follow-up address creation fails
-      }
-    }
-
-    return { ...res, data: created };
+    return { ...res, data: toPatientView(res.data) };
   },
 
   async getMe(): Promise<DataEnvelope<PatientProfile>> {

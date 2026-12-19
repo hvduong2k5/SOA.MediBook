@@ -285,6 +285,11 @@ describe('Clinical Service - Encounters & Notes/Symptoms/Findings/Diagnoses (#37
       .set('Authorization', `Bearer ${docToken}`)
       .send({ noteType: 'PROGRESS', content: 'Khám ban đầu ổn định' });
     expect(noteRes.status).toBe(201);
+    const summaryRes = await request(app.getHttpServer())
+      .post(`/api/v1/clinical/encounters/${encId}/notes`)
+      .set('Authorization', `Bearer ${docToken}`)
+      .send({ noteType: 'SUMMARY', content: 'Tóm tắt dành cho bệnh nhân' });
+    expect(summaryRes.status).toBe(201);
 
     const symRes = await request(app.getHttpServer())
       .post(`/api/v1/clinical/encounters/${encId}/symptoms`)
@@ -331,6 +336,8 @@ describe('Clinical Service - Encounters & Notes/Symptoms/Findings/Diagnoses (#37
       .get(`/api/v1/clinical/encounters/${encId}`)
       .set('Authorization', `Bearer ${patientToken}`);
     expect(patAfterPub.status).toBe(200);
+    expect(patAfterPub.body.data.summary).toBe('Tóm tắt dành cho bệnh nhân');
+    expect(patAfterPub.body.data.summaryNoteId).toBe(summaryRes.body.data.noteId);
 
     const patMe = await request(app.getHttpServer())
       .get('/api/v1/clinical/encounters/me')
@@ -343,7 +350,7 @@ describe('Clinical Service - Encounters & Notes/Symptoms/Findings/Diagnoses (#37
         .get(`/api/v1/clinical/encounters/${encId}/${sub}`)
         .set('Authorization', `Bearer ${patientToken}`);
       expect(subRes.status).toBe(200);
-      expect(subRes.body.data.length).toBe(1);
+      expect(subRes.body.data.length).toBe(sub === 'notes' ? 2 : 1);
     }
 
     // Other patient still gets 403

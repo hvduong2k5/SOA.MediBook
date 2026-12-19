@@ -63,9 +63,8 @@ describe('AdminStatisticsPage', () => {
 
     const clinicalSection = screen.getByLabelText('Lượt khám hoàn tất theo bác sĩ');
     expect(
-      await within(clinicalSection).findByText(
-        '40000000-0000-4000-8000-000000000001',
-        {},
+      await within(clinicalSection).findByRole(
+        'cell', { name: 'BS. CKII Nguyễn Minh An' },
         { timeout: 8000 },
       ),
     ).toBeInTheDocument();

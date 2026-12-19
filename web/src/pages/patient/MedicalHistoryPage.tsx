@@ -1,3 +1,4 @@
+import { catalogApi } from '@/api/endpoints/catalog';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -82,6 +83,19 @@ export function MedicalHistoryPage() {
       <RealtimeConnectionBadge status={realtimeStatus} lastSyncAt={lastSyncAt} />
     </div>
   );
+
+  const doctors = useQuery({
+    queryKey: ['catalog', 'doctors', 'directory'],
+    queryFn: () => catalogApi.listDoctors({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+  const specialties = useQuery({
+    queryKey: ['catalog', 'specialties', 'directory'],
+    queryFn: () => catalogApi.listSpecialties({ page: 1, pageSize: 100 }),
+    enabled: Boolean(user),
+  });
+  const doctorName = (id?: string | null) => doctors.data?.items.find((d) => d.id === id)?.fullName;
+  const specialtyName = (id?: string | null) => specialties.data?.items.find((s) => s.id === id)?.name;
 
   const encountersQuery = useQuery({
     queryKey: ['encounters', 'me'],
@@ -233,10 +247,16 @@ export function MedicalHistoryPage() {
                   >
                     <div className="history-encounter-item__date">{formatDateVi(enc.visitDate)}</div>
                     <div className="history-encounter-item__dept">
-                      {enc.specialtyName ?? 'Khám chuyên khoa'}
+                      {enc.specialtyName ?? specialtyName(enc.specialtyId) ?? 'Khám chuyên khoa'}
+                    </div>
+                    <div>{enc.doctorName || doctorName(enc.doctorId)}</div>
+                    <div>
+                      {enc.startedAt && new Date(enc.startedAt).toLocaleTimeString('vi-VN', {
+                        hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh',
+                      })} · {enc.encounterCode ?? enc.id.slice(0, 8)}
                     </div>
                     <div className="history-encounter-item__badge">
-                      <StatusBadge label="PUBLISHED" tone="success" />
+                      <StatusBadge label="Đã công bố" tone="success" />
                     </div>
                   </button>
                 );
@@ -270,10 +290,10 @@ export function MedicalHistoryPage() {
                 <div>
                   <h3 className="history-detail-header__title">
                     {formatDateVi(activeEncounter.visitDate)} •{' '}
-                    {activeEncounter.specialtyName ?? 'Khám chuyên khoa'}
+                    {activeEncounter.specialtyName ?? specialtyName(activeEncounter.specialtyId) ?? 'Khám chuyên khoa'}
                   </h3>
                   <p className="history-detail-header__doctor">
-                    Bác sĩ: {activeEncounter.doctorName}
+                    Bác sĩ: {activeEncounter.doctorName || doctorName(activeEncounter.doctorId) || 'Chưa có thông tin'}
                   </p>
                 </div>
                 <StatusBadge label="ĐÃ CÔNG BỐ" tone="success" />

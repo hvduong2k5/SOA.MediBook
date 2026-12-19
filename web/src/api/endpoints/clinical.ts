@@ -70,6 +70,7 @@ interface EncounterDto {
   status: PublishedEncounter['status'];
   chiefComplaint?: string | null;
   summary?: string;
+  summaryNoteId?: string;
   diagnosis?: string;
   startedAt?: string | null;
   createdAt?: string;
@@ -88,6 +89,8 @@ function toEncounterView(dto: EncounterDto): PublishedEncounter {
     doctorId: dto.doctorId,
     doctorName: dto.doctorName ?? '',
     branchId: dto.branchId ?? undefined,
+    startedAt: startedAt ?? undefined,
+    specialtyId: dto.specialtyId ?? undefined,
     specialtyName: dto.specialtyName,
     appointmentId: dto.appointmentId ?? null,
     queueTicketId: dto.queueTicketId ?? null,
@@ -95,6 +98,7 @@ function toEncounterView(dto: EncounterDto): PublishedEncounter {
     visitDate: dto.visitDate ?? (startedAt ? startedAt.slice(0, 10) : ''),
     chiefComplaint: dto.chiefComplaint ?? undefined,
     summary: dto.summary,
+    summaryNoteId: dto.summaryNoteId,
     diagnosis: dto.diagnosis,
     status: dto.status,
     publishedAt: dto.publishedAt ?? '',
@@ -422,11 +426,11 @@ export const clinicalApi = {
     body: CreateTestOrderRequest,
     idempotencyKey = generateUuid(),
   ): Promise<TestOrder> {
-    return apiClient.post<TestOrder>(
+    return apiClient.post<unknown>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/test-orders`,
       body,
       { idempotencyKey },
-    );
+    ).then((res) => unwrapData<TestOrder>(res));
   },
 
   updateEncounterTestOrder(
@@ -434,10 +438,10 @@ export const clinicalApi = {
     testOrderId: string,
     body: UpdateTestOrderRequest,
   ): Promise<TestOrder> {
-    return apiClient.patch<TestOrder>(
+    return apiClient.patch<unknown>(
       `/api/v1/clinical/encounters/${encodeURIComponent(encounterId)}/test-orders/${encodeURIComponent(testOrderId)}`,
       body,
-    );
+    ).then((res) => unwrapData<TestOrder>(res));
   },
 
   listTestOrderItems(testOrderId: string): Promise<TestOrderItem[]> {
@@ -449,21 +453,21 @@ export const clinicalApi = {
     body: CreateTestOrderItemRequest,
     idempotencyKey = generateUuid(),
   ): Promise<TestOrderItem> {
-    return apiClient.post<TestOrderItem>(
+    return apiClient.post<unknown>(
       `/api/v1/clinical/test-orders/${encodeURIComponent(testOrderId)}/items`,
       body,
       { idempotencyKey },
-    );
+    ).then((res) => unwrapData<TestOrderItem>(res));
   },
 
   changeTestOrderItemStatus(
     itemId: string,
     body: ChangeTestOrderItemStatusRequest,
   ): Promise<TestOrderItem> {
-    return apiClient.patch<TestOrderItem>(
+    return apiClient.patch<unknown>(
       `/api/v1/clinical/test-order-items/${encodeURIComponent(itemId)}/status`,
       body,
-    );
+    ).then((res) => unwrapData<TestOrderItem>(res));
   },
 
   listTestResults(itemId: string): Promise<TestResult[]> {
@@ -475,18 +479,18 @@ export const clinicalApi = {
     body: CreateTestResultRequest,
     idempotencyKey = generateUuid(),
   ): Promise<TestResult> {
-    return apiClient.post<TestResult>(
+    return apiClient.post<unknown>(
       `/api/v1/clinical/test-order-items/${encodeURIComponent(itemId)}/results`,
       body,
       { idempotencyKey },
-    );
+    ).then((res) => unwrapData<TestResult>(res));
   },
 
   updateTestResult(resultId: string, body: UpdateTestResultRequest): Promise<TestResult> {
-    return apiClient.patch<TestResult>(
+    return apiClient.patch<unknown>(
       `/api/v1/clinical/test-results/${encodeURIComponent(resultId)}`,
       body,
-    );
+    ).then((res) => unwrapData<TestResult>(res));
   },
 
   verifyTestResult(
@@ -494,15 +498,17 @@ export const clinicalApi = {
     body: VerifyTestResultRequest,
     idempotencyKey = generateUuid(),
   ): Promise<TestResult> {
-    return apiClient.post<TestResult>(
+    return apiClient.post<unknown>(
       `/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/verify`,
       body,
       { idempotencyKey },
-    );
+    ).then((res) => unwrapData<TestResult>(res));
   },
 
   listDiagnosticFiles(resultId: string): Promise<DiagnosticFile[]> {
-    return apiClient.get<unknown>(`/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/files`).then((res) => toArray<DiagnosticFile>(res));
+    const res = apiClient.get<unknown>(`/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/files`);
+    return res.then((body) => toArray<DiagnosticFile & { diagnosticFileId?: string; fileSizeBytes?: number }>(body)
+      .map((file) => ({ ...file, fileId: file.diagnosticFileId ?? file.fileId, sizeBytes: file.fileSizeBytes ?? file.sizeBytes })));
   },
 
   createDiagnosticFile(
@@ -510,11 +516,11 @@ export const clinicalApi = {
     body: CreateDiagnosticFileRequest,
     idempotencyKey = generateUuid(),
   ): Promise<DiagnosticFile> {
-    return apiClient.post<DiagnosticFile>(
+    return apiClient.post<unknown>(
       `/api/v1/clinical/test-results/${encodeURIComponent(resultId)}/files`,
       body,
       { idempotencyKey },
-    );
+    ).then((res) => unwrapData<DiagnosticFile>(res));
   },
 
   listEncounterPrescriptions(encounterId: string): Promise<Prescription[]> {
@@ -683,12 +689,12 @@ export const clinicalApi = {
       },
       {
         key: 'summary',
-        label: 'Tóm tắt lần khám đã có',
-        description: encounter.chiefComplaint?.trim()
+        label: 'Lý do khám hoặc ghi chú chuyên môn',
+        description: encounter.summary?.trim() || (encounter.chiefComplaint?.trim()
           ? encounter.chiefComplaint.trim()
           : notes.length > 0
             ? `Đã ghi nhận ${notes.length} ghi chú chuyên môn.`
-            : 'Cần lý do khám hoặc ít nhất 1 ghi chú chuyên môn.',
+            : 'Cần lý do khám hoặc ít nhất 1 ghi chú chuyên môn.'),
         passed: hasSummaryText,
       },
       {

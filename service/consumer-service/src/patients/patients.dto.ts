@@ -27,6 +27,16 @@ export enum PatientProfileStatus {
 export class CreatePatientDto {
   @IsOptional()
   @IsString()
+  @MaxLength(32)
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  address?: string;
+
+  @IsOptional()
+  @IsString()
   @MaxLength(40)
   patientCode?: string;
 
@@ -171,6 +181,8 @@ export class PatientCountStatisticsQueryDto {
 }
 
 export interface PatientDto {
+  phone?: string;
+  address?: string;
   patientId: string;
   patientCode: string;
   userId: string | null;

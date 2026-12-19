@@ -53,7 +53,7 @@ describe('QueueTrackerPage (#60)', () => {
     expect(screen.queryByText('B099')).not.toBeInTheDocument();
   });
 
-  it('shows "Đang cập nhật" when position is null and triggers Toast + Alert on SSE queue.ticket.called without redirecting', async () => {
+  it('clears waiting estimates after call and triggers Toast + Alert on SSE queue.ticket.called without redirecting', async () => {
     let status: 'WAITING' | 'CALLED' = 'WAITING';
     let position: number | null = 2;
     let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
@@ -109,7 +109,7 @@ describe('QueueTrackerPage (#60)', () => {
     );
 
     expect(await screen.findByText('Đã gọi số A012!')).toBeInTheDocument();
-    expect(screen.getAllByText('Đang cập nhật').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Đang cập nhật')).not.toBeInTheDocument();
     // Still on queue tracker page (no auto-navigation)
     expect(screen.getByRole('heading', { name: 'Theo dõi số thứ tự' })).toBeInTheDocument();
   });

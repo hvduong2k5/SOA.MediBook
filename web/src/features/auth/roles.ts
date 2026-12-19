@@ -36,7 +36,7 @@ export function getStaffRoleLabel(user: CurrentUser): string {
   return user.roles.join(', ');
 }
 
-export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavItem[] {
+export function getNavItemsForRole(user: CurrentUser, currentPath: string, encounterId?: string): NavItem[] {
   const active = (href: string) => currentPath === href;
 
   if (user.roles.includes('ADMIN')) {
@@ -52,15 +52,16 @@ export function getNavItemsForRole(user: CurrentUser, currentPath: string): NavI
   }
 
   if (user.roles.includes('DOCTOR')) {
-    const doctorActive = (href: string) =>
-      currentPath === href || currentPath.startsWith(`${href}/`);
+    const workspace = encounterId ? '/doctor/encounters/' + encodeURIComponent(encounterId) : '/doctor/encounters';
+    const clinicalLink = (section: string) => encounterId ? workspace + '/' + section : '/doctor/' + section;
+    const doctorActive = (href: string) => currentPath === href;
     return [
       { label: 'Hàng đợi của tôi', href: '/doctor/queue', active: doctorActive('/doctor/queue') },
       { label: 'Lịch làm việc', href: '/doctor/schedules', active: doctorActive('/doctor/schedules') },
-      { label: 'Workspace khám', href: '/doctor/encounters', active: doctorActive('/doctor/encounters') },
-      { label: 'Xét nghiệm', href: '/doctor/diagnostics', active: doctorActive('/doctor/diagnostics') },
-      { label: 'Đơn thuốc', href: '/doctor/prescriptions', active: doctorActive('/doctor/prescriptions') },
-      { label: 'Công bố hồ sơ', href: '/doctor/publish', active: doctorActive('/doctor/publish') },
+      { label: 'Workspace khám', href: workspace, active: doctorActive('/doctor/encounters') || doctorActive(workspace) },
+      { label: 'Xét nghiệm', href: clinicalLink('diagnostics'), active: doctorActive('/doctor/diagnostics') || doctorActive(clinicalLink('diagnostics')) },
+      { label: 'Đơn thuốc', href: clinicalLink('prescriptions'), active: doctorActive('/doctor/prescriptions') || doctorActive(clinicalLink('prescriptions')) },
+      { label: 'Công bố hồ sơ', href: clinicalLink('publish'), active: doctorActive('/doctor/publish') || doctorActive(clinicalLink('publish')) },
     ];
   }
 

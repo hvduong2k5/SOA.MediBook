@@ -320,3 +320,8 @@ Chỉ bổ sung mutation; đọc snapshot/version từ GET v1. Bắt buộc X-Ex
 | `PATCH /api/v2/provider/doctor-schedules/{doctorScheduleId}`<br>`updateDoctorScheduleV2` | Provider / Resource Service | doctor.schedule.manage.self OR doctor.schedule.manage.all | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST /api/v2/provider/doctor-schedules/{scheduleId}/publish`<br>`publishDoctorScheduleV2` | Provider / Resource Service | doctor.schedule.manage.self OR doctor.schedule.manage.all | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `POST /api/v2/provider/doctor-schedules/{scheduleId}/cancel`<br>`cancelDoctorScheduleV2` | Provider / Resource Service | doctor.schedule.manage.self OR doctor.schedule.manage.all | REQUIRED | 200 | 404 | 400 header/query; 422 body/business | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+### Thông tin đi kèm hồ sơ và lượt khám
+
+- Khi tạo hồ sơ, có thể gửi kèm `phone` và `address`. Mỗi trường cần quyền tương ứng `patient.contact.manage.all` hoặc `patient.address.manage.all`. Giao dịch khởi tạo liên hệ và địa chỉ chính cùng bệnh nhân. Gửi lại cùng khóa idempotency không tạo bản ghi trùng. Danh sách chỉ trả hai trường khi có quyền tương ứng trong phạm vi truy cập.
+- Chi tiết lượt khám trả `summary` và `summaryNoteId` từ ghi chú `SUMMARY` mới nhất. Các loại ghi chú khác không thay thế tóm tắt. Bản công bố lưu nội dung tóm tắt tại thời điểm ký. Tạo lịch tái khám cần `reminderAt` kèm múi giờ. Giao diện đề xuất 08 giờ ngày tái khám theo giờ Việt Nam và cho phép đổi giờ trước khi tạo. API đính kèm chỉ nhận thông tin của tệp đã có trong kho, gồm `fileName`, `objectStorageKey`, `contentType` và `fileSizeBytes`.

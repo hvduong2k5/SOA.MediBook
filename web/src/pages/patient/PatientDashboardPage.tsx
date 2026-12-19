@@ -75,7 +75,7 @@ export function PatientDashboardPage() {
 
   const appointmentsQuery = useQuery({
     queryKey: ['appointments', 'me'],
-    queryFn: () => appointmentsApi.listAppointments({ page: 1, pageSize: 5 }),
+    queryFn: () => appointmentsApi.listAppointments({ page: 1, pageSize: 50, from: new Date().toISOString() }),
     enabled: Boolean(user),
   });
 
@@ -132,12 +132,11 @@ export function PatientDashboardPage() {
 
   const appointments = appointmentsQuery.data?.items ?? [];
   const upcomingAppointments = appointments.filter(
-    (a) => a.status !== 'CANCELLED' && a.status !== 'COMPLETED' && a.status !== 'NO_SHOW',
+    (a) => !a.queueTicketId && (a.status === 'PENDING' || a.status === 'CONFIRMED'),
   );
   const tickets = queueQuery.data?.items ?? [];
   const activeTicket =
-    tickets.find((t) => t.status === 'WAITING' || t.status === 'CALLED' || t.status === 'IN_PROGRESS') ??
-    tickets[0];
+    tickets.find((t) => t.status === 'WAITING' || t.status === 'CALLED' || t.status === 'IN_PROGRESS');
   const notifications = notificationsQuery.data?.items ?? [];
   const unreadCount = unreadNotificationsQuery.data?.total ?? 0;
   const encounters = encountersQuery.data?.items ?? [];
@@ -191,7 +190,7 @@ export function PatientDashboardPage() {
               ? '—'
               : activeTicket?.position !== null && activeTicket?.position !== undefined
                 ? `#${activeTicket.position}`
-                : 'Không có'}
+                : activeTicket ? (activeTicket.status === 'CALLED' ? 'Đã gọi' : activeTicket.status === 'IN_PROGRESS' ? 'Đang khám' : 'Đang chờ') : 'Không có'}
           </span>
           <span className="dashboard-summary-pill dashboard-summary-pill--warning">
             {activeTicket ? `Số ${activeTicket.ticketCode}` : 'Chưa check-in'}

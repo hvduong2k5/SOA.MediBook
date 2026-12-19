@@ -61,3 +61,7 @@ npm run test:e2e
 E2E dùng HTTP NestJS, PostgreSQL và RabbitMQ thật. Suite contract kiểm tra response theo OpenAPI cho đủ 19 operation đã triển khai, validate JSON body của các POST/PATCH, kiểm tra field nullable, mã tự sinh, lý do audit, body 204 và lỗi RFC 9457. Statistics (F098) được kiểm tra đếm theo trạng thái, khoảng trống trả `data=[]`, từ chối principal ngoài phạm vi GLOBAL và khoảng ngày ngược (422). Test khác kiểm tra scope, idempotency, TTL, mã hóa replay, outbox và PII-safe logging.
 
 [Consumer CI](../../.github/workflows/consumer-ci.yml) tạo dependency kiểm thử riêng và chạy lại schema SQL, build, typecheck và E2E khi Consumer hoặc contract thay đổi.
+
+## Đồng bộ giao diện và API
+
+Khi tạo hồ sơ, có thể gửi kèm `phone` và `address`. Mỗi trường cần quyền tương ứng `patient.contact.manage.all` hoặc `patient.address.manage.all`. Giao dịch khởi tạo liên hệ và địa chỉ chính cùng bệnh nhân. Gửi lại cùng khóa idempotency không tạo bản ghi trùng. Danh sách chỉ trả hai trường khi có quyền tương ứng trong phạm vi truy cập.

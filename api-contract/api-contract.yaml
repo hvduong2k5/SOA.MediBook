@@ -25440,32 +25440,21 @@ components:
       type: object
       additionalProperties: false
       properties:
-        testResultId:
-          type: string
-          format: uuid
-          description: Trường tương ứng cột `test_result_id`.
         fileName:
           type: string
           maxLength: 255
-          description: Trường tương ứng cột `file_name`.
         objectStorageKey:
           type: string
-          description: Store file in object storage; do not store binary files in this table.
+          maxLength: 500
+          description: Khóa tệp đã lưu trong object storage.
         contentType:
           type: string
-          maxLength: 120
-          description: Trường tương ứng cột `content_type`.
+          enum: [application/pdf, image/jpeg, image/png, application/dicom]
         fileSizeBytes:
           type: integer
-          description: Trường tương ứng cột `file_size_bytes`.
-        uploadedByUserId:
-          type: string
-          format: uuid
-          description: Trường tương ứng cột `uploaded_by_user_id`.
-      required:
-      - testResultId
-      - fileName
-      - objectStorageKey
+          minimum: 1
+          maximum: 10485760
+      required: [fileName, objectStorageKey, contentType, fileSizeBytes]
     CreateEncounterSymptomsRequest:
       type: object
       additionalProperties: false
@@ -25531,10 +25520,9 @@ components:
       type: object
       additionalProperties: false
       properties:
-        encounterId:
+        reminderAt:
           type: string
-          format: uuid
-          description: Trường tương ứng cột `encounter_id`.
+          format: date-time
         recommendedDate:
           type: string
           format: date
@@ -25546,7 +25534,7 @@ components:
           type: string
           description: Trường tương ứng cột `instructions`.
       required:
-      - encounterId
+      - reminderAt
     CreatePrescriptionItemsRequest:
       type: object
       additionalProperties: false
@@ -25968,6 +25956,13 @@ components:
       type: object
       additionalProperties: false
       properties:
+        summary:
+          type: string
+          description: Nội dung ghi chú SUMMARY mới nhất khi đọc chi tiết lượt khám.
+        summaryNoteId:
+          type: string
+          format: uuid
+          description: Định danh ghi chú tóm tắt dùng khi cập nhật trước công bố.
         encounterId:
           type: string
           format: uuid
@@ -27287,6 +27282,14 @@ components:
       type: object
       additionalProperties: false
       properties:
+        phone:
+          type: string
+          maxLength: 32
+          description: Số điện thoại chính khởi tạo cùng hồ sơ khi có quyền quản lý liên hệ.
+        address:
+          type: string
+          maxLength: 255
+          description: Địa chỉ chính khởi tạo cùng hồ sơ khi có quyền quản lý địa chỉ.
         patientCode:
           type: string
           maxLength: 40
@@ -27781,6 +27784,12 @@ components:
       type: object
       additionalProperties: false
       properties:
+        phone:
+          type: string
+          description: Điện thoại chính nếu có quyền quản lý liên hệ trong phạm vi tra cứu.
+        address:
+          type: string
+          description: Địa chỉ chính nếu có quyền quản lý địa chỉ trong phạm vi tra cứu.
         patientId:
           type: string
           format: uuid
