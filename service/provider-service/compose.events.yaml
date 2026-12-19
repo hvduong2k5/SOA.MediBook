@@ -1,0 +1,15 @@
+# TEST-ONLY broker cho integration test isolated của Provider (cổng 56739).
+# Broker chung cho local dev nằm ở root: compose.broker.yaml (issue #208).
+services:
+  broker:
+    image: rabbitmq:4-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: provider
+      RABBITMQ_DEFAULT_PASS: ${PROVIDER_BROKER_PASSWORD:?Set PROVIDER_BROKER_PASSWORD for the local broker}
+    ports:
+      - "127.0.0.1:${PROVIDER_BROKER_PORT:-56739}:5672"
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      interval: 3s
+      timeout: 5s
+      retries: 30

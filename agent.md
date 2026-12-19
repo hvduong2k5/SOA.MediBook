@@ -16,6 +16,8 @@ Five canonical triage roles: `needs-triage`, `needs-info`, `ready-for-agent`, `r
 
 Single-context layout: one `GLOSSARY.md` + `docs/adr/` at repo root. See `docs/agents/domain.md`.
 
+When working on Epic #42 or `reminder-service`, read `docs/adr/0001-reminder-service-implementation-foundation.md` before planning or changing contracts, schema, messaging, or SSE behavior.
+
 ---
 
 ## 1. Bối cảnh dự án
@@ -73,7 +75,7 @@ một bên. Mọi thay đổi API phải đồng bộ contract + matrix + readme
 - Mỗi service sở hữu database riêng. **Không** đọc/ghi trực tiếp DB của service khác.
 - Ưu tiên event để giảm coupling. Nếu gọi đồng bộ: có timeout, retry giới hạn,
   circuit breaker và fallback rõ ràng.
-- Tên event theo dạng `domain.entity.action` ở thì quá khứ, ví dụ `appointment.booked`.
+- Tên event thuộc miền theo dạng `domain.entity.action`; wire routing keys phải khớp tên và version đã công bố trong `api-contract/event-api.yaml`. Không tự bỏ hoặc đổi version; cập nhật service readme khi contract thay đổi.
 - Event phải có `eventId`, `occurredAt`, `correlationId`, `version`.
 - Dùng outbox pattern khi publish event sau khi ghi DB.
 - Không chia sẻ entity/class nội bộ giữa các service; chỉ chia sẻ contract/schema.

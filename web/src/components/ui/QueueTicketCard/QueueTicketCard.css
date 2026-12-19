@@ -1,0 +1,51 @@
+.ui-ticket-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-sm);
+}
+
+.ui-ticket-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.ui-ticket-card__label {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.ui-ticket-card__number {
+  font-size: 2rem;
+  font-weight: 800;
+  color: var(--color-navy);
+  line-height: 1.1;
+}
+
+.ui-ticket-card__badges {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.ui-ticket-card__meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-sm);
+}
+
+.ui-ticket-card__meta dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.ui-ticket-card__meta dd {
+  margin: 0;
+  font-weight: 600;
+}

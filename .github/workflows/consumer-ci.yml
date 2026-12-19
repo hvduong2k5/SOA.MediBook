@@ -1,0 +1,85 @@
+name: Consumer CI
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'service/consumer-service/**'
+      - 'api-contract/**'
+      - '.github/workflows/consumer-ci.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'service/consumer-service/**'
+      - 'api-contract/**'
+      - '.github/workflows/consumer-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: consumer-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  consumer-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: service/consumer-service
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: consumer_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: consumer_ci
+          RABBITMQ_DEFAULT_PASS: consumer_ci
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CONSUMER_DB_URL: postgresql://postgres@127.0.0.1:5432/consumer_db
+      RABBITMQ_URL: amqp://consumer_ci:consumer_ci@127.0.0.1:5672
+      OUTBOX_WORKER_ENABLED: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: service/consumer-service/package-lock.json
+      - name: Generate throwaway test keys
+        run: |
+          for name in JWT_SIGNING_KEY IDEMPOTENCY_ENCRYPTION_KEY; do
+            key="$(openssl rand -base64 32)"
+            echo "::add-mask::$key"
+            echo "$name=$key" >> "$GITHUB_ENV"
+          done
+      - name: Install dependencies
+        run: npm ci
+      - name: Bootstrap database and verify SQL constraints
+        run: psql "$CONSUMER_DB_URL" -X -v ON_ERROR_STOP=1 -f consumer.sql -f seed.sql -f test_consumer_db.sql
+      - name: Build
+        run: npm run build
+      - name: Typecheck tests
+        run: npx tsc --noEmit -p tsconfig.json
+      - name: Test HTTP contracts, scope, replay and outbox
+        run: npm run test:e2e

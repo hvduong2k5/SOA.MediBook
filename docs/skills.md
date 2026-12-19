@@ -111,6 +111,15 @@ Nếu không làm việc với file Office thường xuyên, bỏ qua bước n�
 
 ## 6. Thêm skill nội bộ
 
+Hai skill Provider được lưu cùng repo để dùng với Codex hoặc OpenCode.
+
+| Skill | Khi dùng |
+| --- | --- |
+| [`medibook-provider-api`](../.agents/skills/medibook-provider-api/SKILL.md) | Danh mục, bác sĩ, phân công, REST contract, permission, data scope và idempotency. |
+| [`medibook-provider-scheduling`](../.agents/skills/medibook-provider-scheduling/SKILL.md) | Lịch làm việc, nghỉ phép, availability, RabbitMQ outbox và tích hợp Scheduling. |
+
+Trong Codex có thể gọi bằng `$medibook-provider-api` hoặc `$medibook-provider-scheduling` từ repo.
+
 1. Tạo `.opencode/skills/<skill-id>/SKILL.md` (ưu tiên project-specific) hoặc
    `.agents/skills/<skill-id>/SKILL.md` (dùng chung nhiều agent).
 2. Frontmatter tối thiểu:

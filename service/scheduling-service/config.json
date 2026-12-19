@@ -1,0 +1,58 @@
+{
+  "port": 8084,
+  "jwt": {
+    "issuer": "https://identity.medibook.local",
+    "audience": "medibook-api",
+    "verification": "hs256",
+    "jwksUrl": "",
+    "jwksTimeoutMs": 5000,
+    "jwksRefreshIntervalMs": 60000
+  },
+  "rateLimit": {
+    "max": 120,
+    "windowMs": 60000
+  },
+  "pagination": {
+    "defaultSize": 20,
+    "maxSize": 100
+  },
+  "timezone": "Asia/Ho_Chi_Minh",
+  "reservation": {
+    "holdTtlSeconds": 300,
+    "expiryJobIntervalMs": 30000,
+    "expiryBatchSize": 200
+  },
+  "idempotency": {
+    "keyVersion": "v1"
+  },
+  "events": {
+    "exchange": "clinic.events",
+    "producer": "SCHEDULING_QUEUE_SERVICE",
+    "reconnectDelayMs": 5000,
+    "connectTimeoutMs": 10000,
+    "outbox": {
+      "enabled": true,
+      "pollIntervalMs": 1000,
+      "batchSize": 20,
+      "leaseSeconds": 30,
+      "backoffSeconds": [
+        5,
+        30,
+        300
+      ],
+      "deadLetterQueue": "dlq.scheduling.outbox"
+    },
+    "scheduleConsumer": {
+      "enabled": true,
+      "queue": "q.scheduling.doctor-schedule-changed",
+      "retryQueue": "q.scheduling.doctor-schedule-changed.retry",
+      "deadLetterQueue": "dlq.scheduling.doctor-schedule-changed",
+      "retryDelaysMs": [
+        5000,
+        30000,
+        300000
+      ],
+      "prefetch": 10
+    }
+  }
+}

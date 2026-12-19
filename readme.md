@@ -4,8 +4,7 @@ MediBook kết nối người bệnh với nhà cung cấp dịch vụ y tế: t
 quản lý hồ sơ bệnh án và nhận nhắc hẹn. Repo được tổ chức theo hướng **contract-first**
 cho API và **mock-first** cho frontend.
 
-> Trạng thái: 🚧 Khung dự án. Chưa có mã nguồn service; tài liệu và cấu trúc thư mục
-> được chốt trước khi triển khai.
+> Trạng thái: khung dự án theo hướng contract-first. Provider Service có ứng dụng nền NestJS, schema PostgreSQL và seed demo.
 
 ## 1. Mục tiêu
 
@@ -18,7 +17,7 @@ cho API và **mock-first** cho frontend.
 
 ```mermaid
 flowchart TB
-    WEB[Web App] -->|REST /v1| GW[API Gateway]
+    WEB[Web App] -->|REST| GW[API Gateway]
     WEB -.->|khi WEB_USE_MOCK=true| MOCK[Mock data / Mock API]
 
     GW --> ID[identity-service]
@@ -29,12 +28,14 @@ flowchart TB
     GW --> RM[reminder-service]
 
     SS -.->|appointment events| MQ[(Message Broker)]
+    PS -.->|doctor schedule changes| MQ
+    MQ -.-> SS
     CL -.->|clinical events| MQ
     ID -.->|identity events| MQ
     MQ -.-> RM
 ```
 
-- **Đồng bộ:** client → API Gateway → service qua REST `/v1`.
+- **Đồng bộ:** client → API Gateway → service qua REST theo OpenAPI.
 - **Bất đồng bộ:** các service publish/consume event qua message broker.
 - **Xác thực:** Bearer JWT do `identity-service` phát hành, Gateway kiểm tra chữ ký.
 - **Lỗi:** thống nhất theo RFC 9457 (`application/problem+json`).
@@ -75,10 +76,10 @@ SOA.MediBook/
 
 | Thành phần | Trách nhiệm chính | API prefix (qua Gateway) | Tài liệu |
 | --- | --- | --- | --- |
-| `api-gateway` | Cửa ngõ duy nhất, routing, xác thực JWT, rate limit, CORS, tracing | `/v1/**`, `/health` | [readme](service/api-gateway/readme.md) |
+| `api-gateway` | Cửa ngõ duy nhất, routing, xác thực JWT, rate limit, CORS, tracing | Theo OpenAPI, `/health` | [readme](service/api-gateway/readme.md) |
 | `identity-service` | Tài khoản, đăng nhập, token, vai trò, quyền | `/v1/identity/*` | [readme](service/identity-service/readme.md) |
 | `consumer-service` | Hồ sơ người bệnh, người phụ thuộc, liên hệ | `/v1/consumers/*` | [readme](service/consumer-service/readme.md) |
-| `provider-service` | Hồ sơ bác sĩ, cơ sở, chuyên khoa, xác minh | `/v1/providers/*` | [readme](service/provider-service/readme.md) |
+| `provider-service` | Danh mục bệnh viện, hồ sơ bác sĩ, phân công và lịch làm việc | `/api/v1/provider/*` | [readme](service/provider-service/readme.md) |
 | `scheduling-service` | Lịch trống, đặt/huỷ/đổi lịch hẹn | `/v1/availability/*`, `/v1/appointments/*` | [readme](service/scheduling-service/readme.md) |
 | `clinical-service` | Buổi khám, bệnh án, ghi chú, đơn thuốc | `/v1/clinical/*` | [readme](service/clinical-service/readme.md) |
 | `reminder-service` | Nhắc hẹn, thông báo đa kênh | `/v1/reminders/*` | [readme](service/reminder-service/readme.md) |
@@ -118,8 +119,27 @@ Copy-Item .env.example .env
 #    api-contract/matrix-api.md
 ```
 
-Mã nguồn frontend/service sẽ được scaffold sau khi chốt tech stack. Khi đó bổ sung
-lệnh cài đặt/chạy/test tương ứng vào readme của từng phần.
+Để chạy ứng dụng NestJS, nạp seed và kiểm thử dữ liệu mẫu của Provider, xem
+[README Provider Service](service/provider-service/readme.md). Mỗi service có thể chọn stack riêng và tích hợp qua các hợp đồng chung. [Quyết định về runtime Provider](docs/adr/0001-provider-service-runtime.md)
+
+### RabbitMQ dùng chung cho local dev
+
+Một broker RabbitMQ cho toàn bộ service, đúng khai báo trong
+`api-contract/event-api.yaml` (exchange `clinic.events`, cổng AMQP `5672`):
+
+```powershell
+# 1. Dựng broker (đọc RABBITMQ_DEFAULT_USER/PASS, BROKER_PORT từ .env)
+docker compose -f compose.broker.yaml up -d --wait
+
+# 2. Kiểm tra nhanh: publish/consume thử một event qua management API
+node scripts/broker-smoke.mjs
+```
+
+- Management UI: `http://localhost:15672` (đăng nhập bằng `RABBITMQ_DEFAULT_USER` / `RABBITMQ_DEFAULT_PASS` trong `.env`).
+- Compose chỉ provision exchange durable (`clinic.events`, `clinic.realtime`, `reminder.retry.return`, `reminder.dlx`) từ `deploy/broker/definitions.json`. Queue do từng service tự khai báo khi khởi động với argument riêng — không khai báo queue trong compose để tránh `PRECONDITION_FAILED`.
+- Chạy service với `.env` đã trỏ về `localhost:5672` là đủ; không cần sửa code. Smoke test cần Reminder đã chạy ít nhất một lần để queue `q.notification.patient-profile-created` tồn tại.
+- Broker riêng trong `service/provider-service/compose.events.yaml` (cổng `56739`) và `service/reminder-service/docker-compose.yml` (cổng `5673`) chỉ dùng cho integration test isolated, không phải broker chung.
+- Reset sạch: `docker compose -f compose.broker.yaml down -v` rồi `up -d --wait` lại.
 
 ## 8. Tài liệu
 

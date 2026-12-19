@@ -1,0 +1,320 @@
+.shell-patient {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+}
+
+.shell-patient__header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.shell-patient__header-inner {
+  max-width: var(--patient-max-width);
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+.shell-patient__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  text-decoration: none;
+  color: var(--color-text);
+  flex-shrink: 0;
+}
+
+.shell-patient__brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-control);
+  background: var(--color-primary);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: var(--text-lg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+}
+
+.shell-patient__brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.shell-patient__brand-title {
+  font-weight: 700;
+  font-size: var(--text-sm);
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+}
+
+.shell-patient__brand-sub {
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+}
+
+.shell-patient__nav {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-6);
+  height: 64px;
+}
+
+.shell-patient__nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 2px;
+  border-bottom: 2px solid transparent;
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.shell-patient__nav-link:hover {
+  color: var(--color-text);
+}
+
+.shell-patient__nav-link--active {
+  font-weight: 600;
+  color: var(--color-primary);
+  border-bottom-color: var(--color-primary);
+}
+
+.shell-patient__nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--color-danger);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.shell-patient__right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.shell-patient__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.shell-patient__identity {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.shell-patient__identity-text {
+  display: flex;
+  flex-direction: column;
+  text-align: right;
+  line-height: 1.2;
+}
+
+.shell-patient__identity-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.shell-patient__identity-code {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.shell-patient__avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid #bfdbfe;
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.shell-patient__avatar:hover {
+  background: #dbeafe;
+}
+
+.shell-patient__avatar:focus-visible,
+.shell-patient__menu-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.shell-patient__menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  min-width: 200px;
+  padding: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lg);
+}
+
+.shell-patient__menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.shell-patient__menu-item:hover {
+  background: var(--color-surface-muted);
+}
+
+.shell-patient__menu-item--danger {
+  color: var(--color-danger);
+}
+
+.shell-patient__menu-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.shell-patient__menu-toggle:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.shell-patient__drawer {
+  display: none;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  padding: var(--space-3) var(--space-4);
+}
+
+.shell-patient__drawer-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-muted);
+}
+
+.shell-patient__drawer-link:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.shell-patient__drawer-link--active {
+  font-weight: 600;
+  color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.shell-patient__main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--patient-max-width);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-4);
+}
+
+.shell-patient__footer {
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.shell-patient__footer-inner {
+  max-width: var(--patient-max-width);
+  margin: 0 auto;
+}
+
+@media (max-width: 1024px) {
+  .shell-patient__header-inner {
+    gap: var(--space-3);
+  }
+
+  .shell-patient__nav {
+    display: none;
+  }
+
+  .shell-patient__menu-toggle {
+    display: inline-flex;
+  }
+
+  .shell-patient__drawer {
+    display: block;
+  }
+}
+
+@media (max-width: 640px) {
+  .shell-patient__identity-text {
+    display: none;
+  }
+
+  .shell-patient__actions {
+    display: none;
+  }
+
+  .shell-patient__brand-sub {
+    display: none;
+  }
+}

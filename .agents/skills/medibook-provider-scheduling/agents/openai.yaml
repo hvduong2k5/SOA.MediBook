@@ -1,0 +1,3 @@
+interface:
+  display_name: "MediBook Provider Scheduling"
+  short_description: "Triển khai lịch làm việc và outbox Provider"
