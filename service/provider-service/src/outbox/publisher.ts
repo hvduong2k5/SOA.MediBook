@@ -5,10 +5,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import amqp from "amqplib";
 import type { ChannelModel, ConfirmChannel } from "amqplib";
 import { Pool } from "pg";
+import { CREDENTIAL_VERIFIED } from "../credentials/credential-event.js";
 import { ProviderConfig } from "../provider-config.js";
 
 const retryDelays = [5, 30, 300];
 const deadLetterQueue = "dlq.provider.outbox";
+const credentialQueue = "q.provider.credential-verified";
 
 // Retry cadence by failures before this attempt: 0->clinic/5s, 1->clinic/30s,
 // 2->clinic/300s, 3->clinic/0s (last retry; next tick dead-letters), >=4->DLQ/30s.
@@ -76,7 +78,13 @@ export class OutboxPublisher {
 
   private async publish(row: OutboxEvent, deadLetter: boolean): Promise<void> {
     const channel = await this.connect();
-    if (deadLetter) await channel.assertQueue(deadLetterQueue, { durable: true });
+    if (deadLetter) {
+      await channel.assertQueue(deadLetterQueue, { durable: true });
+    } else if (row.routing_key === CREDENTIAL_VERIFIED) {
+      // ADR 0002 leaves v1 without a consumer. Retain these events until one is available.
+      await channel.assertQueue(credentialQueue, { durable: true });
+      await channel.bindQueue(credentialQueue, "clinic.events", CREDENTIAL_VERIFIED);
+    }
 
     await new Promise<void>((resolve, reject) => {
       const onReturn = (message: amqp.Message) => {

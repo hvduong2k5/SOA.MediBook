@@ -126,3 +126,9 @@ Xác minh local với PostgreSQL 17 và RabbitMQ: build + toàn bộ 25/25 test 
 - Có runner db:rollback về 006/005/004 cho migration 007–005: checksum, advisory/table lock, transaction và lock timeout; không tự chạy. Preflight từ chối workflow chứng chỉ/branch scope/retry-DLQ data, không có force. Test DB riêng: rollback trống rồi migrate lại; từ chối revision chứng chỉ; từ chối branch data/retry metadata; lỗi giữa chuỗi phục hồi cả schema và registry. TTL migration 004 không bị trừ ngược tùy tiện; backup/restore cho downgrade có dữ liệu.
 - Local Provider 58/58 pass, 0 fail, 0 skip với PostgreSQL/RabbitMQ/Scheduling/RustFS; contract 87 pass. Gateway build và 8/8 test pass. Web regression 26/26, build/typecheck pass, lint 0 lỗi và 7 warning sẵn có. CI cuối ghi tại PR.
 - Đã kiểm tra ba file Word trong thư mục tài liệu C:/SOAp. Data dictionary mục branches có address_line/ward/district/province/country và giờ mở cửa; không có latitude/longitude hoặc cặp tọa độ/nguồn geocoding xác thực. Không thêm tọa độ suy đoán. Refactor cấu trúc generic resource và lịch nghỉ vẫn là hạng mục bảo trì riêng, chưa có bug được chứng minh từ nhận xét smell.
+
+## Binding sự kiện chứng chỉ (19/12/2026)
+
+- Worker Provider tự bind `q.provider.credential-verified` trước khi phát `provider.doctor.credential.verified.v1`. Giữ nguyên ADR 0002, chưa thêm consumer hay cấp quyền.
+- Bỏ binding thủ công trong test. Trước khi sửa, cả 3 event bị retry. Sau khi sửa, cả 3 giữ nguyên eventId và được broker xác nhận ngay khi chưa có consumer. Kiểm tra riêng trên RabbitMQ 4 cho thấy message vẫn còn sau khi khởi động lại ứng dụng RabbitMQ.
+- Local chạy `npm run check:contract` thành công và `npm test` đạt 65/65 với PostgreSQL, RabbitMQ, RustFS và Scheduling, gồm cả retry/DLQ cho routing key thiếu binding.

@@ -16,7 +16,7 @@
 
 ## 2. Danh sách sự kiện toàn hệ thống
 
-Provider bổ sung `provider.doctor.credential.verified.v1` khi admin duyệt VERIFIED một revision chứng chỉ. Chỉ có doctorId, credentialId, credentialVersion, verificationId; không chứa số chứng chỉ, userId, tài liệu hoặc signed URL. Lịch sử, trạng thái, audit và outbox commit cùng transaction; retry/DLQ giữ eventId. Đây là event publish-only cho luồng chứng chỉ, chưa bật consumer/cấp quyền nhận lịch trong v1 theo [ADR chứng chỉ](../docs/adr/0002-provider-professional-credentials.md). Nếu dùng ngoài DB, hạ tầng phải bind queue trước; chưa có consumer thì event có thể chờ retry/DLQ, không được coi là đã cấp quyền ở Scheduling/IAM.
+Provider phát `provider.doctor.credential.verified.v1` khi admin duyệt VERIFIED một revision chứng chỉ. Payload nghiệp vụ chỉ có doctorId, credentialId, credentialVersion, verificationId. Lịch sử, trạng thái, audit và outbox commit cùng transaction. Trước khi phát, worker Provider khai báo durable queue `q.provider.credential-verified` và bind đúng routing key này trên `clinic.events`. Queue giữ message khi chưa có consumer. Lỗi broker vẫn áp dụng retry/DLQ với cùng eventId. V1 chưa bật consumer và không tự cấp quyền nhận lịch trong Scheduling/IAM theo [ADR chứng chỉ](../docs/adr/0002-provider-professional-credentials.md).
 
 | # | Event / Routing key | Publisher (nguồn chuẩn) | Consumer / Queue | Trigger phát | Mục đích xử lý | Idempotency key |
 |---:|---|---|---|---|---|---|

@@ -308,25 +308,35 @@ test("verification, history, idempotency and outbox rollback together on publica
   assert.deepEqual(await counts(),{history:before.history+1,events:before.events+1});
 });
 
-test("verified credential event is delivered with its stable event ID", {skip:!storageUrl||!process.env.PROVIDER_TEST_RABBITMQ_URL}, async () => {
+test("verified credentials wait in the durable queue without a consumer or manual binding", {skip:!storageUrl||!process.env.PROVIDER_TEST_RABBITMQ_URL}, async () => {
   const connection=await amqp.connect(process.env.PROVIDER_TEST_RABBITMQ_URL);
   const channel=await connection.createChannel();
   const {OutboxPublisher}=await import("../dist/outbox/publisher.js");
   const publisher=new OutboxPublisher(pool,process.env.PROVIDER_TEST_RABBITMQ_URL);
   try {
-    await channel.assertExchange("clinic.events","topic",{durable:true});
-    const {queue}=await channel.assertQueue("",{exclusive:true});
-    await channel.bindQueue(queue,"clinic.events","provider.doctor.credential.verified.v1");
+    const queue="q.provider.credential-verified";
     const pending=(await pool.query("SELECT event_id FROM outbox_events WHERE published_at IS NULL ORDER BY created_at,event_id")).rows;
+    assert.ok(pending.length>0);
     // A tick publishes a batch, so drain the outbox before reading the queue.
     let published=0, sent;
     while((sent=await publisher.tick())) published+=sent;
     assert.equal(published,pending.length);
+    await publisher.close();
+    const failed=await pool.query("SELECT event_id FROM outbox_events WHERE published_at IS NULL OR publish_failures>0 OR dead_lettered_at IS NOT NULL");
+    assert.equal(failed.rowCount,0);
+    const state=await channel.checkQueue(queue);
+    assert.equal(state.consumerCount,0);
+    await channel.assertQueue(queue,{durable:true});
     const delivered=[];
-    let message;
-    while((message=await channel.get(queue,{noAck:true}))) {
+    for(let i=0;i<state.messageCount;i++) {
+      const message=await channel.get(queue,{noAck:false});
+      assert.ok(message);
+      // Leave unrelated messages unacked so closing the channel requeues them.
+      if(!pending.some(event=>event.event_id===message.properties.messageId)) continue;
+      assert.equal(message.fields.routingKey,"provider.doctor.credential.verified.v1");
       assert.equal(JSON.parse(message.content).eventId,message.properties.messageId);
       delivered.push(message.properties.messageId);
+      channel.ack(message);
     }
     assert.deepEqual(delivered.sort(),pending.map((event)=>event.event_id).sort());
   } finally {await publisher.close(); await channel.close(); await connection.close();}
